@@ -1,0 +1,107 @@
+package dev.realistictnt.core
+
+import com.google.gson.JsonParser
+import org.junit.jupiter.api.Test
+import java.nio.file.Files
+import java.nio.file.Path
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+class ClientEffectMathTest {
+	@Test
+	fun slotsPrioritizeLargerAndYoungerBlasts() {
+		val smallOld = ShownBlast(doubleArrayOf(0.0, 64.0, 0.0), age = 8.0f, size = 4.8f, seed = 0.1f, grounded = true)
+		val bigYoung = ShownBlast(doubleArrayOf(10.0, 64.0, 0.0), age = 0.5f, size = 48.0f, seed = 0.2f, grounded = true)
+		val expired = ShownBlast(doubleArrayOf(20.0, 64.0, 0.0), age = 200.0f, size = 4.8f, seed = 0.3f, grounded = false)
+		val med = ShownBlast(doubleArrayOf(30.0, 64.0, 0.0), age = 1.0f, size = 12.0f, seed = 0.4f, grounded = false)
+		val fourth = ShownBlast(doubleArrayOf(40.0, 64.0, 0.0), age = 2.0f, size = 6.0f, seed = 0.5f, grounded = true)
+
+		val packed = ClientEffectMath.slots(listOf(smallOld, bigYoung, expired, med, fourth))
+		assertEquals(6, packed.size)
+		assertEquals(10.0f, packed[0][0]) // bigYoung first
+		assertEquals(30.0f, packed[2][0]) // med second
+		assertEquals(40.0f, packed[4][0]) // fourth third (higher weight than smallOld)
+		assertEquals(1.0f, packed[1][3])
+		assertEquals(0.0f, packed[3][2]) // grounded false
+	}
+
+	@Test
+	fun boomDelaysAndTiersMatchDistances() {
+		val hugeSize = BlastMath.visualSize(10_000.0f)
+		val nearCues = ClientEffectMath.boom(10.0f, hugeSize)
+		val sounds = nearCues.map { it.sound }.toSet()
+		assertTrue("realistic_tnt:blast.flash_huge" in sounds)
+		assertTrue("realistic_tnt:blast.ground" in sounds)
+		assertTrue("realistic_tnt:blast.crack" in sounds)
+		assertTrue("realistic_tnt:blast.boom_huge" in sounds)
+		assertTrue("realistic_tnt:blast.rumble_huge" in sounds)
+		assertTrue("realistic_tnt:blast.wind" in sounds)
+		assertTrue("realistic_tnt:blast.debris" in sounds)
+		assertTrue("realistic_tnt:blast.ringing" in sounds)
+		assertEquals(0, nearCues.first { it.sound.contains("flash") }.delay)
+		assertTrue(nearCues.first { it.sound.contains("ringing") }.inside)
+
+		val farCues = ClientEffectMath.boom(500.0f, 4.8f)
+		val farSounds = farCues.map { it.sound }.toSet()
+		assertFalse("realistic_tnt:blast.boom_small" in farSounds)
+		assertTrue("realistic_tnt:blast.boom_far" in farSounds)
+		assertFalse("realistic_tnt:blast.wind" in farSounds)
+	}
+
+	@Test
+	fun everyCueExistsInSoundsJson() {
+		val candidates = listOf(
+			Path.of("src/main/resources/assets/realistic_tnt/sounds.json"),
+			Path.of("../src/main/resources/assets/realistic_tnt/sounds.json"),
+		)
+		val soundsPath = candidates.firstOrNull { Files.exists(it) }
+			?: error("Could not find sounds.json from ${Path.of("").toAbsolutePath()}")
+		val json = JsonParser.parseString(Files.readString(soundsPath)).asJsonObject
+		val yields = listOf(1.0f, 8.0f, 128.0f, 10_000.0f)
+		val dists = listOf(1.0f, 5.0f, 20.0f, 60.0f, 160.0f, 400.0f, 1500.0f)
+		for (y in yields) {
+			val size = BlastMath.visualSize(y)
+			for (d in dists) {
+				for (cue in ClientEffectMath.boom(d, size)) {
+					assertTrue(cue.sound.startsWith("realistic_tnt:"), cue.sound)
+					val key = cue.sound.removePrefix("realistic_tnt:")
+					assertTrue(json.has(key), "Missing sound event in sounds.json: $key")
+					assertTrue(cue.volume in 0.1f..500.0f)
+					assertTrue(cue.pitch in 0.5f..2.0f)
+				}
+			}
+		}
+	}
+
+	@Test
+	fun ringingAndMuffledCurvesBehaveAsExpected() {
+		assertNotNull(ClientEffectMath.ringing(2.0f, 4.8f))
+		assertNull(ClientEffectMath.ringing(100.0f, 4.8f))
+		assertEquals(1.0f, ClientEffectMath.muffled(5.0f, 0.7f, -0.1f))
+		assertEquals(0.3f, ClientEffectMath.muffled(5.0f, 0.7f, 0.0f), 1e-4f)
+		assertEquals(1.0f, ClientEffectMath.muffled(5.0f, 0.7f, 5.0f))
+	}
+
+	@Test
+	fun shakeAndVanillaSuppression() {
+		assertTrue(ClientEffectMath.shakeStrength(4.8f, 3.0f, 0.01f) > 0.1f)
+		assertEquals(0.0f, ClientEffectMath.shakeStrength(4.8f, 3.0f, -0.1f))
+		assertEquals(0.0f, ClientEffectMath.shakeStrength(4.8f, 3.0f, 50.0f))
+		assertTrue(ClientEffectMath.vanillaBoomOf(0.8f, 2.0, 4.8f, 0.1f))
+		assertFalse(ClientEffectMath.vanillaBoomOf(0.5f, 2.0, 4.8f, 0.1f))
+		assertFalse(ClientEffectMath.vanillaBoomOf(0.8f, 20.0, 4.8f, 0.1f))
+	}
+
+	@Test
+	fun burstPlumeAndDustCurve() {
+		val burst = ClientEffectMath.burst(doubleArrayOf(0.0, 64.0, 0.0), 4.0f, 4.8f)
+		assertEquals(4, burst.size)
+		val plumeEarly = ClientEffectMath.plume(5, doubleArrayOf(0.0, 64.0, 0.0), 4.0f, 4.8f)
+		assertTrue(plumeEarly.any { it.kind == PuffKind.CAMPFIRE_SIGNAL_SMOKE })
+		assertTrue(plumeEarly.any { it.kind == PuffKind.LAVA })
+		assertTrue(ClientEffectMath.dustRingRadius(4.8f, 1.0) > ClientEffectMath.dustRingRadius(4.8f, 0.0))
+	}
+}

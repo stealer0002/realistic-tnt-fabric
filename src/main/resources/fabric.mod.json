@@ -20,10 +20,20 @@
 				"adapter": "kotlin",
 				"value": "dev.realistictnt.RealisticTnt"
 			}
+		],
+		"client": [
+			{
+				"adapter": "kotlin",
+				"value": "dev.realistictnt.client.RealisticTntClient"
+			}
 		]
 	},
 	"mixins": [
-		"realistic_tnt.mixins.json"
+		"realistic_tnt.mixins.json",
+		{
+			"config": "realistic_tnt.client.mixins.json",
+			"environment": "client"
+		}
 	],
 	"depends": {
 		"fabricloader": ">=0.20.1",

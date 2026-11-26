@@ -42,6 +42,19 @@ object BlastConstants {
 	const val COUNTDOWN_RESEND: Long = 40L
 	const val MAX_YIELD: Float = 10_000_000.0f
 	const val MAX_FALLING_DEFAULT: Int = 1024
+	const val DEFAULT_TNT_FLASH: Float = 1.0f
+	const val DEFAULT_TNT_DISTORTION: Float = 1.0f
+	const val DEFAULT_TNT_DETAIL: Int = 1
+
+	const val FLASH_HEARD: Float = 3.0f
+	const val GROUND_HEARD: Float = 4.0f
+	const val CRACK_HEARD: Float = 1.2f
+	const val BOOM_HEARD: Float = 6.0f
+	const val WIND_HEARD: Float = 2.0f
+	const val DEBRIS_HEARD: Float = 1.0f
+	const val NEAR_BOOM: Float = 0.8f
+	const val RINGING: Float = 0.4f
+	const val GROUND_SPEEDUP: Int = 5
 
 	const val FRAGILE: Int = 0
 	const val WOOD: Int = 1

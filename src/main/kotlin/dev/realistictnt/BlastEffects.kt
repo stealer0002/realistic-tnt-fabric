@@ -1,25 +1,28 @@
 package dev.realistictnt
 
+import dev.realistictnt.core.BlastConstants
+import dev.realistictnt.core.BlastMath
 import dev.realistictnt.core.BlastState
-import dev.realistictnt.core.Int3
+import dev.realistictnt.core.PuffKind
 import dev.realistictnt.core.Trail
 import net.minecraft.server.level.ServerLevel
 import net.minecraft.world.level.block.state.BlockState
+import kotlin.math.max
 
 /**
- * No-op hook points for client/audio/particle effects (to be implemented in the effects pass).
+ * Emits S2C networking packets for blast spawns, updates, trails, and world-triggered particle puffs.
  */
 object BlastEffects {
 	fun onBlastBurst(level: ServerLevel, center: DoubleArray, power: Float, size: Float, crumbStates: List<BlockState>) {
-		// Effects deferred.
+		// Burst particles and crumble bursts are spawned client-side when BlastSpawnPayload arrives.
 	}
 
 	fun onPlumeTick(level: ServerLevel, ticks: Int, base: DoubleArray, power: Float, size: Float) {
-		// Effects deferred.
+		// Derived locally on each client in ClientBlastManager to avoid 32-block limit and packet spam.
 	}
 
 	fun onDustRing(level: ServerLevel, blastId: Long, ticks: Int, base: DoubleArray, size: Float) {
-		// Effects deferred.
+		// Derived locally on each client in ClientBlastManager using local chunk block states.
 	}
 
 	fun onTrailTick(level: ServerLevel, trails: MutableList<Trail>) {
@@ -27,13 +30,13 @@ object BlastEffects {
 		while (it.hasNext()) {
 			val trail = it.next()
 			trail.advance()
-			if (trail.age > dev.realistictnt.core.BlastConstants.TRAIL_TICKS) {
+			if (trail.age > BlastConstants.TRAIL_TICKS) {
 				it.remove()
 				continue
 			}
 			if (trail.age > 2) {
-				val cell = dev.realistictnt.core.BlastMath.cellOf(doubleArrayOf(trail.x, trail.y, trail.z))
-				if (!dev.realistictnt.core.BlastMath.isAir(WorldOps.blockName(level, cell.x, cell.y, cell.z))) {
+				val cell = BlastMath.cellOf(doubleArrayOf(trail.x, trail.y, trail.z))
+				if (!BlastMath.isAir(WorldOps.blockName(level, cell.x, cell.y, cell.z))) {
 					it.remove()
 				}
 			}
@@ -41,22 +44,141 @@ object BlastEffects {
 	}
 
 	fun onCraterSlumpPuff(level: ServerLevel, x: Int, topY: Int, z: Int) {
-		// Effects deferred.
+		sendPuff(
+			level = level,
+			kind = PuffKind.POOF,
+			x = x.toDouble() + 0.5,
+			y = topY.toDouble() + 0.5,
+			z = z.toDouble() + 0.5,
+			sx = 0.6f,
+			sy = 0.3f,
+			sz = 0.6f,
+			speed = 0.04f,
+			count = 3,
+		)
 	}
 
 	fun onEjectaPuff(level: ServerLevel, x: Double, y: Double, z: Double) {
-		// Effects deferred.
+		sendPuff(
+			level = level,
+			kind = PuffKind.LARGE_SMOKE,
+			x = x,
+			y = y,
+			z = z,
+			sx = 0.5f,
+			sy = 0.3f,
+			sz = 0.5f,
+			speed = 0.06f,
+			count = 2,
+		)
 	}
 
 	fun onLiftCrumbs(level: ServerLevel, state: BlockState, x: Double, y: Double, z: Double) {
-		// Effects deferred.
+		sendPuff(
+			level = level,
+			kind = PuffKind.BLOCK_CRUMBLE,
+			x = x,
+			y = y + 0.6,
+			z = z,
+			sx = 0.5f,
+			sy = 0.3f,
+			sz = 0.5f,
+			speed = 0.2f,
+			count = 6,
+			blockId = WorldOps.blockName(state),
+		)
 	}
 
 	fun onImpactPuff(level: ServerLevel, x: Double, y: Double, z: Double, radius: Double) {
-		// Effects deferred.
+		sendPuff(
+			level = level,
+			kind = PuffKind.POOF,
+			x = x,
+			y = y + 0.5,
+			z = z,
+			sx = (radius * 0.4).toFloat(),
+			sy = 0.3f,
+			sz = (radius * 0.4).toFloat(),
+			speed = 0.08f,
+			count = (6 + (radius * 3.0).toInt()).coerceAtMost(24),
+		)
 	}
 
-	fun onBlastCreated(level: ServerLevel, blast: BlastState) {
-		// Server-to-client packet deferred.
+	fun onBlastCreated(level: ServerLevel, blast: BlastState, crumbStates: List<BlockState> = emptyList()) {
+		val spawnReach = max(512.0, BlastMath.shockRange(blast.size).toDouble() * 6.5)
+		val payload = BlastSpawnPayload(
+			blastId = blast.id,
+			dimension = blast.dimension,
+			cx = blast.center[0],
+			cy = blast.center[1],
+			cz = blast.center[2],
+			hasGround = blast.ground != null,
+			groundY = blast.ground ?: 0.0,
+			power = blast.power,
+			yieldTnt = blast.yieldTnt,
+			size = blast.size,
+			seed = blast.seed,
+			isUpdate = false,
+			crumbBlockIds = crumbStates.take(8).map { WorldOps.blockName(it) },
+		)
+		ModNetworking.sendToNearby(level, blast.center[0], blast.center[1], blast.center[2], spawnReach, payload)
+		if (blast.trails.isNotEmpty()) {
+			val trailsPayload = BlastTrailsPayload(
+				blastId = blast.id,
+				dimension = blast.dimension,
+				trails = blast.trails.map { TrailPoint(it.x, it.y, it.z, it.vx, it.vy, it.vz) },
+			)
+			ModNetworking.sendToNearby(level, blast.center[0], blast.center[1], blast.center[2], 256.0, trailsPayload)
+		}
+	}
+
+	fun onBlastUpdated(level: ServerLevel, blast: BlastState) {
+		val spawnReach = max(512.0, BlastMath.shockRange(blast.size).toDouble() * 6.5)
+		val payload = BlastSpawnPayload(
+			blastId = blast.id,
+			dimension = blast.dimension,
+			cx = blast.center[0],
+			cy = blast.center[1],
+			cz = blast.center[2],
+			hasGround = blast.ground != null,
+			groundY = blast.ground ?: 0.0,
+			power = blast.power,
+			yieldTnt = blast.yieldTnt,
+			size = blast.size,
+			seed = blast.seed,
+			isUpdate = true,
+			crumbBlockIds = emptyList(),
+		)
+		ModNetworking.sendToNearby(level, blast.center[0], blast.center[1], blast.center[2], spawnReach, payload)
+	}
+
+	private fun sendPuff(
+		level: ServerLevel,
+		kind: PuffKind,
+		x: Double,
+		y: Double,
+		z: Double,
+		sx: Float,
+		sy: Float,
+		sz: Float,
+		speed: Float,
+		count: Int,
+		blockId: String = "",
+	) {
+		if (level.players().isEmpty()) return
+		val payload = BlastPuffPayload(
+			dimension = WorldOps.dimensionId(level),
+			kindOrdinal = kind.ordinal.toByte(),
+			x = x,
+			y = y,
+			z = z,
+			sx = sx,
+			sy = sy,
+			sz = sz,
+			speed = speed,
+			count = count,
+			blockId = blockId,
+		)
+		ModNetworking.sendToNearby(level, x, y, z, 192.0, payload)
 	}
 }

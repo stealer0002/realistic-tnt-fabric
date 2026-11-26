@@ -72,6 +72,7 @@ object BlastEngine {
 			if (BlastMath.digsOver(existing, centerArr)) {
 				mutableBlocks.clear()
 			}
+			BlastEffects.onBlastUpdated(level, existing)
 			return DetonateOutcome(mutableBlocks, existing.yieldTnt, existing.big)
 		}
 
@@ -185,7 +186,7 @@ object BlastEngine {
 			scorch = scorch,
 		)
 		blasts.add(blast)
-		BlastEffects.onBlastCreated(level, blast)
+		BlastEffects.onBlastCreated(level, blast, crumbs)
 		WorldOps.debug { "detonate dim=$dimension yield=$added big=$big folded=${folded.size} thrown=$thrown" }
 		return DetonateOutcome(kept, added, big)
 	}

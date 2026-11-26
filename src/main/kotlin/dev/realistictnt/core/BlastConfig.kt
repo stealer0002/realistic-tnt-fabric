@@ -13,6 +13,9 @@ data class Tuning(
 	val fire: Boolean = BlastConstants.DEFAULT_FIRE,
 	val knockback: Double = BlastConstants.DEFAULT_KNOCKBACK,
 	val maxFalling: Int = BlastConstants.MAX_FALLING_DEFAULT,
+	val tntFlash: Float = BlastConstants.DEFAULT_TNT_FLASH,
+	val tntDistortion: Float = BlastConstants.DEFAULT_TNT_DISTORTION,
+	val tntDetail: Int = BlastConstants.DEFAULT_TNT_DETAIL,
 )
 
 object BlastConfig {
@@ -83,6 +86,9 @@ object BlastConfig {
 		"FIRE" -> value.toBooleanStrictOrNull()?.let { config.copy(fire = it) }
 		"KNOCKBACK" -> value.toDoubleOrNull()?.takeIf { it.isFinite() && it >= 0.0 }?.let { config.copy(knockback = it) }
 		"MAX_FALLING" -> value.toIntOrNull()?.takeIf { it >= 0 }?.let { config.copy(maxFalling = it) }
+		"TNT_FLASH" -> value.toFloatOrNull()?.takeIf { it.isFinite() && it in 0.0f..2.0f }?.let { config.copy(tntFlash = it) }
+		"TNT_DISTORTION" -> value.toFloatOrNull()?.takeIf { it.isFinite() && it in 0.0f..2.0f }?.let { config.copy(tntDistortion = it) }
+		"TNT_DETAIL" -> value.toIntOrNull()?.takeIf { it in 0..2 }?.let { config.copy(tntDetail = it) }
 		else -> null
 	}
 }

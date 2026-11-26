@@ -21,6 +21,8 @@ object RealisticTnt : ModInitializer {
 		}
 		ModAttachments.init()
 		ModContent.init()
+		ModSoundEvents.init()
+		ModNetworking.init()
 		FuseController.initTicketType()
 
 		CommandRegistrationCallback.EVENT.register { dispatcher, _, _ ->
