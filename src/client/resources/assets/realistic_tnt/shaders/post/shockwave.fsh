@@ -446,31 +446,49 @@ vec3 tnt_shock(vec2 uv, vec3 dir, float scene_dist, bool ground, TntBlast b, vec
         return vec3(0.0);
     }
     vec3 centre = b.c + vec3(0.0, 0.5, 0.0);
+    float camDist = length(centre);
+    float ahead = camDist - front;
+    float life = 1.0 - front / range;
+    float aspect = ResolutionAndConfig.x / max(ResolutionAndConfig.y, 1.0);
+
+    vec2 screenAway = (uv - vec2(0.5)) * vec2(aspect, 1.0);
+    float screenR = length(screenAway);
+    vec2 screenOut = screenAway / max(screenR, 0.0001);
+    float passSigma = max(2.5, b.s * 0.45);
+    float passWave = exp(-(ahead * ahead) / (passSigma * passSigma))
+        * life
+        * smoothstep(0.05, 0.65, screenR);
+
     vec4 clip = ProjMat * (ViewRotMat * vec4(centre + eye, 1.0));
     if (clip.w <= 0.001) {
-        return vec3(0.0);
+        float passPull = passWave * 0.025 * distortion;
+        return vec3(screenOut * vec2(1.0 / aspect, 1.0) * passPull, passWave);
     }
     vec2 ndc = clip.xy / clip.w;
     // OpenGL screenquad UVs: (0,0) is bottom-left, matching NDC (-1,-1) without Y flip.
     vec2 origin = ndc * 0.5 + 0.5;
-    float aspect = ResolutionAndConfig.x / max(ResolutionAndConfig.y, 1.0);
     vec2 away = (uv - origin) * vec2(aspect, 1.0);
     vec2 outward = away / max(length(away), 0.0001);
-    float band = 0.0;
+
+    float airBand = 0.0;
     float along = dot(centre, dir);
-    if (along > 0.0 && along < scene_dist + 1.0 && length(centre) > front) {
-        float g = (length(centre - dir * along) - front) / max(0.5, front * 0.04);
-        band = exp(-g * g);
+    if (along > 0.0 && along < scene_dist + 1.0 && camDist > front) {
+        float g = (length(centre - dir * along) - front) / max(0.9, front * 0.065);
+        airBand = exp(-g * g) * smoothstep(0.5, 5.0, ahead);
     }
+
+    float groundBand = 0.0;
     if (ground) {
-        float g = (length(dir * scene_dist - centre) - front) / max(1.0, front * 0.08);
-        band = max(band, 0.8 * exp(-g * g));
+        float g = (length(dir * scene_dist - centre) - front) / max(1.5, front * 0.10);
+        groundBand = 0.9 * exp(-g * g);
     }
-    float ahead = length(centre) - front;
-    float life = 1.0 - front / range;
-    band *= life * life * smoothstep(2.0, 12.0, ahead);
-    float pull = band * clamp(b.s / 4.5, 0.5, 1.6) * 0.012 * distortion;
-    return vec3(outward * vec2(1.0 / aspect, 1.0) * pull, band);
+
+    float band = max(airBand, groundBand) * pow(life, 1.4);
+    float pull = band * clamp(b.s / 4.5, 0.75, 2.0) * 0.04 * distortion;
+    float passPull = passWave * 0.025 * distortion;
+    vec2 totalOffset = outward * vec2(1.0 / aspect, 1.0) * pull
+        + screenOut * vec2(1.0 / aspect, 1.0) * passPull;
+    return vec3(totalOffset, max(band, passWave));
 }
 
 vec2 tnt_heat_haze(vec3 dir, float scene_dist, TntBlast b) {
@@ -491,7 +509,7 @@ vec2 tnt_heat_haze(vec3 dir, float scene_dist, TntBlast b) {
     vec3 p = q * 2.5 + vec3(b.seed * 6.0, -b.age * 3.0, 0.0);
     vec2 wobble = vec2(tnt_noise(p), tnt_noise(p + vec3(5.2, 1.3, 7.7))) * 2.0 - vec2(1.0);
     float aspect = ResolutionAndConfig.y / max(ResolutionAndConfig.x, 1.0);
-    return wobble * vec2(aspect, 1.0) * (0.006 * min(cl.rc / along, 0.7) * envelope * distortion);
+    return wobble * vec2(aspect, 1.0) * (0.011 * min(cl.rc / along, 0.7) * envelope * distortion);
 }
 
 void main() {
@@ -536,10 +554,10 @@ void main() {
     if (crest > 0.001) {
         vec2 lo = vec2(0.001);
         vec2 hi = vec2(0.999);
-        float red = texture(InSampler, clamp(heated_uv - offset * 0.97, lo, hi)).r;
+        float red = texture(InSampler, clamp(heated_uv - offset * 0.82, lo, hi)).r;
         float green = texture(InSampler, clamp(heated_uv - offset, lo, hi)).g;
-        float blue = texture(InSampler, clamp(heated_uv - offset * 1.03, lo, hi)).b;
-        colour = vec3(red, green, blue) + vec3(0.9, 0.85, 0.7) * (crest * 0.015);
+        float blue = texture(InSampler, clamp(heated_uv - offset * 1.18, lo, hi)).b;
+        colour = vec3(red, green, blue) + vec3(0.92, 0.96, 1.0) * (crest * 0.08);
     } else if (dot(haze, haze) > 1e-12) {
         colour = texture(InSampler, clamp(heated_uv, vec2(0.0), vec2(1.0))).rgb;
     }
