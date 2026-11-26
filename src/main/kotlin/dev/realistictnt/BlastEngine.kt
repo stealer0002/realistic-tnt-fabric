@@ -242,6 +242,159 @@ object BlastEngine {
 		return emptySet()
 	}
 
+	private data class TickWork(
+		val blast: BlastState,
+		val scorchCols: List<dev.realistictnt.core.Int2>,
+		val carve: Pair<Double, Double>?,
+		val scorchRing: Pair<Double, Double>?,
+		val lift: Pair<Double, Double>?,
+		val rim: Pair<Double, Double>?,
+		val fire: Pair<Double, Double>?,
+		val slump: Boolean,
+		val dueImpacts: List<dev.realistictnt.core.Impact>,
+		val shockFront: Double?,
+	)
+
+	fun onLevelTick(level: ServerLevel) {
+		val dimension = WorldOps.dimensionId(level)
+		val tuning = BlastConfig.get()
+		val work = mutableListOf<TickWork>()
+
+		val it = blasts.iterator()
+		while (it.hasNext()) {
+			val b = it.next()
+			if (b.dimension != dimension) continue
+			b.ticks += 1
+
+			val scorchCols = if (b.ticks >= 3 && b.scorch.isNotEmpty()) {
+				val take = min(b.scorch.size, BlastConstants.SCORCH_PER_TICK)
+				val fromIdx = b.scorch.size - take
+				val slice = b.scorch.subList(fromIdx, b.scorch.size).toList()
+				b.scorch.subList(fromIdx, b.scorch.size).clear()
+				slice
+			} else {
+				emptyList()
+			}
+
+			val speed = BlastMath.shockSpeed(b.size).toDouble()
+			val front = speed * b.ticks.toDouble() / 20.0
+			val radius = BlastMath.craterRadius(b.yieldTnt)
+
+			val carve = if (b.big && b.carved < radius * 1.1) {
+				val to = BlastMath.cappedRing(b.carved, min(front, radius * 1.1), BlastConstants.CARVE_PER_TICK)
+				val ring = b.carved to to
+				b.carved = to
+				ring
+			} else null
+
+			val scorchRing = if (tuning.scorch && b.big && b.scorched < radius * 1.7) {
+				val from = max(b.scorched, radius * 0.9)
+				val to = BlastMath.cappedRing(b.scorched, min(front, radius * 1.7), BlastConstants.CARVE_PER_TICK)
+				b.scorched = to
+				if (to > from) (from to to) else null
+			} else null
+
+			val liftTo = BlastMath.liftsTo(b.yieldTnt, b.size, tuning)
+			val lift = if (b.big && b.yieldTnt >= tuning.liftYield && b.lifted < liftTo) {
+				val from = max(b.lifted, radius * 0.9)
+				val to = BlastMath.cappedRing(from, min(front, liftTo), BlastConstants.LIFT_PER_TICK)
+				b.lifted = to
+				if (to > from) (from to to) else null
+			} else null
+
+			val dug = if (b.carved >= radius * 1.1) Double.POSITIVE_INFINITY else b.carved
+			val rimTo = radius * BlastConstants.RIM_REACH
+			val rim = if (b.big && b.rimmed < rimTo) {
+				val from = max(b.rimmed, radius * BlastConstants.RIM_START)
+				val to = BlastMath.cappedRing(from, min(min(front, dug), rimTo), BlastConstants.CARVE_PER_TICK)
+				b.rimmed = to
+				if (to > from) (from to to) else null
+			} else null
+
+			val fireTo = BlastMath.firesTo(b.yieldTnt, b.size, tuning)
+			val fire = if (tuning.fire && b.big && b.yieldTnt >= BlastConstants.FIRE_YIELD && b.fired < fireTo) {
+				val from = max(b.fired, radius * 0.9)
+				val to = BlastMath.cappedRing(from, min(front, fireTo), BlastConstants.CARVE_PER_TICK)
+				b.fired = to
+				if (to > from) (from to to) else null
+			} else null
+
+			val slump = b.big && dug.isInfinite() && radius >= 6.0 && b.slumped < BlastMath.slumpTicks(radius)
+			if (slump) {
+				b.slumped += 1
+			}
+
+			val nowTick = b.ticks
+			val (due, waiting) = b.impacts.partition { it.due <= nowTick }
+			b.impacts.clear()
+			b.impacts.addAll(waiting)
+
+			val range = BlastMath.shockRange(b.size).toDouble()
+			val shockFront = if (front - speed / 20.0 < range) min(front, range) else null
+
+			work.add(TickWork(b, scorchCols, carve, scorchRing, lift, rim, fire, slump, due, shockFront))
+		}
+
+		blasts.removeAll { it.dimension == dimension && it.ticks > BlastMath.lifeTicks(it.size) }
+
+		if (work.isEmpty()) return
+
+		val viewers = level.players().map { doubleArrayOf(it.x, it.y, it.z) }
+		val followedTnt = followedTntIds()
+
+		for (job in work) {
+			val b = job.blast
+			val base = b.origin()
+			BlastEffects.onPlumeTick(level, b.ticks, base, b.power, b.size)
+			if (b.ground != null) {
+				BlastEffects.onDustRing(level, b.id, b.ticks, base, b.size)
+			}
+			BlastEffects.onTrailTick(level, b.trails)
+
+			BlastDestruction.scorchColumns(level, b, job.scorchCols)
+
+			if (job.carve != null) {
+				val (from, to) = job.carve
+				val thrown = BlastDestruction.ejecta(level, b, from, to)
+				addImpacts(b, thrown)
+				BlastDestruction.carve(level, dimension, b, from, to)
+			}
+			if (job.scorchRing != null) {
+				val (from, to) = job.scorchRing
+				BlastDestruction.scorchRing(level, b, from, to)
+			}
+			if (job.rim != null) {
+				val (from, to) = job.rim
+				BlastDestruction.rim(level, b, from, to)
+			}
+			if (job.slump) {
+				BlastDestruction.slump(level, b)
+			}
+			if (job.lift != null) {
+				val (from, to) = job.lift
+				val thrown = BlastDestruction.lift(level, viewers, b, from, to)
+				addImpacts(b, thrown)
+			}
+			if (job.fire != null) {
+				val (from, to) = job.fire
+				BlastDestruction.ignite(level, b, from, to)
+			}
+			BlastDestruction.impacts(level, job.dueImpacts)
+			if (job.shockFront != null) {
+				val reached = BlastDestruction.shockwave(level, b, job.shockFront, followedTnt)
+				b.hit.addAll(reached)
+			}
+		}
+	}
+
+	private fun addImpacts(blast: BlastState, incoming: List<dev.realistictnt.core.Impact>) {
+		if (incoming.isEmpty()) return
+		val room = (BlastConstants.MAX_IMPACTS - blast.impacts.size).coerceAtLeast(0)
+		if (room > 0) {
+			blast.impacts.addAll(incoming.take(room))
+		}
+	}
+
 	fun onLevelUnload(level: ServerLevel) {
 		val dim = WorldOps.dimensionId(level)
 		blasts.removeAll { it.dimension == dim }
