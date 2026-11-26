@@ -1,0 +1,210 @@
+package dev.realistictnt
+
+import dev.realistictnt.core.BlastConfig
+import dev.realistictnt.core.Int3
+import dev.realistictnt.mixin.FallingBlockEntityInvoker
+import net.minecraft.core.BlockPos
+import net.minecraft.core.registries.BuiltInRegistries
+import net.minecraft.resources.Identifier
+import net.minecraft.server.level.ServerLevel
+import net.minecraft.sounds.SoundEvents
+import net.minecraft.sounds.SoundSource
+import net.minecraft.tags.BlockTags
+import net.minecraft.world.entity.Entity
+import net.minecraft.world.entity.item.FallingBlockEntity
+import net.minecraft.world.entity.item.PrimedTnt
+import net.minecraft.world.level.block.Block
+import net.minecraft.world.level.block.Blocks
+import net.minecraft.world.level.block.state.BlockState
+import net.minecraft.world.level.block.state.properties.BlockStateProperties
+import net.minecraft.world.level.levelgen.Heightmap
+import java.lang.ref.WeakReference
+
+object WorldOps {
+	private val debugEnabled: Boolean = System.getenv("REALISTIC_TNT_DEBUG") != null
+
+	private const val NO_NOTIFY_FLAGS: Int =
+		Block.UPDATE_CLIENTS or Block.UPDATE_KNOWN_SHAPE or Block.UPDATE_SUPPRESS_DROPS
+
+	private val trackedFalling: MutableMap<String, MutableList<WeakReference<FallingBlockEntity>>> = HashMap()
+
+	fun debug(message: () -> String) {
+		if (debugEnabled) {
+			RealisticTnt.LOGGER.info("[realistic_tnt] {}", message())
+		}
+	}
+
+	fun dimensionId(level: ServerLevel): String =
+		level.dimension().identifier().toString()
+
+	fun entityKind(entity: Entity): String =
+		BuiltInRegistries.ENTITY_TYPE.getKey(entity.type).toString()
+
+	fun blockName(level: ServerLevel, x: Int, y: Int, z: Int): String {
+		if (!level.hasChunk(x shr 4, z shr 4)) return ""
+		val pos = BlockPos(x, y, z)
+		if (!level.isInWorldBounds(pos)) return ""
+		return BuiltInRegistries.BLOCK.getKey(level.getBlockState(pos).block).toString()
+	}
+
+	fun blockName(state: BlockState): String =
+		BuiltInRegistries.BLOCK.getKey(state.block).toString()
+
+	fun blockState(level: ServerLevel, x: Int, y: Int, z: Int): BlockState? {
+		if (!level.hasChunk(x shr 4, z shr 4)) return null
+		val pos = BlockPos(x, y, z)
+		if (!level.isInWorldBounds(pos)) return null
+		return level.getBlockState(pos)
+	}
+
+	fun stateOf(name: String): BlockState? {
+		val id = Identifier.tryParse(name) ?: return null
+		if (!BuiltInRegistries.BLOCK.containsKey(id)) return null
+		return BuiltInRegistries.BLOCK.getValue(id).defaultBlockState()
+	}
+
+	fun surfaceHeight(level: ServerLevel, type: Heightmap.Types, x: Int, z: Int): Int? {
+		if (!level.hasChunk(x shr 4, z shr 4)) return null
+		return level.getHeight(type, x, z)
+	}
+
+	fun setBlockNoNotify(level: ServerLevel, x: Int, y: Int, z: Int, state: BlockState): Boolean {
+		if (!level.hasChunk(x shr 4, z shr 4)) return false
+		val pos = BlockPos(x, y, z)
+		if (!level.isInWorldBounds(pos)) return false
+		return level.setBlock(pos, state, NO_NOTIFY_FLAGS)
+	}
+
+	fun setBlockStandard(level: ServerLevel, x: Int, y: Int, z: Int, state: BlockState): Boolean {
+		if (!level.hasChunk(x shr 4, z shr 4)) return false
+		val pos = BlockPos(x, y, z)
+		if (!level.isInWorldBounds(pos)) return false
+		return level.setBlock(pos, state, Block.UPDATE_ALL)
+	}
+
+	fun removeBlocksNoNotify(level: ServerLevel, blocks: List<Int3>) {
+		val air = Blocks.AIR.defaultBlockState()
+		for (p in blocks) {
+			setBlockNoNotify(level, p.x, p.y, p.z, air)
+		}
+	}
+
+	fun spawnFallingBlock(
+		level: ServerLevel,
+		state: BlockState,
+		x: Double,
+		y: Double,
+		z: Double,
+		vx: Double,
+		vy: Double,
+		vz: Double,
+		dropItem: Boolean,
+		hurts: Boolean,
+	): Boolean {
+		val cx = kotlin.math.floor(x).toInt() shr 4
+		val cz = kotlin.math.floor(z).toInt() shr 4
+		if (!level.hasChunk(cx, cz)) return false
+
+		val dim = dimensionId(level)
+		val list = trackedFalling.getOrPut(dim) { mutableListOf() }
+		list.removeIf { ref ->
+			val e = ref.get()
+			e == null || e.isRemoved
+		}
+		if (list.size >= BlastConfig.get().maxFalling) {
+			return false
+		}
+
+		val cleanState = if (state.hasProperty(BlockStateProperties.WATERLOGGED)) {
+			state.setValue(BlockStateProperties.WATERLOGGED, false)
+		} else {
+			state
+		}
+		val entity = FallingBlockEntityInvoker.create(level, x, y, z, cleanState)
+		entity.dropItem = dropItem
+		if (hurts) {
+			entity.setHurtsEntities(2.0f, 40)
+		}
+		entity.setDeltaMovement(vx, vy, vz)
+		if (!level.addFreshEntity(entity)) return false
+		list.add(WeakReference(entity))
+		return true
+	}
+
+	fun lightValuedBlock(
+		level: ServerLevel,
+		pos: Int3,
+		blockState: BlockState,
+		worth: Long,
+		fuseTicks: Int,
+		take: Boolean,
+	): PrimedTnt? {
+		if (take && !setBlockStandard(level, pos.x, pos.y, pos.z, Blocks.AIR.defaultBlockState())) {
+			return null
+		}
+		val primed = PrimedTnt(
+			level,
+			pos.x.toDouble() + 0.5,
+			pos.y.toDouble(),
+			pos.z.toDouble() + 0.5,
+			null
+		)
+		val clampedFuse = fuseTicks.coerceIn(1, Short.MAX_VALUE.toInt())
+		primed.fuse = clampedFuse
+		primed.blockState = blockState
+		primed.setAttached(ModAttachments.WORTH, worth)
+		if (!level.addFreshEntity(primed)) {
+			if (take) {
+				setBlockStandard(level, pos.x, pos.y, pos.z, blockState)
+			}
+			return null
+		}
+		level.playSound(
+			null,
+			primed.x,
+			primed.y,
+			primed.z,
+			SoundEvents.TNT_PRIMED,
+			SoundSource.BLOCKS,
+			1.0f,
+			1.0f
+		)
+		return primed
+	}
+
+	fun heatResult(state: BlockState): BlockState? {
+		val air = Blocks.AIR.defaultBlockState()
+		return when {
+			state.`is`(BlockTags.SAND) || state.`is`(Blocks.SANDSTONE) || state.`is`(Blocks.RED_SANDSTONE) ->
+				Blocks.GLASS.defaultBlockState()
+			state.`is`(BlockTags.BASE_STONE_OVERWORLD) ||
+				state.`is`(Blocks.COBBLESTONE) ||
+				state.`is`(Blocks.MOSSY_COBBLESTONE) ||
+				state.`is`(Blocks.COBBLED_DEEPSLATE) ->
+				Blocks.BLACKSTONE.defaultBlockState()
+			state.`is`(Blocks.STONE_BRICKS) ->
+				Blocks.CRACKED_STONE_BRICKS.defaultBlockState()
+			state.`is`(BlockTags.DIRT) ->
+				Blocks.COARSE_DIRT.defaultBlockState()
+			state.`is`(Blocks.CLAY) ->
+				Blocks.TERRACOTTA.defaultBlockState()
+			state.`is`(Blocks.MUD) ->
+				Blocks.PACKED_MUD.defaultBlockState()
+			state.`is`(Blocks.GRAVEL) ->
+				Blocks.TUFF.defaultBlockState()
+			state.`is`(BlockTags.SNOW) || state.`is`(BlockTags.ICE) || state.`is`(BlockTags.LEAVES) ->
+				air
+			state.`is`(Blocks.NETHERRACK) ->
+				Blocks.MAGMA_BLOCK.defaultBlockState()
+			else -> null
+		}
+	}
+
+	fun clearDimension(dimension: String) {
+		trackedFalling.remove(dimension)
+	}
+
+	fun clearAll() {
+		trackedFalling.clear()
+	}
+}

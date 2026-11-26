@@ -1,0 +1,125 @@
+package dev.realistictnt.mixin;
+
+import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
+import dev.realistictnt.BlastEngine;
+import net.minecraft.core.BlockPos;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.level.ServerExplosion;
+import net.minecraft.world.phys.Vec3;
+import org.spongepowered.asm.mixin.Final;
+import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Shadow;
+import org.spongepowered.asm.mixin.Unique;
+import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
+
+import java.util.List;
+import java.util.Map;
+
+@Mixin(ServerExplosion.class)
+public abstract class ServerExplosionMixin {
+	@Shadow
+	@Final
+	private ServerLevel level;
+
+	@Shadow
+	@Final
+	private Vec3 center;
+
+	@Shadow
+	@Final
+	private Entity source;
+
+	@Shadow
+	@Final
+	private float radius;
+
+	@Unique
+	private float realisticTnt$pendingYield = 1.0f;
+
+	@Unique
+	private boolean realisticTnt$pendingBig = false;
+
+	@Inject(method = "explode()I", at = @At("HEAD"))
+	private void realisticTnt$onExplodeHead(CallbackInfoReturnable<Integer> cir) {
+		float yieldTnt = BlastEngine.INSTANCE.onExplosionStart(this.level, this.source, this.center, this.radius);
+		this.realisticTnt$pendingYield = yieldTnt;
+		this.realisticTnt$pendingBig = BlastEngine.INSTANCE.isBigYield(yieldTnt);
+	}
+
+	@ModifyExpressionValue(
+		method = "explode()I",
+		at = @At(
+			value = "INVOKE",
+			target = "Lnet/minecraft/world/level/ServerExplosion;calculateExplodedPositions()Ljava/util/List;"
+		)
+	)
+	private List<BlockPos> realisticTnt$onExplosionDetonate(List<BlockPos> positions) {
+		BlastEngine.DetonateOutcome outcome = BlastEngine.INSTANCE.onExplosionDetonate(
+			this.level,
+			this.source,
+			this.center,
+			this.realisticTnt$pendingYield,
+			positions
+		);
+		this.realisticTnt$pendingYield = outcome.getYieldTnt();
+		this.realisticTnt$pendingBig = outcome.getBig();
+		return outcome.getBlocks();
+	}
+
+	@WrapOperation(
+		method = "hurtEntities()V",
+		at = @At(
+			value = "INVOKE",
+			target = "Lnet/minecraft/world/entity/Entity;pushFromExplosion(Lnet/minecraft/world/phys/Vec3;)V"
+		)
+	)
+	private void realisticTnt$wrapPushFromExplosion(Entity entity, Vec3 vec, Operation<Void> original) {
+		Vec3 scaled = BlastEngine.INSTANCE.scaleKnockback(
+			this.level,
+			this.center,
+			entity,
+			vec,
+			this.realisticTnt$pendingYield,
+			this.realisticTnt$pendingBig
+		);
+		if (!scaled.equals(Vec3.ZERO)) {
+			original.call(entity, scaled);
+		}
+	}
+
+	@WrapOperation(
+		method = "hurtEntities()V",
+		at = @At(
+			value = "INVOKE",
+			target = "Ljava/util/Map;put(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;"
+		)
+	)
+	private Object realisticTnt$wrapHitPlayersPut(
+		Map<Player, Vec3> map,
+		Object key,
+		Object value,
+		Operation<Object> original
+	) {
+		if (key instanceof Player player && value instanceof Vec3 vec) {
+			Vec3 scaled = BlastEngine.INSTANCE.scaleKnockback(
+				this.level,
+				this.center,
+				player,
+				vec,
+				this.realisticTnt$pendingYield,
+				this.realisticTnt$pendingBig
+			);
+			if (scaled.equals(Vec3.ZERO)) {
+				return null;
+			}
+			return original.call(map, player, scaled);
+		}
+		return original.call(map, key, value);
+	}
+}
