@@ -1,19 +1,32 @@
 # Realistic TNT — Java Edition (Fabric 26.3)
 
-Port em andamento do [stealer0002/horizon-realistic-tnt](https://github.com/stealer0002/horizon-realistic-tnt) para **Minecraft 26.3 (Fabric + Kotlin)**.
+Port completo de mecânicas e efeitos do [stealer0002/horizon-realistic-tnt](https://github.com/stealer0002/horizon-realistic-tnt) para **Minecraft 26.3 (Fabric + Kotlin)**.
 
-## Escopo atual ("o grosso" — mecânica de servidor)
-- 7 blocos de TNT valorada (`tnt_x2` a `tnt_x1000000`), receitas, loot tables e aba criativa.
-- Detonador remoto (`realistic_tnt:detonator`) com vínculo em `minecraft:custom_data` (até 64 TNTs, fusível fixo de 100 ticks).
-- Comando `/tnt <n>` (op nível 2, `1..200000`, alcance de 128 blocos).
-- Escalonamento ilimitado por raiz cúbica, fusão de massas de TNT (`MAX_FOLD`) e fusão de explosões próximas (`MERGE_TICKS`).
-- Escavação progressiva de cratera em anéis, borda (`rim`), deslizamento de paredes (`slump`), cozimento térmico (`Heat`/`scorch`), fogo (`ignite`), detritos voadores (`FallingBlockEntity` com teto `MAX_FALLING`), impactos secundários e onda de choque (dano e empurrão).
-- Fusíveis estendidos com contagem regressiva na actionbar e retenção de chunks via tickets.
-- Configuração em `config/realistic_tnt.conf`.
+## Funcionalidades implementadas
+- **Blocos e itens:** 7 blocos de TNT valorada (`tnt_x2` a `tnt_x1000000`), receitas, loot tables, aba criativa e detonador remoto (`realistic_tnt:detonator`) com vínculo via `minecraft:custom_data` (até 64 TNTs, fusível fixo de 100 ticks).
+- **Comando `/tnt <n>`:** op nível 2, `1..200000`, alcance de 128 blocos.
+- **Mecânica de explosão e destruição:** escalonamento ilimitado por raiz cúbica, fusão de massas de TNT (`MAX_FOLD`), fusão de explosões próximas (`MERGE_TICKS`), escavação progressiva de cratera em anéis, borda (`rim`), deslizamento (`slump`), cozimento térmico (`Heat`/`scorch`), fogo (`ignite`), detritos voadores (`FallingBlockEntity` com teto `MAX_FALLING`), impactos secundários e onda de choque (dano e empurrão).
+- **Fusíveis estendidos:** contagem regressiva na actionbar e retenção de chunks via ticket customizado `realistic_tnt:fuse`.
+- **Rede S2C + Efeitos Base (Camada 1 — `src/client`):**
+  - Partículas client-side sem limite de 32 blocos (`burst`, `plume`, `dust_ring`, `smoke_trails`, `crumbs` e puffs de impacto/deslizamento/ejecta).
+  - Áudio 3D atrasado pela velocidade da onda de choque (15 eventos `.ogg` em 4 tiers), zumbido (`blast.ringing`), abafamento temporário (`muffle`) de sons externos e supressão do `minecraft:entity.generic.explode` redundante.
+  - Tremor de câmera per-frame no impacto inicial e na chegada da onda de choque (`CameraShakeMixin`).
+- **Pós-processamento nativo 26.3 (Camada 2 — RenderPearl):**
+  - Shader GLSL 330 (`assets/realistic_tnt/shaders/post/shockwave.fsh`) executado via `RenderPipeline` + `CommandEncoder` + `RenderPass` em `GameRenderer.renderLevel` após a passagem do mundo e antes da mão/HUD 3D.
+  - Até 3 explosões simultâneas (`WAVE_SLOTS = 3`), bola de fogo e nuvem cogumelo volumétricas com oclusão pelo buffer de profundidade Reverse-Z do `mainRenderTarget`, anel de condensação de Wilson, saia de poeira, refração da onda de choque com aberração cromática, clarão no terreno e flash/pós-imagem.
+  - Custo zero de GPU quando não há explosões ativas, e fallback gracioso para Camada 1 caso o pipeline não possa ser inicializado.
 
-## Pendente para a próxima etapa (efeitos e cliente)
-- Partículas (`burst`, `plume`, `dust_ring`, `smoke_trails`, `crumbs`, `puffs`).
-- Sons atrasados pela velocidade da onda de choque, zumbido e abafamento (`muffle`).
-- Tremor de câmera e pacote servidor→cliente para efeitos em LAN/servidor dedicado.
-- Passe de pós-processamento / shader nativo (spike da Fase 1 / Camada 2).
-- Divulgação completa de uso de IA e capturas reais do jogo antes de publicação.
+## Configuração (`config/realistic_tnt.conf`)
+Além dos parâmetros de destruição e fusível (`ESCAPE_SPEED`, `MAX_FOLD`, `HOLD_CHUNKS`, `LIFT_YIELD`, `BREAKS_AT`, `SCORCH`, `FIRE`, `KNOCKBACK`, `MAX_FALLING`), o cliente suporta:
+- `TNT_FLASH` (`0.0` a `2.0`, padrão `1.0`) — `0` desliga totalmente o clarão na tela e a pós-imagem (fotossensibilidade).
+- `TNT_DISTORTION` (`0.0` a `2.0`, padrão `1.0`) — intensidade da refração da onda de choque e distorção de calor.
+- `TNT_DETAIL` (`0`, `1` ou `2`, padrão `1`) — qualidade do raymarching (`0` rápido, `1` balanceado, `2` fino).
+
+## Notas técnicas (Spike Gráfico 26.3)
+- **Entrega de uniforms:** feita diretamente via UBO `std140` em `MappableRingBuffer` associado a um `RenderPipeline` com `ShaderManager` indexando `assets/realistic_tnt/shaders/post/shockwave.fsh`.
+- **Oclusão por profundidade:** o `depthTexture` do `mainRenderTarget` em 26.3 já é criado com `USAGE_TEXTURE_BINDING` (`15`) e usa **Reverse-Z** (`0.0` no céu/fundo limpo, `1.0` no plano próximo), tratado diretamente na reconstrução de posição em view space.
+- **Compatibilidade com Shaderpacks / Iris:** este passe atua sobre o framebuffer vanilla antes do HUD; com mods que substituem o pipeline de mundo (como Sodium + Iris com shaderpacks ativos), a Camada 1 (partículas, áudio, tremor e destruição) continua integralmente funcional caso o framebuffer principal divirja do fluxo vanilla.
+
+## Pendente (Fases 4 e 5)
+- Benchmark sistemático de performance / perfis e suíte de testes de integração (`GameTest`).
+- Capturas reais do jogo, divulgação completa de uso de IA e empacotamento para publicação.
