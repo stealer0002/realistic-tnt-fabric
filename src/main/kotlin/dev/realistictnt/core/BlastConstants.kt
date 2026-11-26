@@ -1,0 +1,100 @@
+package dev.realistictnt.core
+
+object BlastConstants {
+	const val MAX_DEBRIS: Int = 96
+	const val DEBRIS_PERCENT: Long = 55L
+	const val LIFE_SECS: Float = 12.0f
+	const val SHOCK_SPEED: Float = 42.0f
+	const val BASE_SIZE: Float = 4.8f
+	const val CRATER: Double = 4.5
+	const val BIG_YIELD: Float = 1.5f
+	const val MAX_FOLD: Int = 200_000
+	const val SHOCK_DAMAGE: Float = 32.0f
+	const val SHOCK_PUSH: Double = 1.3
+	const val CARVE_PER_TICK: Double = 6000.0
+	const val EJECTA_PER_TICK: Int = 12
+	const val LIFT_YIELD: Float = 64.0f
+	const val LIFT_PUSH: Double = 0.5
+	const val LIFT_PER_TICK: Double = 8000.0
+	const val LIFT_DEPTH: Int = 40
+	const val SEEN_FLYING: Double = 160.0
+	const val LIFT_THROWS: Int = 256
+	const val LIFT_PUFFS: Int = 40
+	const val WAVE_SLOTS: Int = 3
+	const val MAX_BLASTS: Int = 24
+	const val MAX_TRAILS: Int = 28
+	const val TRAIL_TICKS: Int = 34
+	const val DEFAULT_SCORCH: Boolean = true
+	const val DEFAULT_FIRE: Boolean = true
+	const val GLASS_YIELD: Float = 64.0f
+	const val SCORCH_PER_TICK: Int = 24
+	const val DEFAULT_KNOCKBACK: Double = 1.35
+	const val BOOM_PITCH: Float = 0.5f
+	const val MERGE_TICKS: Int = 40
+	const val FUSE_TICKS: Int = 80
+	const val DEFAULT_ESCAPE_SPEED: Float = 10.0f
+	const val MAX_FUSES: Int = 64
+	const val FIND_TICKS: Int = 10
+	const val DEFAULT_HOLD_CHUNKS: Int = 16
+	const val HOLD_AFTER_TICKS: Int = 40
+	const val HOLD_MAX_TICKS: Int = 1200
+	const val COUNTDOWN_MARGIN: Double = 256.0
+	const val COUNTDOWN_RESEND: Long = 40L
+	const val MAX_YIELD: Float = 10_000_000.0f
+	const val MAX_FALLING_DEFAULT: Int = 1024
+
+	const val FRAGILE: Int = 0
+	const val WOOD: Int = 1
+	const val SOIL: Int = 2
+	const val MASONRY: Int = 3
+	val DEFAULT_BREAKS_AT: List<Double> = listOf(LIFT_PUSH, 0.8, 1.5, 2.0)
+
+	const val RIM_START: Double = 0.98
+	const val RIM_REACH: Double = 1.55
+	const val RIM_MIN_RADIUS: Double = 8.0
+	const val RIM_MAX_PEAK: Double = 8.0
+	const val RIM_DEPTH: Int = 24
+	const val FIRE_YIELD: Float = 16.0f
+	const val FIRE_REACH: Double = 2.5
+	const val FIRE_CHANCE: Double = 0.04
+	const val SLUMP_TRIES: Int = 8
+	const val MAX_IMPACTS: Int = 400
+	const val IMPACT_SPEED: Double = 0.6
+
+	const val COMMAND_REACH: Double = 128.0
+	const val COMMAND_MAX_YIELD: Int = 200_000
+
+	const val DETONATOR_ID: String = "realistic_tnt:detonator"
+	const val MAX_LINKS: Int = 64
+	const val DETONATOR_FUSE_TICKS: Int = 100
+	const val LINKS_KEY: String = "realistic_tnt_links"
+
+	val VALUED_TNT: List<Pair<String, Long>> = listOf(
+		"realistic_tnt:tnt_x2" to 2L,
+		"realistic_tnt:tnt_x10" to 10L,
+		"realistic_tnt:tnt_x100" to 100L,
+		"realistic_tnt:tnt_x1000" to 1_000L,
+		"realistic_tnt:tnt_x10000" to 10_000L,
+		"realistic_tnt:tnt_x100000" to 100_000L,
+		"realistic_tnt:tnt_x1000000" to 1_000_000L,
+	)
+
+	val HEAT_RULES: List<Pair<String, String>> = listOf(
+		"#minecraft:sand" to "minecraft:glass",
+		"minecraft:sandstone" to "minecraft:glass",
+		"minecraft:red_sandstone" to "minecraft:glass",
+		"#minecraft:base_stone_overworld" to "minecraft:blackstone",
+		"minecraft:cobblestone" to "minecraft:blackstone",
+		"minecraft:mossy_cobblestone" to "minecraft:blackstone",
+		"minecraft:cobbled_deepslate" to "minecraft:blackstone",
+		"minecraft:stone_bricks" to "minecraft:cracked_stone_bricks",
+		"#minecraft:dirt" to "minecraft:coarse_dirt",
+		"minecraft:clay" to "minecraft:terracotta",
+		"minecraft:mud" to "minecraft:packed_mud",
+		"minecraft:gravel" to "minecraft:tuff",
+		"#minecraft:snow" to "minecraft:air",
+		"#minecraft:ice" to "minecraft:air",
+		"#minecraft:leaves" to "minecraft:air",
+		"minecraft:netherrack" to "minecraft:magma_block",
+	)
+}

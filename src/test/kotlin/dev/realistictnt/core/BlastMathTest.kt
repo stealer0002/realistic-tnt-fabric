@@ -1,0 +1,321 @@
+package dev.realistictnt.core
+
+import org.junit.jupiter.api.Test
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.pow
+import kotlin.math.sqrt
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+class BlastMathTest {
+	private class TestWorld(val blocks: MutableMap<Int3, String> = HashMap()) {
+		fun look(): (Int3) -> String = { pos -> blocks[pos] ?: "minecraft:air" }
+
+		companion object {
+			fun flat(top: String): TestWorld {
+				val w = TestWorld()
+				for (x in -20..20) {
+					for (z in -20..20) {
+						w.blocks[Int3(x, 63, z)] = top
+						for (y in 55 until 63) {
+							w.blocks[Int3(x, y, z)] = "minecraft:stone"
+						}
+					}
+				}
+				return w
+			}
+		}
+	}
+
+	private fun testBlast(
+		yieldTnt: Float = 1.0f,
+		size: Float = BlastConstants.BASE_SIZE,
+		big: Boolean = false,
+		ticks: Int = 0,
+	) = BlastState(
+		id = 1L,
+		dimension = "",
+		center = doubleArrayOf(0.5, 64.0, 0.5),
+		ground = null,
+		ticks = ticks,
+		power = 4.0f,
+		yieldTnt = yieldTnt,
+		size = size,
+		big = big,
+	)
+
+	private fun finishedBlast(yieldTnt: Float): BlastState {
+		val size = BlastMath.visualSize(yieldTnt)
+		val radius = BlastMath.craterRadius(yieldTnt)
+		return testBlast(yieldTnt = yieldTnt, size = size, big = true).apply {
+			carved = radius * 1.1
+			scorched = radius * 1.7
+			lifted = BlastMath.liftsTo(yieldTnt, size)
+			rimmed = radius * BlastConstants.RIM_REACH
+			fired = BlastMath.firesTo(yieldTnt, size)
+			slumped = BlastMath.slumpTicks(radius)
+		}
+	}
+
+	@Test
+	fun shockwaveSparesDropsAndExperience() {
+		assertFalse(BlastMath.feelsShockwave("minecraft:item"))
+		assertFalse(BlastMath.feelsShockwave("minecraft:experience_orb"))
+		for (kind in listOf("minecraft:zombie", "minecraft:player", "minecraft:tnt", null)) {
+			assertTrue(BlastMath.feelsShockwave(kind), "$kind")
+		}
+	}
+
+	@Test
+	fun joinedExplosionBreaksOwnBlocksUnlessCraterTakesItIn() {
+		val small = testBlast(yieldTnt = 0.84f)
+		assertFalse(BlastMath.digsOver(small, small.center))
+		val big = testBlast(yieldTnt = 64.0f, big = true)
+		val radius = BlastMath.craterRadius(64.0f)
+		val (x, y, z) = Triple(big.center[0], big.center[1], big.center[2])
+		assertTrue(BlastMath.digsOver(big, doubleArrayOf(x + radius * 0.5, y, z)))
+		assertFalse(BlastMath.digsOver(big, doubleArrayOf(x + radius + 3.0, y, z)))
+	}
+
+	@Test
+	fun landIsHeldUntilBlastHasDoneAllItDoes() {
+		assertNull(BlastMath.stillDigging(finishedBlast(512.0f)))
+		val fresh = testBlast(yieldTnt = 512.0f, size = BlastMath.visualSize(512.0f), big = true)
+		val (_, reach) = assertNotNull(BlastMath.stillDigging(fresh))
+		assertTrue(reach >= BlastMath.firesTo(512.0f, BlastMath.visualSize(512.0f)))
+		assertTrue(reach >= BlastMath.liftsTo(512.0f, BlastMath.visualSize(512.0f)))
+		val slumping = finishedBlast(512.0f).apply { slumped = 0 }
+		assertNotNull(BlastMath.stillDigging(slumping))
+		val unlit = finishedBlast(512.0f).apply { fired = 0.0 }
+		assertNotNull(BlastMath.stillDigging(unlit))
+		val landing = finishedBlast(512.0f).apply {
+			impacts.add(Impact(due = 50, x = 300.5, y = 64.0, z = 0.5, radius = 2.0))
+		}
+		val (_, impReach) = assertNotNull(BlastMath.stillDigging(landing))
+		assertTrue(impReach >= 302.0)
+	}
+
+	@Test
+	fun onlyPlainTerrainAndWoodFlies() {
+		for (name in listOf(
+			"minecraft:dirt", "minecraft:grass_block", "minecraft:stone", "minecraft:oak_log",
+			"minecraft:spruce_planks", "minecraft:oak_leaves", "minecraft:white_terracotta", "minecraft:cobbled_deepslate"
+		)) {
+			assertTrue(BlastMath.isDebris(name), "$name should fly")
+		}
+		for (name in listOf(
+			"minecraft:chest", "minecraft:diamond_ore", "minecraft:deepslate_iron_ore", "minecraft:furnace",
+			"minecraft:obsidian", "minecraft:bedrock", "minecraft:air", "minecraft:tnt", "somemod:stone"
+		)) {
+			assertFalse(BlastMath.isDebris(name), "$name should not fly")
+		}
+	}
+
+	@Test
+	fun launchVelocityIsFiniteUpwardAndWithinSpeedLimit() {
+		val center = doubleArrayOf(10.5, 64.0, 10.5)
+		for (x in -6..6) {
+			for (y in -4..4) {
+				for (z in -6..6) {
+					val pos = Int3(10 + x, 64 + y, 10 + z)
+					val v = BlastMath.launchVelocity(center, pos, 4.0, BlastMath.mix(pos, 0uL))
+					assertTrue(v.all { it.isFinite() && abs(it) <= 3.9 })
+					assertTrue(v[1] >= 0.15)
+				}
+			}
+		}
+		val c0 = doubleArrayOf(0.5, 0.0, 0.5)
+		val near = BlastMath.launchVelocity(c0, Int3(1, 0, 0), 4.0, 7uL)
+		val far = BlastMath.launchVelocity(c0, Int3(4, 0, 0), 4.0, 7uL)
+		assertTrue(near[0] > 0.0 && far[0] > 0.0 && near[0] > far[0])
+		val up = BlastMath.launchVelocity(c0, Int3(0, 3, 0), 4.0, 11uL)
+		assertTrue(up.all { it.isFinite() } && up[1] > 0.0)
+	}
+
+	@Test
+	fun unitStaysInRangeAndPositionsMix() {
+		for (k in 0uL until 1000uL) {
+			val u = BlastMath.unit(k, k * 3uL)
+			assertTrue(u >= 0.0 && u < 1.0)
+		}
+		assertNotEquals(BlastMath.mix(Int3(1, 2, 3), 0uL), BlastMath.mix(Int3(1, 2, 4), 0uL))
+		assertNotEquals(BlastMath.mix(Int3(1, 2, 3), 0uL), BlastMath.mix(Int3(3, 2, 1), 0uL))
+	}
+
+	@Test
+	fun reachAndCubeRootScaling() {
+		assertEquals(2.0f, BlastMath.reach(doubleArrayOf(0.5, 0.5, 0.5), emptyList()))
+		val r = BlastMath.reach(doubleArrayOf(0.5, 0.5, 0.5), listOf(Int3(0, 0, 0), Int3(3, 0, 0)))
+		assertTrue(abs(r - 3.0f) < 1e-5f)
+
+		assertEquals(1.0f, BlastMath.yieldOf(4.0f))
+		assertTrue(abs(BlastMath.visualSize(1.0f) - BlastConstants.BASE_SIZE) < 1e-6f)
+		assertTrue(BlastMath.yieldOf(3.0f) < 0.5f)
+		assertTrue(BlastMath.yieldOf(6.0f) > 3.0f)
+		assertTrue(BlastMath.yieldOf(5.0f) > 1.5f)
+		assertTrue(abs(BlastMath.visualSize(1000.0f) - BlastConstants.BASE_SIZE * 10.0f) < 1e-3f)
+		assertTrue(abs(BlastMath.craterRadius(1000.0f) - BlastConstants.CRATER * 10.0) < 1e-6)
+		assertTrue(BlastMath.visualSize(1.0e9f) > 4000.0f)
+		assertEquals(1.0f, BlastMath.timeScale(BlastConstants.BASE_SIZE))
+		assertEquals(1.0f, BlastMath.timeScale(1.0f))
+		assertTrue(abs(BlastMath.timeScale(BlastMath.visualSize(1000.0f)) - sqrt(10.0f)) < 1e-4f)
+		assertTrue(BlastMath.shockSpeed(BlastMath.visualSize(1000.0f)) > BlastConstants.SHOCK_SPEED * 3.0f)
+		assertTrue(BlastMath.lifeTicks(BlastMath.visualSize(1000.0f)) > 700)
+		assertEquals(240, BlastMath.lifeTicks(BlastConstants.BASE_SIZE))
+	}
+
+	@Test
+	fun tntClusterAndValuedWorth() {
+		val world = TestWorld()
+		for (x in 1..3) {
+			for (y in 64..66) {
+				for (z in 0..2) {
+					world.blocks[Int3(x, y, z)] = "minecraft:tnt"
+					world.blocks[Int3(x + 6, y, z)] = "minecraft:tnt"
+				}
+			}
+		}
+		val found = BlastMath.tntCluster(Int3(0, 64, 0), 1000, world.look())
+		assertEquals(27, found.first.size)
+		assertTrue(found.first.all { it.x <= 3 })
+		assertEquals(27, found.first.toSet().size)
+		assertEquals(10, BlastMath.tntCluster(Int3(0, 64, 0), 10, world.look()).first.size)
+
+		val grid = TestWorld()
+		for (x in 0..4) {
+			for (z in 0..4) {
+				grid.blocks[Int3(2 + x * 2, 64, z * 2)] = "minecraft:tnt"
+			}
+		}
+		assertEquals(25, BlastMath.tntCluster(Int3(0, 64, 0), 1000, grid.look()).first.size)
+		assertTrue(BlastMath.tntCluster(Int3(100, 64, 100), 1000, world.look()).first.isEmpty())
+
+		assertEquals(1L, BlastMath.tntWorth("minecraft:tnt"))
+		assertEquals(2L, BlastMath.tntWorth("realistic_tnt:tnt_x2"))
+		assertEquals(1_000_000L, BlastMath.tntWorth("realistic_tnt:tnt_x1000000"))
+		assertNull(BlastMath.tntWorth("minecraft:stone"))
+
+		val mixed = TestWorld(hashMapOf(
+			Int3(0, 64, 0) to "minecraft:tnt",
+			Int3(1, 64, 0) to "realistic_tnt:tnt_x10",
+			Int3(2, 64, 0) to "realistic_tnt:tnt_x1000",
+		))
+		val (cells, worth) = BlastMath.tntCluster(Int3(0, 64, 0), 1000, mixed.look())
+		assertEquals(3, cells.size)
+		assertEquals(1011L, worth)
+		assertEquals(101_011L, BlastMath.massOf(cells, worth, Int3(5, 64, 0), 100_000L))
+		assertEquals(1011L, BlastMath.massOf(cells, worth, Int3(1, 64, 0), 10L))
+	}
+
+	@Test
+	fun fuseTicksHoldAreaCountdownAndRings() {
+		val mass = 1_000L * 1_000_000L
+		assertTrue(BlastMath.fuseTicks(mass.toFloat()) <= Short.MAX_VALUE.toInt())
+		assertEquals(BlastMath.fuseTicks(BlastConstants.MAX_YIELD), BlastMath.fuseTicks(mass.toFloat()))
+		assertTrue(BlastMath.countdownText(mass, 30).startsWith("1,000,000,000 TNT"))
+		assertEquals(BlastConstants.FUSE_TICKS, BlastMath.fuseTicks(1.0f))
+		assertEquals(BlastConstants.FUSE_TICKS, BlastMath.fuseTicks(0.4f))
+
+		assertEquals(40, BlastMath.countdownSecs(800, 20.0f))
+		assertEquals(41, BlastMath.countdownSecs(801, 20.0f))
+		assertEquals(0, BlastMath.countdownSecs(-5, 20.0f))
+		assertEquals(80, BlastMath.countdownSecs(800, 10.0f))
+		assertEquals(40, BlastMath.countdownSecs(800, Float.NaN))
+		assertEquals(20.0f, BlastMath.keptRate(20.0f, 12.0))
+		assertEquals(10.0f, BlastMath.keptRate(20.0f, 100.0))
+		assertEquals("9,261 TNT went off! The shockwave reaches you in 2 s", BlastMath.wentOffText(9261, 300.0))
+		assertEquals("9,261 TNT went off!", BlastMath.wentOffText(9261, 0.0))
+		assertEquals("9,261 TNT went off! You are out of its reach (378 blocks)", BlastMath.wentOffText(9261, 500.0))
+		assertEquals("512 TNT: explodes in 14 s, reach 144 blocks", BlastMath.countdownText(512, 14))
+		assertEquals("25,087 TNT: explodes in 51 s, reach 527 blocks", BlastMath.countdownText(25_087, 51))
+		assertEquals("1,000,000 TNT: explodes in 180 s, reach 1,800 blocks", BlastMath.countdownText(1_000_000, 180))
+
+		val center = doubleArrayOf(10.3, 70.0, -4.6)
+		val radius = 23.0
+		val dug = HashSet<Int2>()
+		var from = 0.0
+		var rings = 0
+		while (from < radius) {
+			val to = BlastMath.cappedRing(from, radius, 300.0)
+			assertTrue(to > from)
+			for (col in BlastMath.ringColumns(center, from, to)) {
+				assertTrue(dug.add(col), "$col dug twice")
+			}
+			from = to
+			rings++
+		}
+		assertTrue(rings > 3)
+		assertEquals(BlastMath.ringColumns(center, 0.0, radius).toSet(), dug)
+	}
+
+	@Test
+	fun craterRimHeatCoverAndScorch() {
+		val (low, high) = assertNotNull(BlastMath.craterSpan(0.0, 40.0, 64.0, 0.5, -59))
+		assertEquals(44, low)
+		assertTrue(high >= 98)
+		assertNull(BlastMath.craterSpan(50.0, 40.0, 64.0, 0.5, -59))
+		assertEquals(-59, BlastMath.craterSpan(0.0, 1000.0, 64.0, 0.5, -59)!!.first)
+		assertEquals(-59, BlastMath.craterFloor("minecraft:overworld"))
+
+		assertEquals(0.0, BlastMath.rimPeak(8.0))
+		assertTrue(BlastMath.rimPeak(9.0) < 0.5)
+		assertEquals(0.0, BlastMath.rimHeight(35.0, 40.0, 44.0, 56.0, 4.0))
+		assertTrue(abs(BlastMath.rimHeight(44.0, 40.0, 44.0, 56.0, 4.0) - 4.0) < 1e-12)
+
+		assertEquals("minecraft:glass", BlastMath.baked("minecraft:sand"))
+		assertEquals("minecraft:blackstone", BlastMath.baked("minecraft:stone"))
+		assertEquals("minecraft:coarse_dirt", BlastMath.baked("minecraft:grass_block"))
+		assertEquals("minecraft:terracotta", BlastMath.baked("minecraft:clay"))
+		assertNull(BlastMath.baked("minecraft:oak_leaves"))
+		assertEquals("minecraft:oak_log", BlastMath.baked("minecraft:oak_log"))
+
+		assertEquals(60, BlastMath.slumpTicks(0.0))
+		assertEquals(600, BlastMath.slumpTicks(10_000.0))
+
+		assertEquals(Cover.breaks(BlastConstants.FRAGILE), BlastMath.coverOf("minecraft:oak_leaves"))
+		assertEquals(Cover.breaks(BlastConstants.WOOD), BlastMath.coverOf("minecraft:oak_planks"))
+		assertEquals(Cover.breaks(BlastConstants.SOIL), BlastMath.coverOf("minecraft:grass_block"))
+		assertEquals(Cover.breaks(BlastConstants.MASONRY), BlastMath.coverOf("minecraft:cobblestone"))
+		assertEquals(Cover.HARD, BlastMath.coverOf("minecraft:chest"))
+		assertEquals(Cover.FLUID, BlastMath.coverOf("minecraft:water"))
+		assertEquals(Cover.AIR, BlastMath.coverOf("minecraft:cave_air"))
+		assertFalse(BlastMath.mayFly("minecraft:oak_door"))
+		assertTrue(BlastMath.mayFly("minecraft:oak_log"))
+
+		val world = TestWorld.flat("minecraft:grass_block")
+		world.blocks[Int3(1, 64, 0)] = "minecraft:tall_grass"
+		world.blocks[Int3(1, 65, 0)] = "minecraft:tall_grass"
+		val grown = BlastMath.scorchTarget(1, 0, 68, 58, world.look())
+		assertEquals(listOf(Int3(1, 65, 0), Int3(1, 64, 0)), grown.plants)
+		assertEquals(Int3(1, 63, 0) to "minecraft:coarse_dirt", grown.soil)
+	}
+
+	@Test
+	fun trailAndSameMassAndHoldArea() {
+		val trail = Trail(0.0, 70.0, 0.0, 0.5, 0.6, 0.0, 0)
+		trail.advance()
+		assertEquals(1, trail.age)
+		assertTrue(abs(trail.x - 0.5) < 1e-12 && abs(trail.y - 70.56) < 1e-12)
+		assertTrue(abs(trail.vx - 0.49) < 1e-12 && abs(trail.vy - 0.5488) < 1e-12)
+
+		val cells = (0..4).map { Int3(it, 64, 0) }.toSet()
+		assertTrue(BlastMath.sameMass(cells, Int3(4, 64, 0), Int3(-1, 64, 0)))
+		assertTrue(BlastMath.sameMass(cells, Int3(0, 64, 0), Int3(6, 64, 0)))
+		assertFalse(BlastMath.sameMass(cells, Int3(0, 64, 0), Int3(7, 64, 0)))
+
+		val cube = buildList {
+			for (x in 990..1010) for (y in 64..84) for (z in -1010..-990) add(Int3(x, y, z))
+		}
+		val chunks = BlastMath.holdArea(Int3(1000, 85, -1000), cube, cube.size.toLong())
+		val own = Int2(1000 shr 4, -1000 shr 4)
+		assertTrue(chunks.contains(own))
+		assertEquals(chunks.toSet().size, chunks.size)
+		assertTrue(chunks.contains(Int2(own.x + BlastConstants.DEFAULT_HOLD_CHUNKS, own.z)))
+		assertFalse(chunks.contains(Int2(own.x + BlastConstants.DEFAULT_HOLD_CHUNKS + 1, own.z)))
+	}
+}
