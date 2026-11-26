@@ -2,36 +2,34 @@ package dev.realistictnt
 
 import dev.realistictnt.core.BlastConfig
 import dev.realistictnt.core.BlastConstants
-import dev.realistictnt.core.BlastMath
 import dev.realistictnt.core.BlastState
 import dev.realistictnt.core.DeferredBlastMath
+import net.minecraft.network.protocol.game.ClientboundLevelChunkWithLightPacket
 import net.minecraft.server.level.ServerLevel
+import net.minecraft.server.level.ServerPlayer
 import net.minecraft.world.level.ChunkPos
 import net.minecraft.world.level.chunk.LevelChunk
 import kotlin.math.floor
+import kotlin.math.hypot
 import kotlin.math.min
 
 object DeferredBlastEngine {
-	private val queues: MutableMap<String, ArrayDeque<Long>> = HashMap()
+	private val queues: MutableMap<String, MutableList<Long>> = HashMap()
 	private val queuedSets: MutableMap<String, MutableSet<Long>> = HashMap()
 
 	fun enqueue(dimension: String, chunkKey: Long) {
 		val seen = queuedSets.getOrPut(dimension) { HashSet() }
 		if (seen.add(chunkKey)) {
-			queues.getOrPut(dimension) { ArrayDeque() }.addLast(chunkKey)
+			queues.getOrPut(dimension) { ArrayList() }.add(chunkKey)
 		}
 	}
 
-	fun onChunkLoad(level: ServerLevel, chunk: LevelChunk) {
-		if (!BlastConfig.get().deferredChunks) return
-		val data = DeferredBlastData.get(level)
-		if (data.records.isEmpty()) return
-
+	private fun chunkNeedsWork(chunk: LevelChunk, records: List<DeferredBlastRecord>): Boolean {
 		val cx = chunk.pos.x()
 		val cz = chunk.pos.z()
 		val appliedEntries = chunk.getAttached(ModAttachments.APPLIED_BLASTS) ?: emptyList()
 
-		for (record in data.records) {
+		for (record in records) {
 			val (minDist, maxDist) = DeferredBlastMath.chunkDistanceBounds(record.cx, record.cz, cx, cz)
 			if (minDist > record.maxReach()) continue
 			val applicable = DeferredBlastMath.applicableMask(
@@ -48,9 +46,55 @@ object DeferredBlastEngine {
 			if (applicable == 0) continue
 			val applied = DeferredBlastMath.getAppliedMask(appliedEntries, record.uid)
 			if ((applicable and applied.inv()) != 0) {
-				enqueue(WorldOps.dimensionId(level), chunk.pos.pack())
-				return
+				return true
 			}
+		}
+		return false
+	}
+
+	private fun popNext(
+		queue: MutableList<Long>,
+		seen: MutableSet<Long>,
+		players: List<ServerPlayer>,
+	): Long {
+		val chosenIdx = if (players.isEmpty() || queue.size <= 1) {
+			0
+		} else {
+			var bestIdx = 0
+			var bestDistSq = Double.POSITIVE_INFINITY
+			for (i in queue.indices) {
+				val key = queue[i]
+				val blockCenterX = (ChunkPos.getX(key) shl 4) + 8.0
+				val blockCenterZ = (ChunkPos.getZ(key) shl 4) + 8.0
+				for (p in players) {
+					val dx = blockCenterX - p.x
+					val dz = blockCenterZ - p.z
+					val dSq = dx * dx + dz * dz
+					if (dSq < bestDistSq) {
+						bestDistSq = dSq
+						bestIdx = i
+					}
+				}
+			}
+			bestIdx
+		}
+		val lastIdx = queue.lastIndex
+		val chosen = queue[chosenIdx]
+		if (chosenIdx != lastIdx) {
+			queue[chosenIdx] = queue[lastIdx]
+		}
+		queue.removeAt(lastIdx)
+		seen.remove(chosen)
+		return chosen
+	}
+
+	fun onChunkLoad(level: ServerLevel, chunk: LevelChunk) {
+		if (!BlastConfig.get().deferredChunks) return
+		val data = DeferredBlastData.get(level)
+		if (data.records.isEmpty()) return
+
+		if (chunkNeedsWork(chunk, data.records)) {
+			enqueue(WorldOps.dimensionId(level), chunk.pos.pack())
 		}
 	}
 
@@ -84,13 +128,12 @@ object DeferredBlastEngine {
 				val crossed = (prevProgress <= passStart && effectiveMax <= newProgress) ||
 					(prevProgress > passStart && effectiveMax > prevProgress && effectiveMax <= newProgress)
 				if (!crossed) continue
-				if (!level.hasChunk(cx, cz)) continue
+				val chunk = level.chunkSource.getChunkNow(cx, cz) ?: continue
 
 				val chunkKey = ChunkPos.pack(cx, cz)
 				if (blast.isChunkMissed(chunkKey, passBit)) {
 					enqueue(dim, chunkKey)
 				} else {
-					val chunk = level.getChunk(cx, cz)
 					val existing = chunk.getAttached(ModAttachments.APPLIED_BLASTS) ?: emptyList()
 					val merged = DeferredBlastMath.mergeAppliedEntries(existing, blast.deferredUid, passBit)
 					if (merged !== existing) {
@@ -105,31 +148,62 @@ object DeferredBlastEngine {
 	fun onLevelTick(level: ServerLevel) {
 		if (!BlastConfig.get().deferredChunks) return
 		val dim = WorldOps.dimensionId(level)
-		val queue = queues[dim] ?: return
-		if (queue.isEmpty()) return
-		val seen = queuedSets[dim] ?: return
 		val data = DeferredBlastData.get(level)
 		if (data.records.isEmpty()) {
-			queue.clear()
-			seen.clear()
+			queues[dim]?.clear()
+			queuedSets[dim]?.clear()
 			return
 		}
 
+		val players = level.players()
+		if (players.isNotEmpty() && level.gameTime % BlastConstants.DEFERRED_SCAN_INTERVAL_TICKS == 0L) {
+			val seenNow = queuedSets.getOrPut(dim) { HashSet() }
+			val scanRadius = (level.server.playerList.viewDistance + 2).coerceIn(4, 32)
+			val rangeSlack = (scanRadius + 2) * 16.0
+			for (player in players) {
+				val anyNearby = data.records.any { r ->
+					hypot(player.x - r.cx, player.z - r.cz) <= r.maxReach() + rangeSlack
+				}
+				if (!anyNearby) continue
+				val pcx = floor(player.x).toInt() shr 4
+				val pcz = floor(player.z).toInt() shr 4
+				for (dx in -scanRadius..scanRadius) {
+					for (dz in -scanRadius..scanRadius) {
+						val cx = pcx + dx
+						val cz = pcz + dz
+						val chunkKey = ChunkPos.pack(cx, cz)
+						if (chunkKey in seenNow) continue
+						val chunk = level.chunkSource.getChunkNow(cx, cz) ?: continue
+						if (chunkNeedsWork(chunk, data.records)) {
+							enqueue(dim, chunkKey)
+						}
+					}
+				}
+			}
+		}
+
+		val queue = queues[dim] ?: return
+		if (queue.isEmpty()) return
+		val seen = queuedSets[dim] ?: return
+
+		val startNs = System.nanoTime()
 		val requeue = mutableListOf<Long>()
 		var processed = 0
 		while (processed < BlastConstants.DEFERRED_CHUNKS_PER_TICK && queue.isNotEmpty()) {
-			val chunkKey = queue.removeFirst()
-			seen.remove(chunkKey)
+			if (processed > 0 && (System.nanoTime() - startNs) >= BlastConstants.DEFERRED_TICK_BUDGET_NS) {
+				break
+			}
+			val chunkKey = popNext(queue, seen, players)
 			val cx = ChunkPos.getX(chunkKey)
 			val cz = ChunkPos.getZ(chunkKey)
-			if (!level.hasChunk(cx, cz)) continue
+			val chunk = level.chunkSource.getChunkNow(cx, cz) ?: continue
 
-			val chunk = level.getChunk(cx, cz)
 			val minX = chunk.pos.minBlockX
 			val minZ = chunk.pos.minBlockZ
 			var entries = chunk.getAttached(ModAttachments.APPLIED_BLASTS) ?: emptyList()
 			var chunkWaitingOnLive = false
 			var chunkTouched = false
+			var anyDirectCarved = false
 
 			for (record in data.records) {
 				val (minDist, maxDist) = DeferredBlastMath.chunkDistanceBounds(record.cx, record.cz, cx, cz)
@@ -186,7 +260,10 @@ object DeferredBlastEngine {
 				var fireCount = 0
 
 				if (carveReady) {
-					carvedCount = BlastDestruction.carveChunk(level, dim, record, minX, minZ)
+					carvedCount = BlastDestruction.carveChunk(level, dim, chunk, record)
+					if (carvedCount > 0) {
+						anyDirectCarved = true
+					}
 					ranMask = ranMask or DeferredBlastMath.PASS_CARVE
 				}
 				if (scorchReady) {
@@ -222,6 +299,15 @@ object DeferredBlastEngine {
 			if (chunkTouched) {
 				chunk.setAttached(ModAttachments.APPLIED_BLASTS, entries)
 				chunk.markUnsaved()
+			}
+			if (anyDirectCarved) {
+				val trackingPlayers = level.chunkSource.chunkMap.getPlayers(chunk.pos, false)
+				if (trackingPlayers.isNotEmpty()) {
+					val pkt = ClientboundLevelChunkWithLightPacket(chunk, level.chunkSource.lightEngine, null, null)
+					for (p in trackingPlayers) {
+						p.connection.send(pkt)
+					}
+				}
 			}
 			if (chunkWaitingOnLive) {
 				requeue.add(chunkKey)

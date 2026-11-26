@@ -113,7 +113,7 @@ class DetonatorItem(properties: Properties) : Item(properties) {
 		for ((dim, pos) in targets) {
 			val dimId = Identifier.tryParse(dim)
 			val targetLevel = if (dimId != null) server.getLevel(ResourceKey.create(Registries.DIMENSION, dimId)) else null
-			if (targetLevel == null || !targetLevel.hasChunk(pos.x shr 4, pos.z shr 4)) {
+			if (targetLevel == null || targetLevel.chunkSource.getChunkNow(pos.x shr 4, pos.z shr 4) == null) {
 				unloaded++
 				continue
 			}

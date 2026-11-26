@@ -10,6 +10,7 @@ import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLevelEvents
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents
 import net.fabricmc.loader.api.FabricLoader
+import net.minecraft.server.level.FullChunkStatus
 import org.slf4j.LoggerFactory
 
 object RealisticTnt : ModInitializer {
@@ -34,6 +35,11 @@ object RealisticTnt : ModInitializer {
 		}
 		ServerChunkEvents.CHUNK_LOAD.register { level, chunk, _ ->
 			DeferredBlastEngine.onChunkLoad(level, chunk)
+		}
+		ServerChunkEvents.FULL_CHUNK_STATUS_CHANGE.register { level, chunk, _, newStatus ->
+			if (newStatus.isOrAfter(FullChunkStatus.FULL)) {
+				DeferredBlastEngine.onChunkLoad(level, chunk)
+			}
 		}
 		ServerLivingEntityEvents.ALLOW_DAMAGE.register { entity, source, _ ->
 			BlastEngine.allowDamage(entity, source)

@@ -23,7 +23,7 @@ import java.lang.ref.WeakReference
 object WorldOps {
 	private val debugEnabled: Boolean = System.getenv("REALISTIC_TNT_DEBUG") != null
 
-	private const val NO_NOTIFY_FLAGS: Int =
+	internal const val NO_NOTIFY_FLAGS: Int =
 		Block.UPDATE_CLIENTS or Block.UPDATE_KNOWN_SHAPE or Block.UPDATE_SUPPRESS_DROPS
 
 	private val trackedFalling: MutableMap<String, MutableList<WeakReference<FallingBlockEntity>>> = HashMap()
@@ -41,20 +41,20 @@ object WorldOps {
 		BuiltInRegistries.ENTITY_TYPE.getKey(entity.type).toString()
 
 	fun blockName(level: ServerLevel, x: Int, y: Int, z: Int): String {
-		if (!level.hasChunk(x shr 4, z shr 4)) return ""
+		val chunk = level.chunkSource.getChunkNow(x shr 4, z shr 4) ?: return ""
 		val pos = BlockPos(x, y, z)
 		if (!level.isInWorldBounds(pos)) return ""
-		return BuiltInRegistries.BLOCK.getKey(level.getBlockState(pos).block).toString()
+		return BuiltInRegistries.BLOCK.getKey(chunk.getBlockState(pos).block).toString()
 	}
 
 	fun blockName(state: BlockState): String =
 		BuiltInRegistries.BLOCK.getKey(state.block).toString()
 
 	fun blockState(level: ServerLevel, x: Int, y: Int, z: Int): BlockState? {
-		if (!level.hasChunk(x shr 4, z shr 4)) return null
+		val chunk = level.chunkSource.getChunkNow(x shr 4, z shr 4) ?: return null
 		val pos = BlockPos(x, y, z)
 		if (!level.isInWorldBounds(pos)) return null
-		return level.getBlockState(pos)
+		return chunk.getBlockState(pos)
 	}
 
 	fun stateOf(name: String): BlockState? {
@@ -64,21 +64,30 @@ object WorldOps {
 	}
 
 	fun surfaceHeight(level: ServerLevel, type: Heightmap.Types, x: Int, z: Int): Int? {
-		if (!level.hasChunk(x shr 4, z shr 4)) return null
-		return level.getHeight(type, x, z)
+		val chunk = level.chunkSource.getChunkNow(x shr 4, z shr 4) ?: return null
+		return chunk.getHeight(type, x and 15, z and 15) + 1
 	}
 
 	fun setBlockNoNotify(level: ServerLevel, x: Int, y: Int, z: Int, state: BlockState): Boolean {
-		if (!level.hasChunk(x shr 4, z shr 4)) return false
+		val chunk = level.chunkSource.getChunkNow(x shr 4, z shr 4) ?: return false
 		val pos = BlockPos(x, y, z)
 		if (!level.isInWorldBounds(pos)) return false
+		val current = chunk.getBlockState(pos)
+		if (current == state) return false
+		if (current.hasBlockEntity() && !state.`is`(current.block)) {
+			chunk.removeBlockEntity(pos)
+		}
 		return level.setBlock(pos, state, NO_NOTIFY_FLAGS)
 	}
 
 	fun setBlockStandard(level: ServerLevel, x: Int, y: Int, z: Int, state: BlockState): Boolean {
-		if (!level.hasChunk(x shr 4, z shr 4)) return false
+		val chunk = level.chunkSource.getChunkNow(x shr 4, z shr 4) ?: return false
 		val pos = BlockPos(x, y, z)
 		if (!level.isInWorldBounds(pos)) return false
+		val current = chunk.getBlockState(pos)
+		if (current.hasBlockEntity() && !state.`is`(current.block)) {
+			chunk.removeBlockEntity(pos)
+		}
 		return level.setBlock(pos, state, Block.UPDATE_ALL)
 	}
 
@@ -103,7 +112,7 @@ object WorldOps {
 	): Boolean {
 		val cx = kotlin.math.floor(x).toInt() shr 4
 		val cz = kotlin.math.floor(z).toInt() shr 4
-		if (!level.hasChunk(cx, cz)) return false
+		if (level.chunkSource.getChunkNow(cx, cz) == null) return false
 
 		val dim = dimensionId(level)
 		val list = trackedFalling.getOrPut(dim) { mutableListOf() }

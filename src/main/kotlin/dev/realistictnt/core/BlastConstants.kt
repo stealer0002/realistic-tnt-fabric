@@ -47,7 +47,9 @@ object BlastConstants {
 	const val DEFAULT_TNT_DETAIL: Int = 1
 	const val DEFAULT_DEFERRED_CHUNKS: Boolean = true
 	const val MAX_DEFERRED_BLASTS: Int = 256
-	const val DEFERRED_CHUNKS_PER_TICK: Int = 4
+	const val DEFERRED_CHUNKS_PER_TICK: Int = 16
+	const val DEFERRED_TICK_BUDGET_NS: Long = 15_000_000L
+	const val DEFERRED_SCAN_INTERVAL_TICKS: Long = 10L
 
 	const val FLASH_HEARD: Float = 3.0f
 	const val GROUND_HEARD: Float = 4.0f
