@@ -12,6 +12,12 @@ object ModAttachments {
 		Codec.LONG
 	)
 
+	@JvmField
+	val APPLIED_BLASTS: AttachmentType<List<Long>> = AttachmentRegistry.createPersistent(
+		Identifier.fromNamespaceAndPath(RealisticTnt.MOD_ID, "applied_blasts"),
+		Codec.LONG.listOf()
+	)
+
 	fun init() {
 		// Triggers static initialization.
 	}

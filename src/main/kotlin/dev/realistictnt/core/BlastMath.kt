@@ -91,11 +91,20 @@ data class BlastState(
 	val seed: Float = 0.0f,
 	val trails: MutableList<Trail> = mutableListOf(),
 	val scorch: MutableList<Int2> = mutableListOf(),
+	var deferredUid: Long = 0L,
+	val missedChunks: MutableMap<Long, Int> = HashMap(),
 ) {
 	fun origin(): DoubleArray {
 		val y = ground ?: (center[1] - size.toDouble() * 0.45)
 		return doubleArrayOf(center[0], y, center[2])
 	}
+
+	fun markChunkMissed(chunkKey: Long, passBit: Int) {
+		missedChunks[chunkKey] = (missedChunks[chunkKey] ?: 0) or passBit
+	}
+
+	fun isChunkMissed(chunkKey: Long, passBit: Int): Boolean =
+		((missedChunks[chunkKey] ?: 0) and passBit) != 0
 }
 
 data class FuseState(

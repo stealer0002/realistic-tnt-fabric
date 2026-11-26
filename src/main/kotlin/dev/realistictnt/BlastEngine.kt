@@ -4,6 +4,7 @@ import dev.realistictnt.core.BlastConfig
 import dev.realistictnt.core.BlastConstants
 import dev.realistictnt.core.BlastMath
 import dev.realistictnt.core.BlastState
+import dev.realistictnt.core.DeferredBlastMath
 import dev.realistictnt.core.Int3
 import dev.realistictnt.core.Trail
 import net.minecraft.core.BlockPos
@@ -69,6 +70,21 @@ object BlastEngine {
 			existing.yieldTnt = min(existing.yieldTnt + added, BlastConstants.MAX_YIELD)
 			existing.size = BlastMath.visualSize(existing.yieldTnt)
 			existing.big = existing.big || existing.yieldTnt > BlastConstants.BIG_YIELD
+			val tuning = BlastConfig.get()
+			if (existing.big && tuning.deferredChunks) {
+				val data = DeferredBlastData.get(level)
+				if (existing.deferredUid <= 0L) {
+					existing.deferredUid = data.recordNew(
+						existing.id,
+						existing.center,
+						existing.yieldTnt,
+						existing.size,
+						tuning,
+					).uid
+				} else {
+					data.updateExisting(existing.deferredUid, existing.yieldTnt, existing.size, tuning)
+				}
+			}
 			if (BlastMath.digsOver(existing, centerArr)) {
 				mutableBlocks.clear()
 			}
@@ -171,6 +187,18 @@ object BlastEngine {
 		if (blasts.size >= BlastConstants.MAX_BLASTS) {
 			blasts.removeAt(0)
 		}
+		val tuning = BlastConfig.get()
+		val deferredUid = if (big && tuning.deferredChunks) {
+			DeferredBlastData.get(level).recordNew(
+				nextBlastId,
+				centerArr,
+				added,
+				size,
+				tuning,
+			).uid
+		} else {
+			0L
+		}
 		val blast = BlastState(
 			id = nextBlastId++,
 			dimension = dimension,
@@ -184,6 +212,7 @@ object BlastEngine {
 			seed = seed,
 			trails = trails,
 			scorch = scorch,
+			deferredUid = deferredUid,
 		)
 		blasts.add(blast)
 		BlastEffects.onBlastCreated(level, blast, crumbs)
@@ -240,14 +269,22 @@ object BlastEngine {
 
 	fun followedTntIds(): Set<Int> = FuseController.followedTntIds()
 
+	private data class PassAdvance(
+		val prev: Double,
+		val from: Double,
+		val to: Double,
+		val passStart: Double,
+		val passEnd: Double,
+	)
+
 	private data class TickWork(
 		val blast: BlastState,
 		val scorchCols: List<dev.realistictnt.core.Int2>,
-		val carve: Pair<Double, Double>?,
-		val scorchRing: Pair<Double, Double>?,
-		val lift: Pair<Double, Double>?,
-		val rim: Pair<Double, Double>?,
-		val fire: Pair<Double, Double>?,
+		val carve: PassAdvance?,
+		val scorchRing: PassAdvance?,
+		val lift: PassAdvance?,
+		val rim: PassAdvance?,
+		val fire: PassAdvance?,
 		val slump: Boolean,
 		val dueImpacts: List<dev.realistictnt.core.Impact>,
 		val shockFront: Double?,
@@ -278,43 +315,53 @@ object BlastEngine {
 			val front = speed * b.ticks.toDouble() / 20.0
 			val radius = BlastMath.craterRadius(b.yieldTnt)
 
-			val carve = if (b.big && b.carved < radius * 1.1) {
-				val to = BlastMath.cappedRing(b.carved, min(front, radius * 1.1), BlastConstants.CARVE_PER_TICK)
-				val ring = b.carved to to
+			val carveEnd = radius * 1.1
+			val carve = if (b.big && b.carved < carveEnd) {
+				val prev = b.carved
+				val to = BlastMath.cappedRing(prev, min(front, carveEnd), BlastConstants.CARVE_PER_TICK)
 				b.carved = to
-				ring
+				if (to > prev) PassAdvance(prev, prev, to, 0.0, carveEnd) else null
 			} else null
 
-			val scorchRing = if (tuning.scorch && b.big && b.scorched < radius * 1.7) {
-				val from = max(b.scorched, radius * 0.9)
-				val to = BlastMath.cappedRing(b.scorched, min(front, radius * 1.7), BlastConstants.CARVE_PER_TICK)
+			val scorchStart = radius * 0.9
+			val scorchEnd = radius * 1.7
+			val scorchRing = if (tuning.scorch && b.big && b.scorched < scorchEnd) {
+				val prev = b.scorched
+				val from = max(prev, scorchStart)
+				val to = BlastMath.cappedRing(prev, min(front, scorchEnd), BlastConstants.CARVE_PER_TICK)
 				b.scorched = to
-				if (to > from) (from to to) else null
+				if (to > from) PassAdvance(prev, from, to, scorchStart, scorchEnd) else null
 			} else null
 
+			val liftStart = radius * 0.9
 			val liftTo = BlastMath.liftsTo(b.yieldTnt, b.size, tuning)
 			val lift = if (b.big && b.yieldTnt >= tuning.liftYield && b.lifted < liftTo) {
-				val from = max(b.lifted, radius * 0.9)
+				val prev = b.lifted
+				val from = max(prev, liftStart)
 				val to = BlastMath.cappedRing(from, min(front, liftTo), BlastConstants.LIFT_PER_TICK)
 				b.lifted = to
-				if (to > from) (from to to) else null
+				if (to > from) PassAdvance(prev, from, to, liftStart, liftTo) else null
 			} else null
 
-			val dug = if (b.carved >= radius * 1.1) Double.POSITIVE_INFINITY else b.carved
+			val dug = if (b.carved >= carveEnd) Double.POSITIVE_INFINITY else b.carved
+			val rimStart = radius * BlastConstants.RIM_START
 			val rimTo = radius * BlastConstants.RIM_REACH
 			val rim = if (b.big && b.rimmed < rimTo) {
-				val from = max(b.rimmed, radius * BlastConstants.RIM_START)
+				val prev = b.rimmed
+				val from = max(prev, rimStart)
 				val to = BlastMath.cappedRing(from, min(min(front, dug), rimTo), BlastConstants.CARVE_PER_TICK)
 				b.rimmed = to
-				if (to > from) (from to to) else null
+				if (to > from) PassAdvance(prev, from, to, rimStart, rimTo) else null
 			} else null
 
+			val fireStart = radius * 0.9
 			val fireTo = BlastMath.firesTo(b.yieldTnt, b.size, tuning)
 			val fire = if (tuning.fire && b.big && b.yieldTnt >= BlastConstants.FIRE_YIELD && b.fired < fireTo) {
-				val from = max(b.fired, radius * 0.9)
+				val prev = b.fired
+				val from = max(prev, fireStart)
 				val to = BlastMath.cappedRing(from, min(front, fireTo), BlastConstants.CARVE_PER_TICK)
 				b.fired = to
-				if (to > from) (from to to) else null
+				if (to > from) PassAdvance(prev, from, to, fireStart, fireTo) else null
 			} else null
 
 			val slump = b.big && dug.isInfinite() && radius >= 6.0 && b.slumped < BlastMath.slumpTicks(radius)
@@ -352,30 +399,45 @@ object BlastEngine {
 			BlastDestruction.scorchColumns(level, b, job.scorchCols)
 
 			if (job.carve != null) {
-				val (from, to) = job.carve
-				val thrown = BlastDestruction.ejecta(level, b, from, to)
+				val adv = job.carve
+				val thrown = BlastDestruction.ejecta(level, b, adv.from, adv.to)
 				addImpacts(b, thrown)
-				BlastDestruction.carve(level, dimension, b, from, to)
+				BlastDestruction.carve(level, dimension, b, adv.from, adv.to)
+				DeferredBlastEngine.onLivePassAdvanced(
+					level, b, DeferredBlastMath.PASS_CARVE, adv.prev, adv.to, adv.passStart, adv.passEnd
+				)
 			}
 			if (job.scorchRing != null) {
-				val (from, to) = job.scorchRing
-				BlastDestruction.scorchRing(level, b, from, to)
+				val adv = job.scorchRing
+				BlastDestruction.scorchRing(level, b, adv.from, adv.to)
+				DeferredBlastEngine.onLivePassAdvanced(
+					level, b, DeferredBlastMath.PASS_SCORCH, adv.prev, adv.to, adv.passStart, adv.passEnd
+				)
 			}
 			if (job.rim != null) {
-				val (from, to) = job.rim
-				BlastDestruction.rim(level, b, from, to)
+				val adv = job.rim
+				BlastDestruction.rim(level, b, adv.from, adv.to)
+				DeferredBlastEngine.onLivePassAdvanced(
+					level, b, DeferredBlastMath.PASS_RIM, adv.prev, adv.to, adv.passStart, adv.passEnd
+				)
 			}
 			if (job.slump) {
 				BlastDestruction.slump(level, b)
 			}
 			if (job.lift != null) {
-				val (from, to) = job.lift
-				val thrown = BlastDestruction.lift(level, viewers, b, from, to)
+				val adv = job.lift
+				val thrown = BlastDestruction.lift(level, viewers, b, adv.from, adv.to)
 				addImpacts(b, thrown)
+				DeferredBlastEngine.onLivePassAdvanced(
+					level, b, DeferredBlastMath.PASS_LIFT, adv.prev, adv.to, adv.passStart, adv.passEnd
+				)
 			}
 			if (job.fire != null) {
-				val (from, to) = job.fire
-				BlastDestruction.ignite(level, b, from, to)
+				val adv = job.fire
+				BlastDestruction.ignite(level, b, adv.from, adv.to)
+				DeferredBlastEngine.onLivePassAdvanced(
+					level, b, DeferredBlastMath.PASS_IGNITE, adv.prev, adv.to, adv.passStart, adv.passEnd
+				)
 			}
 			BlastDestruction.impacts(level, job.dueImpacts)
 			if (job.shockFront != null) {

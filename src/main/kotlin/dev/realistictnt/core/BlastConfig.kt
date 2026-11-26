@@ -16,6 +16,7 @@ data class Tuning(
 	val tntFlash: Float = BlastConstants.DEFAULT_TNT_FLASH,
 	val tntDistortion: Float = BlastConstants.DEFAULT_TNT_DISTORTION,
 	val tntDetail: Int = BlastConstants.DEFAULT_TNT_DETAIL,
+	val deferredChunks: Boolean = BlastConstants.DEFAULT_DEFERRED_CHUNKS,
 )
 
 object BlastConfig {
@@ -89,6 +90,7 @@ object BlastConfig {
 		"TNT_FLASH" -> value.toFloatOrNull()?.takeIf { it.isFinite() && it in 0.0f..2.0f }?.let { config.copy(tntFlash = it) }
 		"TNT_DISTORTION" -> value.toFloatOrNull()?.takeIf { it.isFinite() && it in 0.0f..2.0f }?.let { config.copy(tntDistortion = it) }
 		"TNT_DETAIL" -> value.toIntOrNull()?.takeIf { it in 0..2 }?.let { config.copy(tntDetail = it) }
+		"DEFERRED_CHUNKS" -> value.toBooleanStrictOrNull()?.let { config.copy(deferredChunks = it) }
 		else -> null
 	}
 }

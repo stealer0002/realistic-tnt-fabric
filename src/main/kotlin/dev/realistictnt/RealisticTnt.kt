@@ -4,6 +4,7 @@ import dev.realistictnt.core.BlastConfig
 import net.fabricmc.api.ModInitializer
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback
 import net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerChunkEvents
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerEntityEvents
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLevelEvents
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents
@@ -31,20 +32,26 @@ object RealisticTnt : ModInitializer {
 		ServerEntityEvents.ENTITY_LOAD.register { entity, level ->
 			FuseController.onEntityLoad(entity, level)
 		}
+		ServerChunkEvents.CHUNK_LOAD.register { level, chunk, _ ->
+			DeferredBlastEngine.onChunkLoad(level, chunk)
+		}
 		ServerLivingEntityEvents.ALLOW_DAMAGE.register { entity, source, _ ->
 			BlastEngine.allowDamage(entity, source)
 		}
 		ServerTickEvents.END_LEVEL_TICK.register { level ->
 			FuseController.onLevelTick(level)
 			BlastEngine.onLevelTick(level)
+			DeferredBlastEngine.onLevelTick(level)
 		}
 		ServerLevelEvents.UNLOAD.register { _, level ->
 			FuseController.onLevelUnload(level)
 			BlastEngine.onLevelUnload(level)
+			DeferredBlastEngine.onLevelUnload(level)
 		}
 		ServerLifecycleEvents.SERVER_STOPPING.register { _ ->
 			FuseController.onServerStopping()
 			BlastEngine.onServerStopping()
+			DeferredBlastEngine.onServerStopping()
 		}
 		LOGGER.info("Realistic TNT initialized")
 	}

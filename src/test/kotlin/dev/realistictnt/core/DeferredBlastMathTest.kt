@@ -1,0 +1,90 @@
+package dev.realistictnt.core
+
+import org.junit.jupiter.api.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertSame
+import kotlin.test.assertTrue
+
+class DeferredBlastMathTest {
+	@Test
+	fun chunkDistanceBoundsAreExactAndConservative() {
+		val cx = 5.25
+		val cz = -3.75
+		val (insideMin, insideMax) = DeferredBlastMath.chunkDistanceBounds(cx, cz, 0, -1)
+		assertEquals(0.0, insideMin)
+		assertTrue(insideMax > 10.0)
+
+		val (outMin, outMax) = DeferredBlastMath.chunkDistanceBounds(cx, cz, 4, 2)
+		assertTrue(outMin > 0.0)
+		assertTrue(outMax > outMin)
+
+		for (dx in 0 until 16) {
+			for (dz in 0 until 16) {
+				val colDist = BlastMath.columnDistance(doubleArrayOf(cx, 64.0, cz), (4 shl 4) + dx, (2 shl 4) + dz)
+				assertTrue(colDist >= outMin - 1e-9 && colDist <= outMax + 1e-9)
+			}
+		}
+	}
+
+	@Test
+	fun applicableMaskCoversInteriorRimAndOuterZones() {
+		val yieldTnt = 1_000_000.0f
+		val radius = BlastMath.craterRadius(yieldTnt)
+		val size = BlastMath.visualSize(yieldTnt)
+		val tuning = Tuning()
+		val liftTo = BlastMath.liftsTo(yieldTnt, size, tuning)
+		val fireTo = BlastMath.firesTo(yieldTnt, size, tuning)
+
+		// Center chunk inside crater core
+		val interior = DeferredBlastMath.applicableMask(0.0, 22.0, radius, yieldTnt, true, true, tuning.liftYield, liftTo, fireTo)
+		assertEquals(DeferredBlastMath.PASS_CARVE, interior)
+
+		// Rim & crater edge chunk
+		val rimZone = DeferredBlastMath.applicableMask(radius * 1.02, radius * 1.12, radius, yieldTnt, true, true, tuning.liftYield, liftTo, fireTo)
+		assertTrue((rimZone and DeferredBlastMath.PASS_CARVE) != 0)
+		assertTrue((rimZone and DeferredBlastMath.PASS_SCORCH) != 0)
+		assertTrue((rimZone and DeferredBlastMath.PASS_RIM) != 0)
+		assertTrue((rimZone and DeferredBlastMath.PASS_LIFT) != 0)
+		assertTrue((rimZone and DeferredBlastMath.PASS_IGNITE) != 0)
+
+		// Outer scorch + lift + ignite only
+		val outer = DeferredBlastMath.applicableMask(radius * 1.56, radius * 1.65, radius, yieldTnt, true, true, tuning.liftYield, liftTo, fireTo)
+		assertEquals(
+			DeferredBlastMath.PASS_SCORCH or DeferredBlastMath.PASS_LIFT or DeferredBlastMath.PASS_IGNITE,
+			outer
+		)
+
+		// Beyond everything
+		val reach = DeferredBlastMath.maxReach(radius, yieldTnt, true, true, tuning.liftYield, liftTo, fireTo)
+		val far = DeferredBlastMath.applicableMask(reach + 10.0, reach + 32.0, radius, yieldTnt, true, true, tuning.liftYield, liftTo, fireTo)
+		assertEquals(0, far)
+	}
+
+	@Test
+	fun bitmaskPackingAndMergingAreIdempotent() {
+		val packed = DeferredBlastMath.packAppliedEntry(42L, DeferredBlastMath.PASS_CARVE or DeferredBlastMath.PASS_RIM)
+		assertEquals(42L, DeferredBlastMath.unpackUid(packed))
+		assertEquals(DeferredBlastMath.PASS_CARVE or DeferredBlastMath.PASS_RIM, DeferredBlastMath.unpackMask(packed))
+
+		val initial = emptyList<Long>()
+		assertSame(initial, DeferredBlastMath.mergeAppliedEntries(initial, 1L, 0))
+
+		val withFirst = DeferredBlastMath.mergeAppliedEntries(initial, 7L, DeferredBlastMath.PASS_CARVE)
+		assertEquals(DeferredBlastMath.PASS_CARVE, DeferredBlastMath.getAppliedMask(withFirst, 7L))
+		assertSame(withFirst, DeferredBlastMath.mergeAppliedEntries(withFirst, 7L, DeferredBlastMath.PASS_CARVE))
+
+		val withMore = DeferredBlastMath.mergeAppliedEntries(
+			withFirst,
+			7L,
+			DeferredBlastMath.PASS_RIM or DeferredBlastMath.PASS_LIFT
+		)
+		assertEquals(
+			DeferredBlastMath.PASS_CARVE or DeferredBlastMath.PASS_RIM or DeferredBlastMath.PASS_LIFT,
+			DeferredBlastMath.getAppliedMask(withMore, 7L)
+		)
+
+		val withSecondBlast = DeferredBlastMath.mergeAppliedEntries(withMore, 99L, DeferredBlastMath.PASS_ALL)
+		assertEquals(2, withSecondBlast.size)
+		assertEquals(DeferredBlastMath.PASS_ALL, DeferredBlastMath.getAppliedMask(withSecondBlast, 99L))
+	}
+}

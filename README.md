@@ -5,7 +5,7 @@ Port completo de mecânicas e efeitos do [stealer0002/horizon-realistic-tnt](htt
 ## Funcionalidades implementadas
 - **Blocos e itens:** 7 blocos de TNT valorada (`tnt_x2` a `tnt_x1000000`), receitas, loot tables, aba criativa e detonador remoto (`realistic_tnt:detonator`) com vínculo via `minecraft:custom_data` (até 64 TNTs, fusível fixo de 100 ticks).
 - **Comando `/tnt <n>`:** op nível 2, `1..200000`, alcance de 128 blocos.
-- **Mecânica de explosão e destruição:** escalonamento ilimitado por raiz cúbica, fusão de massas de TNT (`MAX_FOLD`), fusão de explosões próximas (`MERGE_TICKS`), escavação progressiva de cratera em anéis, borda (`rim`), deslizamento (`slump`), cozimento térmico (`Heat`/`scorch`), fogo (`ignite`), detritos voadores (`FallingBlockEntity` com teto `MAX_FALLING`), impactos secundários e onda de choque (dano e empurrão).
+- **Mecânica de explosão e destruição:** escalonamento ilimitado por raiz cúbica, fusão de massas de TNT (`MAX_FOLD`), fusão de explosões próximas (`MERGE_TICKS`), escavação progressiva de cratera em anéis, borda (`rim`), deslizamento (`slump`), cozimento térmico (`Heat`/`scorch`), fogo (`ignite`), detritos voadores (`FallingBlockEntity` com teto `MAX_FALLING`), impactos secundários, onda de choque (dano e empurrão) e destruição persistente sob demanda para chunks que estavam descarregados em megablasts (`DeferredBlastData` + attachment por chunk `realistic_tnt:applied_blasts`).
 - **Fusíveis estendidos:** contagem regressiva na actionbar e retenção de chunks via ticket customizado `realistic_tnt:fuse`.
 - **Rede S2C + Efeitos Base (Camada 1 — `src/client`):**
   - Partículas client-side sem limite de 32 blocos (`burst`, `plume`, `dust_ring`, `smoke_trails`, `crumbs` e puffs de impacto/deslizamento/ejecta).
@@ -17,7 +17,8 @@ Port completo de mecânicas e efeitos do [stealer0002/horizon-realistic-tnt](htt
   - Custo zero de GPU quando não há explosões ativas, e fallback gracioso para Camada 1 caso o pipeline não possa ser inicializado.
 
 ## Configuração (`config/realistic_tnt.conf`)
-Além dos parâmetros de destruição e fusível (`ESCAPE_SPEED`, `MAX_FOLD`, `HOLD_CHUNKS`, `LIFT_YIELD`, `BREAKS_AT`, `SCORCH`, `FIRE`, `KNOCKBACK`, `MAX_FALLING`), o cliente suporta:
+Além dos parâmetros de destruição e fusível (`ESCAPE_SPEED`, `MAX_FOLD`, `HOLD_CHUNKS`, `LIFT_YIELD`, `BREAKS_AT`, `SCORCH`, `FIRE`, `KNOCKBACK`, `MAX_FALLING`, `DEFERRED_CHUNKS`), o cliente suporta:
+- `DEFERRED_CHUNKS` (`true` ou `false`, padrão `true`) — aplica automaticamente a cratera, borda, chamuscado, remoção de superfície e fogo quando chunks anteriormente descarregados de explosões gigantes são carregados pela primeira vez (inclusive após reiniciar o servidor/mundo).
 - `TNT_FLASH` (`0.0` a `2.0`, padrão `1.0`) — `0` desliga totalmente o clarão na tela e a pós-imagem (fotossensibilidade).
 - `TNT_DISTORTION` (`0.0` a `2.0`, padrão `1.0`) — intensidade da refração da onda de choque e distorção de calor.
 - `TNT_DETAIL` (`0`, `1` ou `2`, padrão `1`) — qualidade do raymarching (`0` rápido, `1` balanceado, `2` fino).
