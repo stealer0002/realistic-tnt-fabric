@@ -1,0 +1,97 @@
+package dev.realistictnt
+
+import net.fabricmc.fabric.api.creativetab.v1.FabricCreativeModeTab
+import net.fabricmc.fabric.api.registry.FlammableBlockRegistry
+import net.minecraft.core.Registry
+import net.minecraft.core.registries.BuiltInRegistries
+import net.minecraft.core.registries.Registries
+import net.minecraft.network.chat.Component
+import net.minecraft.resources.Identifier
+import net.minecraft.resources.ResourceKey
+import net.minecraft.world.item.BlockItem
+import net.minecraft.world.item.CreativeModeTab
+import net.minecraft.world.item.Item
+import net.minecraft.world.item.ItemStack
+import net.minecraft.world.item.Items
+import net.minecraft.world.level.block.Block
+import net.minecraft.world.level.block.Blocks
+import net.minecraft.world.level.block.state.BlockBehaviour
+
+object ModContent {
+	val TNT_X2: ValuedTntBlock = registerValuedTnt("tnt_x2", 2L)
+	val TNT_X10: ValuedTntBlock = registerValuedTnt("tnt_x10", 10L)
+	val TNT_X100: ValuedTntBlock = registerValuedTnt("tnt_x100", 100L)
+	val TNT_X1000: ValuedTntBlock = registerValuedTnt("tnt_x1000", 1_000L)
+	val TNT_X10000: ValuedTntBlock = registerValuedTnt("tnt_x10000", 10_000L)
+	val TNT_X100000: ValuedTntBlock = registerValuedTnt("tnt_x100000", 100_000L)
+	val TNT_X1000000: ValuedTntBlock = registerValuedTnt("tnt_x1000000", 1_000_000L)
+
+	val VALUED_BLOCKS: List<ValuedTntBlock> = listOf(
+		TNT_X2,
+		TNT_X10,
+		TNT_X100,
+		TNT_X1000,
+		TNT_X10000,
+		TNT_X100000,
+		TNT_X1000000
+	)
+
+	val DETONATOR: Item = registerItem("detonator") { key ->
+		Item(Item.Properties().setId(key).stacksTo(1))
+	}
+
+	val CREATIVE_TAB_KEY: ResourceKey<CreativeModeTab> = ResourceKey.create(
+		Registries.CREATIVE_MODE_TAB,
+		id("tnt")
+	)
+
+	val CREATIVE_TAB: CreativeModeTab = Registry.register(
+		BuiltInRegistries.CREATIVE_MODE_TAB,
+		CREATIVE_TAB_KEY,
+		FabricCreativeModeTab.builder()
+			.title(Component.translatable("itemGroup.realistic_tnt.tnt"))
+			.icon { ItemStack(TNT_X1000000) }
+			.displayItems { _, output ->
+				output.accept(Items.TNT)
+				output.accept(DETONATOR)
+				for (block in VALUED_BLOCKS) {
+					output.accept(block)
+				}
+			}
+			.build()
+	)
+
+	fun init() {
+		val flammable = FlammableBlockRegistry.getDefaultInstance()
+		for (block in VALUED_BLOCKS) {
+			flammable.add(block, 15, 100)
+		}
+	}
+
+	private fun id(path: String): Identifier =
+		Identifier.fromNamespaceAndPath(RealisticTnt.MOD_ID, path)
+
+	private fun registerValuedTnt(path: String, worth: Long): ValuedTntBlock {
+		val blockId = id(path)
+		val blockKey = ResourceKey.create(Registries.BLOCK, blockId)
+		val props = BlockBehaviour.Properties.ofFullCopy(Blocks.TNT).setId(blockKey)
+		val block = Registry.register(
+			BuiltInRegistries.BLOCK,
+			blockKey,
+			ValuedTntBlock(worth, props)
+		)
+		val itemKey = ResourceKey.create(Registries.ITEM, blockId)
+		val itemProps = Item.Properties().setId(itemKey).useBlockDescriptionPrefix()
+		Registry.register(
+			BuiltInRegistries.ITEM,
+			itemKey,
+			BlockItem(block, itemProps)
+		)
+		return block
+	}
+
+	private fun <T : Item> registerItem(path: String, factory: (ResourceKey<Item>) -> T): T {
+		val itemKey = ResourceKey.create(Registries.ITEM, id(path))
+		return Registry.register(BuiltInRegistries.ITEM, itemKey, factory(itemKey))
+	}
+}

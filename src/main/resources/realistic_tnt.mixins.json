@@ -3,6 +3,7 @@
 	"package": "dev.realistictnt.mixin",
 	"compatibilityLevel": "JAVA_25",
 	"mixins": [
+		"TntBlockMixin"
 	],
 	"injectors": {
 		"defaultRequire": 1

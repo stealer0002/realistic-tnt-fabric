@@ -8,6 +8,8 @@ object RealisticTnt : ModInitializer {
 	val LOGGER = LoggerFactory.getLogger(MOD_ID)
 
 	override fun onInitialize() {
+		ModAttachments.init()
+		ModContent.init()
 		LOGGER.info("Realistic TNT initialized")
 	}
 }
