@@ -572,19 +572,19 @@ void main() {
             TntBlast b = tnt_blast(k, eye);
             TntCloud cl = tnt_cloud(b);
             vec3 fire = b.c + vec3(0.0, cl.yc, 0.0);
-            float glow = exp(-b.t / 0.85);
+            float glow = exp(-b.t / 0.78);
 
             if (ground) {
                 vec3 to_fire = dir * scene_dist - fire;
-                float l = glow * 2.0 * b.s * b.s / (b.s * b.s + dot(to_fire, to_fire));
+                float l = glow * 1.75 * b.s * b.s / (b.s * b.s + dot(to_fire, to_fire));
                 colour = colour * (vec3(1.0) + vec3(1.6, 0.9, 0.35) * l)
-                    + vec3(1.0, 0.5, 0.15) * (l * 0.07);
+                    + vec3(1.0, 0.5, 0.15) * (l * 0.06);
             }
             if (flashCfg > 0.0001) {
-                float far = length(b.c) / (b.s * 18.0);
+                float far = length(b.c) / (b.s * 15.0);
                 float intensity = flashCfg / (1.0 + far * far);
-                flash = max(flash, intensity * (1.25 * exp(-b.t / 0.16) + 0.45 * exp(-b.t / 0.45)));
-                afterimage = max(afterimage, intensity * smoothstep(0.05, 0.42, b.age) * exp(-b.age / 1.55));
+                flash = max(flash, intensity * (0.95 * exp(-b.t / 0.11) + 0.18 * exp(-b.t / 0.28)));
+                afterimage = max(afterimage, intensity * smoothstep(0.04, 0.36, b.age) * exp(-b.age / 1.30));
             }
 
             float vapor = tnt_vapor(dir, scene_dist, b);
@@ -611,8 +611,8 @@ void main() {
     }
 
     if (flashCfg > 0.0001 && (flash > 0.0001 || afterimage > 0.0001)) {
-        float gain = exp2(3.2 * flash - min(afterimage, 1.2) * 1.55);
-        vec3 exposedLinear = tnt_decode(colour) * gain + vec3(1.0, 0.95, 0.85) * (flash * 1.45);
+        float gain = exp2(2.55 * flash - min(afterimage, 1.0) * 1.30);
+        vec3 exposedLinear = tnt_decode(colour) * gain + vec3(1.0, 0.94, 0.84) * (flash * 0.95);
         colour = clamp(tnt_encode(exposedLinear), vec3(0.0), vec3(1.0));
     }
     fragColor = vec4(colour, 1.0);
