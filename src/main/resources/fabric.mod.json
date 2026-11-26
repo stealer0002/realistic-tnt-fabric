@@ -1,0 +1,35 @@
+{
+	"schemaVersion": 1,
+	"id": "realistic_tnt",
+	"version": "${version}",
+	"name": "Realistic TNT",
+	"description": "Explosions with real craters, flying debris, shockwaves, remote detonator, and unlimited TNT mass scaling. Java Edition (Fabric) port of stealer0002/horizon-realistic-tnt.",
+	"authors": [
+		"Antonio (Java/Fabric port)",
+		"stealer0002 (original mod)"
+	],
+	"contact": {
+		"sources": "https://github.com/stealer0002/horizon-realistic-tnt"
+	},
+	"license": "MIT",
+	"icon": "assets/realistic_tnt/icon.png",
+	"environment": "*",
+	"entrypoints": {
+		"main": [
+			{
+				"adapter": "kotlin",
+				"value": "dev.realistictnt.RealisticTnt"
+			}
+		]
+	},
+	"mixins": [
+		"realistic_tnt.mixins.json"
+	],
+	"depends": {
+		"fabricloader": ">=0.20.1",
+		"minecraft": "~26.3",
+		"java": ">=25",
+		"fabric-api": "*",
+		"fabric-language-kotlin": ">=1.14.2+kotlin.2.4.21"
+	}
+}
