@@ -37,7 +37,7 @@ object ModContent {
 	)
 
 	val DETONATOR: Item = registerItem("detonator") { key ->
-		Item(Item.Properties().setId(key).stacksTo(1))
+		DetonatorItem(Item.Properties().setId(key).stacksTo(1))
 	}
 
 	val CREATIVE_TAB_KEY: ResourceKey<CreativeModeTab> = ResourceKey.create(

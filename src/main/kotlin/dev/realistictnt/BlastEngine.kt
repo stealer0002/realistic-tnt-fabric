@@ -237,10 +237,7 @@ object BlastEngine {
 		)
 	}
 
-	fun followedTntIds(): Set<Int> {
-		// Wired in M5 by FuseController; empty until then.
-		return emptySet()
-	}
+	fun followedTntIds(): Set<Int> = FuseController.followedTntIds()
 
 	private data class TickWork(
 		val blast: BlastState,

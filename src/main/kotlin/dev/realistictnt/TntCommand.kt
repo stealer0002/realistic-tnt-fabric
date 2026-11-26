@@ -1,0 +1,57 @@
+package dev.realistictnt
+
+import com.mojang.brigadier.CommandDispatcher
+import com.mojang.brigadier.arguments.IntegerArgumentType
+import dev.realistictnt.core.BlastConstants
+import net.minecraft.commands.CommandSourceStack
+import net.minecraft.commands.Commands
+import net.minecraft.core.BlockPos
+import net.minecraft.network.chat.Component
+import net.minecraft.world.level.Level
+import net.minecraft.world.phys.HitResult
+import kotlin.math.cbrt
+
+object TntCommand {
+	fun register(dispatcher: CommandDispatcher<CommandSourceStack>) {
+		dispatcher.register(
+			Commands.literal("tnt")
+				.requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
+				.then(
+					Commands.argument("n", IntegerArgumentType.integer(1, BlastConstants.COMMAND_MAX_YIELD))
+						.executes { ctx ->
+							val n = IntegerArgumentType.getInteger(ctx, "n")
+							execute(ctx.source, n)
+						}
+				)
+		)
+	}
+
+	private fun execute(source: CommandSourceStack, n: Int): Int {
+		val player = source.player ?: run {
+			source.sendFailure(Component.literal("This command requires a player."))
+			return 0
+		}
+		val hit = player.pick(BlastConstants.COMMAND_REACH, 0.0f, false)
+		if (hit.type == HitResult.Type.MISS) {
+			source.sendFailure(Component.literal("Aim at a block within 128 blocks."))
+			return 0
+		}
+		val level = source.level
+		val loc = hit.location
+		if (!level.worldBorder.isWithinBounds(BlockPos.containing(loc))) {
+			source.sendFailure(Component.literal("Aim at a block within 128 blocks."))
+			return 0
+		}
+		val radius = 4.0f * cbrt(n.toFloat())
+		level.explode(
+			null,
+			loc.x,
+			loc.y,
+			loc.z,
+			radius,
+			false,
+			Level.ExplosionInteraction.TNT
+		)
+		return 1
+	}
+}

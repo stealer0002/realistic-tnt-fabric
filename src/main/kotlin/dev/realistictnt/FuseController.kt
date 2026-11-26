@@ -1,0 +1,413 @@
+package dev.realistictnt
+
+import dev.realistictnt.core.BlastConfig
+import dev.realistictnt.core.BlastConstants
+import dev.realistictnt.core.BlastMath
+import dev.realistictnt.core.FuseState
+import dev.realistictnt.core.Int2
+import dev.realistictnt.core.Int3
+import net.minecraft.core.BlockPos
+import net.minecraft.core.Registry
+import net.minecraft.core.registries.BuiltInRegistries
+import net.minecraft.network.chat.Component
+import net.minecraft.resources.Identifier
+import net.minecraft.server.level.ServerLevel
+import net.minecraft.server.level.TicketType
+import net.minecraft.world.entity.Entity
+import net.minecraft.world.entity.item.PrimedTnt
+import net.minecraft.world.level.ChunkPos
+import net.minecraft.world.phys.AABB
+import java.util.UUID
+import kotlin.math.floor
+import kotlin.math.max
+import kotlin.math.min
+
+object FuseController {
+	private data class PendingRelease(
+		val dimension: String,
+		val chunks: List<Int2>,
+	)
+
+	private data class Counted(
+		val secs: Int,
+		val fuseId: Long,
+		val at: Long,
+	)
+
+	private val fuses: MutableList<FuseState> = mutableListOf()
+	private val releases: MutableList<PendingRelease> = mutableListOf()
+	private val counted: MutableMap<UUID, Counted> = HashMap()
+	private val chunkRefCounts: MutableMap<String, MutableMap<Int2, Int>> = HashMap()
+	private var nextFuseId: Long = 1L
+	private var suppressEntityLoad: Boolean = false
+
+	private var fuseTicketType: TicketType = TicketType.PORTAL
+	var usingPortalFallback: Boolean = false
+		private set
+
+	fun initTicketType() {
+		try {
+			fuseTicketType = Registry.register(
+				BuiltInRegistries.TICKET_TYPE,
+				Identifier.fromNamespaceAndPath(RealisticTnt.MOD_ID, "fuse"),
+				TicketType(
+					0L,
+					TicketType.FLAG_LOADING or TicketType.FLAG_SIMULATION or TicketType.FLAG_KEEP_DIMENSION_ACTIVE
+				)
+			)
+			usingPortalFallback = false
+		} catch (t: Throwable) {
+			RealisticTnt.LOGGER.warn("Could not register custom TicketType, falling back to TicketType.PORTAL: ${t.message}")
+			fuseTicketType = TicketType.PORTAL
+			usingPortalFallback = true
+		}
+	}
+
+	fun <T> withFixedFuseSuppress(block: () -> T): T {
+		suppressEntityLoad = true
+		return try {
+			block()
+		} finally {
+			suppressEntityLoad = false
+		}
+	}
+
+	fun onEntityLoad(entity: Entity, level: ServerLevel) {
+		if (suppressEntityLoad || entity !is PrimedTnt) return
+		if (fuses.any { it.entityId == entity.id }) return
+		val worth = entity.getAttached(ModAttachments.WORTH) ?: 1L
+		val cell = Int3(
+			floor(entity.x).toInt(),
+			floor(entity.y).toInt(),
+			floor(entity.z).toInt()
+		)
+		followLitInner(level, cell, worth, fixedFuse = null, entityId = entity.id)
+	}
+
+	fun followLitFixed(level: ServerLevel, cell: Int3, lit: Long, fixedFuse: Int, entityId: Int) {
+		followLitInner(level, cell, lit, fixedFuse = fixedFuse, entityId = entityId)
+	}
+
+	private fun followLitInner(
+		level: ServerLevel,
+		cell: Int3,
+		lit: Long,
+		fixedFuse: Int?,
+		entityId: Int?,
+	) {
+		val dimension = WorldOps.dimensionId(level)
+		val existing = burningMassOf(dimension, cell)
+		if (existing != null) {
+			existing.sweep = BlastConstants.FIND_TICKS
+			if (fixedFuse != null && existing.left > fixedFuse) {
+				existing.total = fixedFuse
+				existing.left = fixedFuse
+				existing.entityId?.let { id ->
+					(level.getEntity(id) as? PrimedTnt)?.fuse = fixedFuse.coerceIn(1, Short.MAX_VALUE.toInt())
+				}
+			}
+			return
+		}
+
+		val (cluster, worth) = BlastMath.tntCluster(cell, BlastConfig.get().maxFold) { p ->
+			WorldOps.blockName(level, p.x, p.y, p.z)
+		}
+		val mass = BlastMath.massOf(cluster, worth, cell, lit)
+		val total = if (fixedFuse != null) {
+			fixedFuse
+		} else {
+			val stretched = BlastMath.fuseTicks(mass.toFloat())
+			if (stretched <= BlastConstants.FUSE_TICKS) return
+			stretched
+		}
+
+		val cellsSet = cluster.toHashSet()
+		val reached = fuses
+			.filter { it.dimension == dimension && it.gone == null && BlastMath.sameMass(cellsSet, cell, it.pos) }
+			.minByOrNull { it.left }
+
+		if (reached != null) {
+			reached.sweep = BlastConstants.FIND_TICKS
+			reached.cells.addAll(cluster)
+			val (lo, hi) = BlastMath.boundsOf(cluster, cell)
+			reached.lo = Int3(min(reached.lo.x, lo.x), min(reached.lo.y, lo.y), min(reached.lo.z, lo.z))
+			reached.hi = Int3(max(reached.hi.x, hi.x), max(reached.hi.y, hi.y), max(reached.hi.z, hi.z))
+			if (fixedFuse != null && reached.left > fixedFuse) {
+				reached.total = fixedFuse
+				reached.left = fixedFuse
+				reached.entityId?.let { id ->
+					(level.getEntity(id) as? PrimedTnt)?.fuse = fixedFuse.coerceIn(1, Short.MAX_VALUE.toInt())
+				}
+			}
+			return
+		}
+
+		val (lo, hi) = BlastMath.boundsOf(cluster, cell)
+		val fuse = FuseState(
+			id = nextFuseId++,
+			dimension = dimension,
+			pos = cell,
+			mass = mass,
+			lo = lo,
+			hi = hi,
+			cells = cluster.toMutableSet(),
+			total = total,
+			left = total,
+			entityId = entityId,
+			chunks = BlastMath.holdArea(cell, cluster, mass).toMutableList(),
+		)
+		if (entityId != null) {
+			(level.getEntity(entityId) as? PrimedTnt)?.fuse = total.coerceIn(1, Short.MAX_VALUE.toInt())
+		}
+		addFuse(fuse)
+	}
+
+	private fun burningMassOf(dimension: String, cell: Int3): FuseState? =
+		fuses
+			.filter { it.dimension == dimension && it.gone == null && BlastMath.inBox(it.lo, it.hi, cell, 2) }
+			.filter { it.pos == cell || BlastMath.sameMass(it.cells, it.pos, cell) }
+			.minByOrNull { it.left }
+
+	private fun addFuse(fuse: FuseState) {
+		if (fuses.size >= BlastConstants.MAX_FUSES) {
+			val dropIdx = fuses.indexOfFirst { it.gone != null }
+				.takeIf { it >= 0 }
+				?: fuses.indexOfFirst { !it.held }.takeIf { it >= 0 }
+				?: 0
+			val dropped = fuses.removeAt(dropIdx)
+			if (dropped.held && dropped.chunks.isNotEmpty()) {
+				releases.add(PendingRelease(dropped.dimension, dropped.chunks.toList()))
+			}
+		}
+		fuses.add(fuse)
+	}
+
+	fun followedTntIds(): Set<Int> {
+		val ids = HashSet<Int>()
+		for (f in fuses) {
+			if (f.gone == null) {
+				f.entityId?.let { ids.add(it) }
+			}
+		}
+		return ids
+	}
+
+	fun onLevelTick(level: ServerLevel) {
+		val dimension = WorldOps.dimensionId(level)
+		followFuses(level, dimension)
+		countdown(level, dimension)
+	}
+
+	private fun followFuses(level: ServerLevel, dimension: String) {
+		val toRelease = mutableListOf<List<Int2>>()
+		val relIt = releases.iterator()
+		while (relIt.hasNext()) {
+			val r = relIt.next()
+			if (r.dimension == dimension) {
+				toRelease.add(r.chunks)
+				relIt.remove()
+			}
+		}
+
+		val digging = BlastEngine.blasts
+			.filter { it.dimension == dimension && it.big }
+			.mapNotNull { BlastMath.stillDigging(it) }
+
+		fun diggingNear(pos: Int3): Boolean {
+			val at = doubleArrayOf(pos.x.toDouble() + 0.5, pos.y.toDouble(), pos.z.toDouble() + 0.5)
+			return digging.any { (center, reach) -> BlastMath.distance(center, at) <= reach }
+		}
+
+		val toHold = mutableListOf<List<Int2>>()
+		val claimed = HashSet<Int>()
+
+		val fit = fuses.iterator()
+		while (fit.hasNext()) {
+			val f = fit.next()
+			if (f.dimension != dimension) continue
+			f.age += 1
+			f.gone = f.gone?.let { it + 1 }
+
+			val lost = f.entityId == null && f.gone == null && f.age > BlastConstants.FIND_TICKS
+			val stuck = f.age.toLong() > f.total.toLong() + BlastConstants.HOLD_MAX_TICKS.toLong()
+			val done = lost || stuck || (f.gone?.let { g ->
+				g >= BlastConstants.HOLD_MAX_TICKS || (g >= BlastConstants.HOLD_AFTER_TICKS && !diggingNear(f.pos))
+			} ?: false)
+
+			if (done) {
+				if (f.held && f.chunks.isNotEmpty()) {
+					toRelease.add(f.chunks.toList())
+					f.chunks.clear()
+				}
+				fit.remove()
+				continue
+			}
+
+			if (!f.held) {
+				f.held = true
+				toHold.add(f.chunks.toList())
+			} else if (usingPortalFallback) {
+				// Refresh PORTAL tickets so their 300-tick timeout never expires while held.
+				for (c in f.chunks) {
+					level.chunkSource.addTicketWithRadius(fuseTicketType, ChunkPos(c.x, c.z), 2)
+				}
+			}
+
+			val eid = f.entityId
+			if (eid != null && f.gone == null) {
+				claimed.add(eid)
+			}
+		}
+
+		for (chunks in toRelease) {
+			for (chunk in chunks) {
+				holdChunk(level, dimension, chunk, true.not())
+			}
+		}
+		for (chunks in toHold) {
+			for (chunk in chunks) {
+				holdChunk(level, dimension, chunk, true)
+			}
+		}
+
+		for (f in fuses) {
+			if (f.dimension != dimension) continue
+			val eid = f.entityId
+			if (eid != null && f.gone == null) {
+				val entity = level.getEntity(eid) as? PrimedTnt
+				if (entity != null && !entity.isRemoved) {
+					f.left = entity.fuse
+					val chunk = Int2(floor(entity.x).toInt() shr 4, floor(entity.z).toInt() shr 4)
+					if (!f.chunks.contains(chunk)) {
+						f.chunks.add(chunk)
+						holdChunk(level, dimension, chunk, true)
+					}
+				} else {
+					f.left = 0
+					f.gone = 0
+				}
+			} else if (eid == null && f.gone == null) {
+				f.left = f.total - f.age
+				val ax = f.pos.x.toDouble() + 0.5
+				val ay = f.pos.y.toDouble()
+				val az = f.pos.z.toDouble() + 0.5
+				val near = level.getEntitiesOfClass(
+					PrimedTnt::class.java,
+					AABB(ax - 1.5, ay - 1.0, az - 1.5, ax + 1.5, ay + 2.0, az + 1.5)
+				) { !claimed.contains(it.id) }
+				val nearest = near.minByOrNull { it.distanceToSqr(ax, ay, az) }
+				if (nearest != null) {
+					val clamped = f.left.coerceIn(1, Short.MAX_VALUE.toInt())
+					nearest.fuse = clamped
+					f.entityId = nearest.id
+					f.left = clamped
+					claimed.add(nearest.id)
+				}
+			}
+
+			if (f.gone == null && f.sweep > 0) {
+				f.sweep -= 1
+				if (f.left > 0) {
+					val box = AABB(
+						f.lo.x.toDouble() - 2.0, f.lo.y.toDouble() - 2.0, f.lo.z.toDouble() - 2.0,
+						f.hi.x.toDouble() + 3.0, f.hi.y.toDouble() + 3.0, f.hi.z.toDouble() + 3.0
+					)
+					val near = level.getEntitiesOfClass(PrimedTnt::class.java, box) { !claimed.contains(it.id) }
+					val clamped = f.left.coerceIn(1, Short.MAX_VALUE.toInt())
+					for (tnt in near) {
+						if (tnt.fuse != clamped) {
+							tnt.fuse = clamped
+						}
+					}
+				}
+			}
+		}
+	}
+
+	private fun holdChunk(level: ServerLevel, dimension: String, chunk: Int2, on: Boolean) {
+		val counts = chunkRefCounts.getOrPut(dimension) { HashMap() }
+		val prev = counts[chunk] ?: 0
+		if (on) {
+			counts[chunk] = prev + 1
+			if (prev == 0) {
+				level.chunkSource.addTicketWithRadius(fuseTicketType, ChunkPos(chunk.x, chunk.z), 2)
+			}
+		} else if (prev > 0) {
+			val next = prev - 1
+			if (next == 0) {
+				counts.remove(chunk)
+				level.chunkSource.removeTicketWithRadius(fuseTicketType, ChunkPos(chunk.x, chunk.z), 2)
+			} else {
+				counts[chunk] = next
+			}
+		}
+	}
+
+	private fun countdown(level: ServerLevel, dimension: String) {
+		val players = level.players()
+		if (players.isEmpty()) return
+		val now = level.gameTime
+		val server = level.server
+		val rate = server.tickRateManager().tickrate()
+		val mspt = server.averageTickTimeNanos.toDouble() / 1_000_000.0
+		val tps = BlastMath.keptRate(rate, mspt)
+
+		for (player in players) {
+			val at = doubleArrayOf(player.x, player.y, player.z)
+			val uuid = player.uuid
+			val last = counted[uuid]
+			val shown = fuses
+				.filter { it.dimension == dimension && it.entityId != null && it.gone == null && it.left > 0 }
+				.filter { f ->
+					val reach = BlastMath.shockRange(BlastMath.visualSize(min(f.mass.toFloat(), BlastConstants.MAX_YIELD))).toDouble()
+					val center = doubleArrayOf(f.pos.x.toDouble() + 0.5, f.pos.y.toDouble(), f.pos.z.toDouble() + 0.5)
+					BlastMath.distance(at, center) <= reach * 4.0 + BlastConstants.COUNTDOWN_MARGIN
+				}
+				.maxWithOrNull(compareBy<FuseState> { it.mass }.thenByDescending { it.left })
+
+			if (shown == null) {
+				if (last != null) {
+					counted.remove(uuid)
+					val goneFuse = fuses.firstOrNull { it.id == last.fuseId && it.gone != null }
+					val text = if (goneFuse != null) {
+						val center = doubleArrayOf(goneFuse.pos.x.toDouble() + 0.5, goneFuse.pos.y.toDouble(), goneFuse.pos.z.toDouble() + 0.5)
+						BlastMath.wentOffText(goneFuse.mass, BlastMath.distance(at, center))
+					} else {
+						""
+					}
+					player.sendOverlayMessage(Component.literal(text).withStyle { it.withColor(0xFFAA00) })
+				}
+				continue
+			}
+
+			var secs = BlastMath.countdownSecs(shown.left, tps)
+			val same = last != null && last.fuseId == shown.id
+			if (same && last != null) {
+				secs = min(secs, last.secs)
+			}
+			val changed = !same || (last != null && last.secs != secs)
+			val due = last == null || (now - last.at) >= BlastConstants.COUNTDOWN_RESEND
+			if (changed || due) {
+				counted[uuid] = Counted(secs, shown.id, now)
+				val text = BlastMath.countdownText(shown.mass, secs)
+				player.sendOverlayMessage(Component.literal(text).withStyle { it.withColor(0xFF5555) })
+			} else if (last != null) {
+				counted[uuid] = last.copy(secs = secs)
+			}
+		}
+	}
+
+	fun onLevelUnload(level: ServerLevel) {
+		val dimension = WorldOps.dimensionId(level)
+		fuses.removeAll { it.dimension == dimension }
+		releases.removeAll { it.dimension == dimension }
+		chunkRefCounts.remove(dimension)
+	}
+
+	fun onServerStopping() {
+		fuses.clear()
+		releases.clear()
+		counted.clear()
+		chunkRefCounts.clear()
+	}
+}
