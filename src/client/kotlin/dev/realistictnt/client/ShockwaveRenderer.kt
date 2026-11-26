@@ -206,7 +206,7 @@ object ShockwaveRenderer {
 			pass.setUniform("InSampler", dstView, samplers.getClampToEdge(FilterMode.LINEAR))
 			pass.setUniform("DepthSampler", depthView, samplers.getClampToEdge(FilterMode.NEAREST))
 			pass.setUniform("ShockwaveUniforms", ubo)
-			pass.draw(0, 3, 0, 1)
+			pass.draw(3, 1, 0, 0)
 		}
 		ring.rotate()
 	}

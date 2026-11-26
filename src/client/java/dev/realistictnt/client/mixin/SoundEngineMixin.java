@@ -10,7 +10,15 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 @Mixin(SoundEngine.class)
 public class SoundEngineMixin {
-	@Inject(method = "play", at = @At("HEAD"), cancellable = true)
+	@Inject(
+		method = "play",
+		at = @At(
+			value = "INVOKE",
+			target = "Lnet/minecraft/client/resources/sounds/SoundInstance;getOrResolve(Lnet/minecraft/client/sounds/SoundManager;)Lnet/minecraft/client/sounds/WeighedSoundEvents;",
+			shift = At.Shift.AFTER
+		),
+		cancellable = true
+	)
 	private void realisticTnt$suppressVanillaBoom(SoundInstance sound, CallbackInfoReturnable<SoundEngine.PlayResult> cir) {
 		if (ClientBlastManager.shouldDropVanillaExplode(sound)) {
 			cir.setReturnValue(SoundEngine.PlayResult.NOT_STARTED);

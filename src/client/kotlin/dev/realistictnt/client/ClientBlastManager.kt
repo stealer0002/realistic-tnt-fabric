@@ -417,18 +417,40 @@ object ClientBlastManager {
 		return if (any) floatArrayOf(pitch, yaw, roll, dy) else null
 	}
 
+	/** Vanilla's explosion sound plays at (1 + (r1 - r2) * 0.2) * 0.7: this is its middle. */
+	private const val VANILLA_BOOM_PITCH = 0.7f
+
+	/**
+	 * Whether [sound] is vanilla's explosion boom for one of our blasts, which we drop so the blast is
+	 * not heard twice. Called from `SoundEngine.play` at its HEAD, before the engine resolves the sound:
+	 * there `sound.pitch` throws (it reads the not-yet-resolved `Sound`), so the pitch falls back to
+	 * vanilla's. This runs inside the explosion packet's handler, where any exception disconnects the
+	 * player ("Network Protocol Error"), so it never throws: at worst the vanilla boom plays too.
+	 */
 	@JvmStatic
-	fun shouldDropVanillaExplode(sound: SoundInstance): Boolean {
+	fun shouldDropVanillaExplode(sound: SoundInstance): Boolean = try {
+		dropsVanillaExplode(sound)
+	} catch (e: RuntimeException) {
+		RealisticTnt.LOGGER.warn("[realistic_tnt] could not check a sound for the vanilla boom", e)
+		false
+	}
+
+	private fun dropsVanillaExplode(sound: SoundInstance): Boolean {
 		if (blasts.isEmpty()) return false
 		if (sound.identifier.namespace != "minecraft" || sound.identifier.path != "entity.generic.explode") {
 			return false
+		}
+		val pitch = try {
+			sound.pitch
+		} catch (e: NullPointerException) {
+			VANILLA_BOOM_PITCH
 		}
 		val now = currentNanos(Minecraft.getInstance().isPaused)
 		val at = doubleArrayOf(sound.x, sound.y, sound.z)
 		return blasts.any { b ->
 			val age = (now - b.bornNanos).toFloat() / 1_000_000_000.0f
 			ClientEffectMath.vanillaBoomOf(
-				sound.pitch,
+				pitch,
 				BlastMath.distance(at, b.center),
 				b.size,
 				age,
