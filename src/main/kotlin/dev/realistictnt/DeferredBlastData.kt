@@ -24,6 +24,7 @@ data class DeferredBlastRecord(
 	val fire: Boolean,
 	val liftYield: Float,
 	val breaksAt: List<Double>,
+	val buried: Boolean = false,
 	/** Live ring progress per pass (index = pass bit index): columns with r <= value were done live. */
 	val liveDone: DoubleArray = DoubleArray(PASS_COUNT),
 	/** Per chunk that the live pass missed: ring radius it had reached when the chunk was first missed. */
@@ -78,18 +79,19 @@ data class DeferredBlastRecord(
 				Codec.BOOL.fieldOf("fire").forGetter { it.fire },
 				Codec.FLOAT.fieldOf("lift_yield").forGetter { it.liftYield },
 				Codec.DOUBLE.listOf().fieldOf("breaks_at").forGetter { it.breaksAt },
+				Codec.BOOL.optionalFieldOf("buried", false).forGetter { it.buried },
 				Codec.DOUBLE.listOf().optionalFieldOf("live_done", emptyList()).forGetter { it.liveDone.toList() },
 				Codec.LONG.listOf().optionalFieldOf("missed_chunks", emptyList()).forGetter { it.missedFrom.keys.toList() },
 				Codec.DOUBLE.listOf().optionalFieldOf("missed_from", emptyList()).forGetter { r ->
 					r.missedFrom.keys.flatMap { k -> r.missedFrom.getValue(k).toList() }
 				},
-			).apply(instance) { uid, blastId, cx, cy, cz, yieldTnt, size, scorch, fire, liftYield, breaksAt, done, keys, froms ->
+			).apply(instance) { uid, blastId, cx, cy, cz, yieldTnt, size, scorch, fire, liftYield, breaksAt, buried, done, keys, froms ->
 				val liveDone = DoubleArray(PASS_COUNT) { done.getOrNull(it) ?: 0.0 }
 				val missed = HashMap<Long, DoubleArray>()
 				for ((i, key) in keys.withIndex()) {
 					missed[key] = DoubleArray(PASS_COUNT) { froms.getOrNull(i * PASS_COUNT + it) ?: Double.NaN }
 				}
-				DeferredBlastRecord(uid, blastId, cx, cy, cz, yieldTnt, size, scorch, fire, liftYield, breaksAt, liveDone, missed)
+				DeferredBlastRecord(uid, blastId, cx, cy, cz, yieldTnt, size, scorch, fire, liftYield, breaksAt, buried, liveDone, missed)
 			}
 		}
 
@@ -109,6 +111,7 @@ class DeferredBlastData(
 		yieldTnt: Float,
 		size: Float,
 		tuning: Tuning,
+		buried: Boolean = false,
 	): DeferredBlastRecord {
 		val record = DeferredBlastRecord(
 			uid = nextUid++,
@@ -122,6 +125,7 @@ class DeferredBlastData(
 			fire = tuning.fire,
 			liftYield = tuning.liftYield,
 			breaksAt = tuning.breaksAt.toList(),
+			buried = buried,
 		)
 		while (records.size >= BlastConstants.MAX_DEFERRED_BLASTS) {
 			records.removeAt(0)

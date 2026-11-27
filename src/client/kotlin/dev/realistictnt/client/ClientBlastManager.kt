@@ -84,6 +84,21 @@ object ClientBlastManager {
 			val y = ground ?: (center[1] - size.toDouble() * 0.45)
 			return doubleArrayOf(center[0], y, center[2])
 		}
+
+		fun shockCenter(): DoubleArray =
+			if (ground != null) origin() else center
+
+		fun shockDone(nowNanos: Long): Boolean =
+			visibleFront(nowNanos) >= BlastMath.shockRange(size).toDouble() - 1e-3
+
+		fun isStillActive(nowNanos: Long): Boolean {
+			if (isStale(nowNanos) || size <= 0.0f) return false
+			val lifeTicks = BlastMath.lifeTicks(size)
+			if (ticks > lifeTicks * 3 || clock.serverTicks > (lifeTicks * 3).toDouble()) return false
+			val age = ageSecs(nowNanos)
+			if (age < 0.0f) return false
+			return age <= BlastMath.lifeSecs(size) || !shockDone(nowNanos)
+		}
 	}
 
 	data class ClientTsunami(
@@ -395,14 +410,13 @@ object ClientBlastManager {
 		for (b in blasts) {
 			// Syncs come every tick: a blast the server finished, evicted, or that we no longer get syncs
 			// for (other dimension, out of reach) is dropped, whatever its local tick count.
-			val serverDone = b.clock.serverTicks > BlastMath.lifeTicks(b.size).toDouble()
-			if (b.isStale(now) || (serverDone && b.ticks > BlastMath.lifeTicks(b.size))) {
+			if (!b.isStillActive(now)) {
 				toRemove.add(b)
 				continue
 			}
 			if (b.dimension != dimension) continue
 
-			val base = b.origin()
+			val base = b.shockCenter()
 			val dist = BlastMath.distance(playerPos, base).toFloat()
 			val front = b.visibleFront(now + 25_000_000L)
 			val shockSpeed = BlastMath.shockSpeed(b.size).toDouble()
@@ -651,7 +665,7 @@ object ClientBlastManager {
 		for (b in blasts) {
 			if (b.dimension != dimension) continue
 			val age = b.ageSecs(now)
-			val dist = BlastMath.distance(camAt, b.origin()).toFloat()
+			val dist = BlastMath.distance(camAt, b.shockCenter()).toFloat()
 			val k = ClientEffectMath.shakeStrength(b.size, dist, age, b.visibleFront(now).toFloat())
 			if (k < 0.002f) continue
 			any = true
@@ -723,14 +737,10 @@ object ClientBlastManager {
 	fun hasActiveBlasts(dimension: String): Boolean {
 		if (blasts.isEmpty()) return false
 		val now = currentNanos(Minecraft.getInstance().isPaused)
-		return blasts.any { b ->
-			b.dimension == dimension &&
-				b.size > 0.0f &&
-				b.ageSecs(now) in 0.0f..BlastMath.lifeSecs(b.size)
-		}
+		return blasts.any { b -> b.dimension == dimension && b.isStillActive(now) }
 	}
 
-	fun activeSlots(dimension: String): Array<FloatArray> {
+	fun activeSlots(dimension: String, camX: Double = 0.0, camY: Double = 0.0, camZ: Double = 0.0): Array<FloatArray> {
 		val now = currentNanos(Minecraft.getInstance().isPaused)
 		val shown = blasts
 			.filter { it.dimension == dimension }
@@ -744,7 +754,7 @@ object ClientBlastManager {
 					front = b.visibleFront(now).toFloat(),
 				)
 			}
-		return ClientEffectMath.slots(shown)
+		return ClientEffectMath.slotsRelative(shown, camX, camY, camZ)
 	}
 
 	fun hasActiveTsunamis(dimension: String): Boolean {

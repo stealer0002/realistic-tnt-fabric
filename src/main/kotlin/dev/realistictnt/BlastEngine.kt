@@ -98,6 +98,7 @@ object BlastEngine {
 						existing.yieldTnt,
 						existing.size,
 						tuning,
+						existing.buried,
 					).uid
 				} else {
 					data.updateExisting(existing.deferredUid, existing.yieldTnt, existing.size, tuning)
@@ -240,6 +241,7 @@ object BlastEngine {
 				added,
 				size,
 				tuning,
+				buried,
 			).uid
 		} else {
 			0L

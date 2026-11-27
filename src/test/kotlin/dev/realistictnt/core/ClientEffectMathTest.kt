@@ -158,4 +158,22 @@ class ClientEffectMathTest {
 		val fullAsh = fullPlume.first { it.kind == PuffKind.WHITE_ASH }.count
 		assertTrue(midAsh in 1 until fullAsh, "Expected ash count to scale ($midAsh < $fullAsh)")
 	}
+
+	@Test
+	fun slotsRelativeKeepsPrecisionFarFromOriginAndKeepsDelayedShockAlive() {
+		val origin = doubleArrayOf(1_000_000.375, 70.125, -2_000_000.625)
+		val blast = ShownBlast(
+			origin = origin,
+			age = 50.0f, // > lifeSecs(12.0f)
+			size = 12.0f,
+			seed = 0.25f,
+			grounded = true,
+			front = 30.0f, // < shockRange(12.0f) = 72.0f
+		)
+		val packed = ClientEffectMath.slotsRelative(listOf(blast), 1_000_000.0, 70.0, -2_000_000.0)
+		assertEquals(0.375f, packed[0][0], 1e-6f)
+		assertEquals(0.125f, packed[0][1], 1e-6f)
+		assertEquals(-0.625f, packed[0][2], 1e-6f)
+		assertEquals(31.0f, packed[1][3], 1e-5f)
+	}
 }

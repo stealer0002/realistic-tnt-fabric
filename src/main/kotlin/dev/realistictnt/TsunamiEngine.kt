@@ -496,9 +496,15 @@ object TsunamiEngine {
 	 * ring (Claude M17). So the real water is never behind where the wave is said to be, and the client draws
 	 * the wall at exactly this crest. Returns true once the crest is done and every column has receded.
 	 */
+	private class ChunkBatch(
+		val chunk: LevelChunk,
+		val wasEmpty: BooleanArray,
+		var dirty: Boolean = false,
+	)
+
 	private fun tickWave(level: ServerLevel, wave: WaveState, deadlineNs: Long): Boolean {
 		wave.writes = 0
-		val touchedChunks = HashMap<Long, Pair<LevelChunk, BooleanArray>>()
+		val touchedChunks = HashMap<Long, ChunkBatch>()
 		try {
 			if (!wave.crestDone) {
 				if (!wave.holding && wave.ticks > BlastConstants.TSUNAMI_DELAY_TICKS) {
@@ -514,8 +520,10 @@ object TsunamiEngine {
 			}
 			processReceding(level, wave, deadlineNs, touchedChunks)
 		} finally {
-			for ((chunk, wasEmpty) in touchedChunks.values) {
-				WorldOps.finishChunkSectionBatch(level, chunk, wasEmpty)
+			for (batch in touchedChunks.values) {
+				if (batch.dirty) {
+					WorldOps.finishChunkSectionBatch(level, batch.chunk, batch.wasEmpty)
+				}
 			}
 		}
 		return wave.crestDone && wave.activeTopY.isEmpty() && wave.receding.isEmpty()
@@ -526,7 +534,7 @@ object TsunamiEngine {
 		wave: WaveState,
 		endRadius: Double,
 		deadlineNs: Long,
-		touchedChunks: HashMap<Long, Pair<LevelChunk, BooleanArray>>,
+		touchedChunks: HashMap<Long, ChunkBatch>,
 	) {
 		val crestRadius = wave.crest
 		val frontRadius = crestRadius + wave.thickness * 0.35
@@ -602,7 +610,8 @@ object TsunamiEngine {
 				continue
 			}
 
-			val chunk = getChunkBatch(level, touchedChunks, x, z) ?: continue
+			val batch = getChunkBatch(level, touchedChunks, x, z) ?: continue
+			val chunk = batch.chunk
 			val terrain = inspectOrGetTerrain(level, wave, chunk, key, x, z, pos) ?: continue
 			if (profile >= 0.45) {
 				totalCrestCount[sector]++
@@ -627,7 +636,7 @@ object TsunamiEngine {
 			val desiredTop = wave.seaLevel + floor(waveH).toInt()
 			val currentTier = washTier(waveH)
 			val effectiveTerrain = if (terrain.waterDepth == 0 && currentTier > (wave.washedTier[key] ?: 0)) {
-				washCoastalColumn(level, wave, chunk, key, x, z, desiredTop, waveH, currentTier, terrain)
+				washCoastalColumn(level, wave, batch, key, x, z, desiredTop, waveH, currentTier, terrain)
 			} else {
 				terrain
 			}
@@ -652,7 +661,7 @@ object TsunamiEngine {
 					}
 				}
 			}
-			updateWaterColumn(level, wave, chunk, key, x, z, effectiveTerrain.baseY, targetTop, effectiveTerrain.waterDepth == 0, pos)
+			updateWaterColumn(level, wave, batch, key, x, z, effectiveTerrain.baseY, targetTop, effectiveTerrain.waterDepth == 0, pos)
 
 			if (effectiveTerrain.waterDepth == 0 && targetTop > effectiveTerrain.baseY) {
 				if (WorldOps.debugOn) wave.everWet.add(key)
@@ -712,19 +721,20 @@ object TsunamiEngine {
 
 	private fun getChunkBatch(
 		level: ServerLevel,
-		touchedChunks: HashMap<Long, Pair<LevelChunk, BooleanArray>>,
+		touchedChunks: HashMap<Long, ChunkBatch>,
 		x: Int,
 		z: Int,
-	): LevelChunk? {
+	): ChunkBatch? {
 		val cx = x shr 4
 		val cz = z shr 4
 		val key = net.minecraft.world.level.ChunkPos.pack(cx, cz)
-		touchedChunks[key]?.let { return it.first }
+		touchedChunks[key]?.let { return it }
 		val chunk = level.chunkSource.getChunkNow(cx, cz) ?: return null
 		val sections = chunk.sections
 		val wasEmpty = BooleanArray(sections.size) { sections[it].hasOnlyAir() }
-		touchedChunks[key] = chunk to wasEmpty
-		return chunk
+		val batch = ChunkBatch(chunk, wasEmpty)
+		touchedChunks[key] = batch
+		return batch
 	}
 
 	private fun inspectOrGetTerrain(
@@ -796,7 +806,7 @@ object TsunamiEngine {
 	private fun washCoastalColumn(
 		level: ServerLevel,
 		wave: WaveState,
-		chunk: LevelChunk,
+		batch: ChunkBatch,
 		key: Long,
 		x: Int,
 		z: Int,
@@ -805,6 +815,7 @@ object TsunamiEngine {
 		tier: Int,
 		initial: ColumnTerrain,
 	): ColumnTerrain {
+		val chunk = batch.chunk
 		wave.washedTier[key] = tier
 		val air = Blocks.AIR.defaultBlockState()
 		val sections = chunk.sections
@@ -826,6 +837,7 @@ object TsunamiEngine {
 			val effectiveH = waveH - heightAboveSea * 0.55
 			if (TsunamiMath.canWashAway(cover, effectiveH)) {
 				WorldOps.writeSectionBlockRaw(level, chunk, x, y, z, air, state, pos)
+				batch.dirty = true
 				if (y < washedLo) washedLo = y
 				if (y > washedHi) washedHi = y
 			} else {
@@ -854,7 +866,7 @@ object TsunamiEngine {
 	private fun setWaveRaw(
 		level: ServerLevel,
 		wave: WaveState,
-		chunk: LevelChunk,
+		batch: ChunkBatch,
 		x: Int,
 		y: Int,
 		z: Int,
@@ -863,7 +875,8 @@ object TsunamiEngine {
 		pos: BlockPos.MutableBlockPos,
 	): Boolean {
 		if (old == state) return false
-		WorldOps.writeSectionBlockRaw(level, chunk, x, y, z, state, old, pos)
+		WorldOps.writeSectionBlockRaw(level, batch.chunk, x, y, z, state, old, pos)
+		batch.dirty = true
 		wave.writes++
 		return true
 	}
@@ -871,7 +884,7 @@ object TsunamiEngine {
 	private fun updateWaterColumn(
 		level: ServerLevel,
 		wave: WaveState,
-		chunk: LevelChunk,
+		batch: ChunkBatch,
 		key: Long,
 		x: Int,
 		z: Int,
@@ -880,6 +893,7 @@ object TsunamiEngine {
 		isLand: Boolean,
 		pos: BlockPos.MutableBlockPos,
 	) {
+		val chunk = batch.chunk
 		val receding = wave.receding.remove(key)
 		val currentTop = wave.activeTopY[key] ?: receding?.top ?: baseY
 		val clampedTarget = max(baseY, targetTop)
@@ -901,7 +915,7 @@ object TsunamiEngine {
 			var topPlaced = Int.MIN_VALUE
 			for (y in startY..endY) {
 				val state = sections[chunk.getSectionIndex(y)].getBlockState(lx, y and 15, lz)
-				if (floodable(state) && setWaveRaw(level, wave, chunk, x, y, z, water, state, pos)) {
+				if (floodable(state) && setWaveRaw(level, wave, batch, x, y, z, water, state, pos)) {
 					topPlaced = y
 				}
 			}
@@ -916,7 +930,7 @@ object TsunamiEngine {
 			var highRemoved = Int.MIN_VALUE
 			for (y in startY downTo endY) {
 				val state = sections[chunk.getSectionIndex(y)].getBlockState(lx, y and 15, lz)
-				if (state.fluidState.`is`(FluidTags.WATER) && setWaveRaw(level, wave, chunk, x, y, z, air, state, pos)) {
+				if (state.fluidState.`is`(FluidTags.WATER) && setWaveRaw(level, wave, batch, x, y, z, air, state, pos)) {
 					if (y < lowRemoved) lowRemoved = y
 					if (y > highRemoved) highRemoved = y
 				}
@@ -996,7 +1010,7 @@ object TsunamiEngine {
 		level: ServerLevel,
 		wave: WaveState,
 		deadlineNs: Long,
-		touchedChunks: HashMap<Long, Pair<LevelChunk, BooleanArray>>,
+		touchedChunks: HashMap<Long, ChunkBatch>,
 	) {
 		if (wave.receding.isEmpty()) return
 		val budgetEnd = wave.writes + RECEDE_WRITES_PER_TICK
@@ -1016,7 +1030,8 @@ object TsunamiEngine {
 			val key = entry.key
 			val x = unpackX(key)
 			val z = unpackZ(key)
-			val chunk = getChunkBatch(level, touchedChunks, x, z) ?: continue
+			val batch = getChunkBatch(level, touchedChunks, x, z) ?: continue
+			val chunk = batch.chunk
 			val sections = chunk.sections
 			val lx = x and 15
 			val lz = z and 15
@@ -1030,7 +1045,7 @@ object TsunamiEngine {
 			var highRemoved = Int.MIN_VALUE
 			for (y in yHi downTo yLo) {
 				val state = sections[chunk.getSectionIndex(y)].getBlockState(lx, y and 15, lz)
-				if (state.fluidState.`is`(FluidTags.WATER) && setWaveRaw(level, wave, chunk, x, y, z, air, state, pos)) {
+				if (state.fluidState.`is`(FluidTags.WATER) && setWaveRaw(level, wave, batch, x, y, z, air, state, pos)) {
 					if (y < lowRemoved) lowRemoved = y
 					if (y > highRemoved) highRemoved = y
 				}
@@ -1041,7 +1056,7 @@ object TsunamiEngine {
 			r.top = newTop
 			r.nextTick = wave.ticks + r.interval
 			if (r.top <= r.settleTop) {
-				settleColumn(level, wave, chunk, key, x, z, r, pos)
+				settleColumn(level, wave, batch, key, x, z, r, pos)
 				it.remove()
 			}
 		}
@@ -1050,7 +1065,7 @@ object TsunamiEngine {
 	private fun settleColumn(
 		level: ServerLevel,
 		wave: WaveState,
-		chunk: LevelChunk?,
+		batch: ChunkBatch?,
 		key: Long,
 		x: Int,
 		z: Int,
@@ -1059,7 +1074,8 @@ object TsunamiEngine {
 	) {
 		if (!r.land) return
 		val baseY = wave.terrainCache[key]?.baseY ?: return
-		val c = chunk ?: level.chunkSource.getChunkNow(x shr 4, z shr 4) ?: return
+		val resolvedBatch = batch ?: return
+		val c = resolvedBatch.chunk
 		val sections = c.sections
 		val lx = x and 15
 		val lz = z and 15
@@ -1071,7 +1087,7 @@ object TsunamiEngine {
 				var topPlaced = Int.MIN_VALUE
 				for (y in startY..endY) {
 					val state = sections[c.getSectionIndex(y)].getBlockState(lx, y and 15, lz)
-					if (!state.fluidState.isSource && floodable(state) && setWaveRaw(level, wave, c, x, y, z, water, state, pos)) {
+					if (!state.fluidState.isSource && floodable(state) && setWaveRaw(level, wave, resolvedBatch, x, y, z, water, state, pos)) {
 						topPlaced = y
 					}
 				}
@@ -1131,13 +1147,14 @@ object TsunamiEngine {
 		if (wave.receding.isEmpty()) return
 		val air = Blocks.AIR.defaultBlockState()
 		val pos = BlockPos.MutableBlockPos()
-		val touched = HashMap<Long, Pair<LevelChunk, BooleanArray>>()
+		val touched = HashMap<Long, ChunkBatch>()
 		try {
 			for ((key, r) in wave.receding) {
 				val x = unpackX(key)
 				val z = unpackZ(key)
-				val chunk = getChunkBatch(level, touched, x, z)
-				if (chunk != null) {
+				val batch = getChunkBatch(level, touched, x, z)
+				if (batch != null) {
+					val chunk = batch.chunk
 					val yHi = min(chunk.maxY, r.top)
 					val yLo = max(chunk.minY, r.settleTop + 1)
 					val lx = x and 15
@@ -1148,6 +1165,7 @@ object TsunamiEngine {
 						val state = chunk.sections[chunk.getSectionIndex(y)].getBlockState(lx, y and 15, lz)
 						if (state.fluidState.`is`(FluidTags.WATER)) {
 							WorldOps.writeSectionBlockRaw(level, chunk, x, y, z, air, state, pos)
+							batch.dirty = true
 							if (y < lowRemoved) lowRemoved = y
 							if (y > highRemoved) highRemoved = y
 						}
@@ -1157,11 +1175,13 @@ object TsunamiEngine {
 					}
 				}
 				r.top = r.settleTop
-				settleColumn(level, wave, chunk, key, x, z, r, pos)
+				settleColumn(level, wave, batch, key, x, z, r, pos)
 			}
 		} finally {
-			for ((chunk, wasEmpty) in touched.values) {
-				WorldOps.finishChunkSectionBatch(level, chunk, wasEmpty)
+			for (batch in touched.values) {
+				if (batch.dirty) {
+					WorldOps.finishChunkSectionBatch(level, batch.chunk, batch.wasEmpty)
+				}
 			}
 		}
 		wave.receding.clear()

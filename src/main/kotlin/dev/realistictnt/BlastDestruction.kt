@@ -1098,6 +1098,7 @@ object BlastDestruction {
 					tuning,
 					x,
 					z,
+					record.buried,
 				)
 			}
 		}

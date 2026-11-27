@@ -553,7 +553,7 @@ vec3 tnt_shock(vec2 uv, vec3 dir, float scene_dist, bool ground, TntBlast b, vec
     if (front >= range) {
         return vec3(0.0);
     }
-    vec3 centre = b.c + vec3(0.0, 0.5, 0.0);
+    vec3 centre = b.grounded > 0.5 ? (b.c + vec3(0.0, 0.5, 0.0)) : (b.c + vec3(0.0, b.s * 0.45, 0.0));
     float camDist = length(centre);
     float ahead = camDist - front;
     float life = 1.0 - smoothstep(hitRange * 0.55, range, front);

@@ -205,7 +205,7 @@ object ShockwaveRenderer {
 			Triple(-sunX, -sunY, -sunZ)
 		}
 		val skyColor = skyState.skyColor
-		val slots = ClientBlastManager.activeSlots(dimension)
+		val slots = ClientBlastManager.activeSlots(dimension, camPos.x, camPos.y, camPos.z)
 		val activeWaves = if (tuning.tsunamiShader) {
 			ClientBlastManager.activeTsunamis(dimension, maxSlots = 2)
 		} else {
@@ -229,17 +229,7 @@ object ShockwaveRenderer {
 			builder.putVec4(skyColor.x(), skyColor.y(), skyColor.z(), mushroomFullSize)
 			for (i in 0 until 6) {
 				val v = slots[i]
-				if (i % 2 == 0) {
-					// Send origin - cameraPos directly to keep float precision far from world origin
-					builder.putVec4(
-						(v[0].toDouble() - camPos.x).toFloat(),
-						(v[1].toDouble() - camPos.y).toFloat(),
-						(v[2].toDouble() - camPos.z).toFloat(),
-						v[3],
-					)
-				} else {
-					builder.putVec4(v[0], v[1], v[2], v[3])
-				}
+				builder.putVec4(v[0], v[1], v[2], v[3])
 			}
 			// CloudParams (vec4 #12): reserved, the volumetric weather clouds were removed (Claude M18)
 			builder.putVec4(0.0f, 0.0f, 0.0f, 0.0f)

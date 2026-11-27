@@ -104,16 +104,30 @@ data class ParticlePuff(
 object ClientEffectMath {
 	private const val TAU_F: Float = (2.0 * PI).toFloat()
 
-	fun slots(shown: List<ShownBlast>): Array<FloatArray> {
+	fun slots(shown: List<ShownBlast>): Array<FloatArray> =
+		slotsRelative(shown, 0.0, 0.0, 0.0)
+
+	/**
+	 * Packs active blasts for the shockwave shader UBO, subtracting camera position in [Double]
+	 * precision before converting to [Float] so rings stay centered accurately far from `(0, 0)`.
+	 */
+	fun slotsRelative(shown: List<ShownBlast>, camX: Double, camY: Double, camZ: Double): Array<FloatArray> {
 		val live = shown
-			.filter { it.size > 0.0f && it.age >= 0.0f && it.age < BlastMath.lifeSecs(it.size) }
-			.sortedByDescending { it.size * (1.0f - it.age / BlastMath.lifeSecs(it.size)) }
+			.filter {
+				if (it.size <= 0.0f || it.age < 0.0f) return@filter false
+				val life = BlastMath.lifeSecs(it.size)
+				it.age < life || (it.front >= 0.0f && it.front < BlastMath.shockRange(it.size))
+			}
+			.sortedByDescending {
+				val life = max(BlastMath.lifeSecs(it.size), 1e-3f)
+				it.size * (1.0f - (it.age / life).coerceIn(0.0f, 0.99f))
+			}
 		val out = Array(BlastConstants.WAVE_SLOTS * 2) { FloatArray(4) }
 		for ((slot, s) in live.take(BlastConstants.WAVE_SLOTS).withIndex()) {
 			out[slot * 2] = floatArrayOf(
-				s.origin[0].toFloat(),
-				s.origin[1].toFloat(),
-				s.origin[2].toFloat(),
+				(s.origin[0] - camX).toFloat(),
+				(s.origin[1] - camY).toFloat(),
+				(s.origin[2] - camZ).toFloat(),
 				s.age,
 			)
 			// w > 0.5 marks the slot live; it carries 1 + the visible shock-front radius (Claude M17).
