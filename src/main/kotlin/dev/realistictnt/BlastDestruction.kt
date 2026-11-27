@@ -182,12 +182,12 @@ object BlastDestruction {
 		var changed = 0
 		for (y in top..top + 1) {
 			val st = WorldOps.blockState(level, x, y, z) ?: continue
-			if (st.`is`(BlockTags.REPLACEABLE) || st.`is`(BlockTags.FLOWERS)) {
+			if (!WorldOps.isIndestructible(st) && (st.`is`(BlockTags.REPLACEABLE) || st.`is`(BlockTags.FLOWERS))) {
 				if (WorldOps.setBlockNoNotify(level, x, y, z, air)) changed++
 			}
 		}
 		val groundState = WorldOps.blockState(level, x, top - 1, z) ?: return changed
-		if (groundState.`is`(BlockTags.DIRT)) {
+		if (!WorldOps.isIndestructible(groundState) && groundState.`is`(BlockTags.DIRT)) {
 			if (WorldOps.setBlockNoNotify(level, x, top - 1, z, coarseDirt)) changed++
 		}
 		return changed
@@ -233,10 +233,12 @@ object BlastDestruction {
 		for (dy in 1..height) {
 			val y = ground + dy
 			val existing = WorldOps.blockState(level, x, y, z) ?: continue
-			val canOverwrite = existing.`is`(BlockTags.AIR) ||
-				existing.`is`(BlockTags.LOGS) ||
-				existing.`is`(BlockTags.LEAVES) ||
-				existing.`is`(BlockTags.REPLACEABLE)
+			val canOverwrite = !WorldOps.isIndestructible(existing) && (
+				existing.`is`(BlockTags.AIR) ||
+					existing.`is`(BlockTags.LOGS) ||
+					existing.`is`(BlockTags.LEAVES) ||
+					existing.`is`(BlockTags.REPLACEABLE)
+				)
 			if (canOverwrite) {
 				val target = if (dy == height) cap else fill
 				if (WorldOps.setBlockNoNotify(level, x, y, z, target)) piled++
@@ -290,6 +292,7 @@ object BlastDestruction {
 			if (y !in minY..maxY) break
 			if (y > highestFilledY) continue
 			val st = sections[chunk.getSectionIndex(y)].getBlockState(lx, y and 15, lz)
+			if (WorldOps.isIndestructible(st)) break
 			val cover = WorldOps.coverOf(st)
 			when (cover.kind) {
 				CoverKind.AIR -> {}
@@ -392,7 +395,7 @@ object BlastDestruction {
 						val secMinY = chunk.getSectionYFromSectionIndex(secIdx) shl 4
 						for (y in max(carveLow, secMinY)..min(carveHigh, secMinY + 15)) {
 							val old = sec.getBlockState(lx, y and 15, lz)
-							if (old.isAir) continue
+							if (old.isAir || WorldOps.isIndestructible(old)) continue
 							WorldOps.writeSectionBlockRaw(level, chunk, x, y, z, air, old, mutablePos)
 							changedHere++
 							dugBlocks++
@@ -412,7 +415,7 @@ object BlastDestruction {
 				if (core != null && (low - 1) in minY..maxY) {
 					val secIdx = chunk.getSectionIndex(low - 1)
 					val belowState = sections[secIdx].getBlockState(lx, (low - 1) and 15, lz)
-					if (belowState.`is`(BlockTags.BASE_STONE_OVERWORLD)) {
+					if (!WorldOps.isIndestructible(belowState) && belowState.`is`(BlockTags.BASE_STONE_OVERWORLD)) {
 						WorldOps.writeSectionBlockRaw(level, chunk, x, low - 1, z, core, belowState, mutablePos)
 						changedHere++
 					}
@@ -420,7 +423,7 @@ object BlastDestruction {
 				for (y in max(low - 2, minY)..min(low - 1, maxY)) {
 					val secIdx = chunk.getSectionIndex(y)
 					val st = sections[secIdx].getBlockState(lx, y and 15, lz)
-					if (st.isAir) continue
+					if (st.isAir || WorldOps.isIndestructible(st)) continue
 					val turned = WorldOps.heatResult(st) ?: continue
 					if (turned != st) {
 						WorldOps.writeSectionBlockRaw(level, chunk, x, y, z, turned, st, mutablePos)
@@ -483,7 +486,7 @@ object BlastDestruction {
 				for (y in top..top + 1) {
 					if (y !in minY..maxY) continue
 					val st = sections[chunk.getSectionIndex(y)].getBlockState(lx, y and 15, lz)
-					if (st.`is`(BlockTags.REPLACEABLE) || st.`is`(BlockTags.FLOWERS)) {
+					if (!WorldOps.isIndestructible(st) && (st.`is`(BlockTags.REPLACEABLE) || st.`is`(BlockTags.FLOWERS))) {
 						WorldOps.writeSectionBlock(level, chunk, x, y, z, air, st, mutablePos)
 						changedHere++
 					}
@@ -491,7 +494,7 @@ object BlastDestruction {
 				val groundY = top - 1
 				if (groundY in minY..maxY) {
 					val groundState = sections[chunk.getSectionIndex(groundY)].getBlockState(lx, groundY and 15, lz)
-					if (groundState.`is`(BlockTags.DIRT)) {
+					if (!WorldOps.isIndestructible(groundState) && groundState.`is`(BlockTags.DIRT)) {
 						WorldOps.writeSectionBlock(level, chunk, x, groundY, z, coarseDirt, groundState, mutablePos)
 						changedHere++
 					}
@@ -570,10 +573,12 @@ object BlastDestruction {
 					val y = ground + dy
 					if (y !in minY..maxY) continue
 					val existing = sections[chunk.getSectionIndex(y)].getBlockState(lx, y and 15, lz)
-					val canOverwrite = existing.`is`(BlockTags.AIR) ||
-						existing.`is`(BlockTags.LOGS) ||
-						existing.`is`(BlockTags.LEAVES) ||
-						existing.`is`(BlockTags.REPLACEABLE)
+					val canOverwrite = !WorldOps.isIndestructible(existing) && (
+						existing.`is`(BlockTags.AIR) ||
+							existing.`is`(BlockTags.LOGS) ||
+							existing.`is`(BlockTags.LEAVES) ||
+							existing.`is`(BlockTags.REPLACEABLE)
+						)
 					if (canOverwrite) {
 						val target = if (dy == height) cap else fill
 						WorldOps.writeSectionBlockRaw(level, chunk, x, y, z, target, existing, mutablePos)
@@ -748,6 +753,7 @@ object BlastDestruction {
 						continue
 					}
 					val st = sections[chunk.getSectionIndex(y)].getBlockState(lx, y and 15, lz)
+					if (WorldOps.isIndestructible(st)) break
 					val cover = WorldOps.coverOf(st)
 					states[idx] = st
 					covers[idx] = cover
@@ -787,7 +793,7 @@ object BlastDestruction {
 					if (y !in minY..maxY) continue
 					val idx = y - bottom
 					val old = states[idx] ?: continue
-					if (old.isAir) continue
+					if (old.isAir || WorldOps.isIndestructible(old)) continue
 					WorldOps.writeSectionBlockRaw(level, chunk, x, y, z, air, old, mutablePos)
 					changedHere++
 				}
@@ -945,7 +951,7 @@ object BlastDestruction {
 						for (y in y0..y1) {
 							val ly = y and 15
 							val old = sec.getBlockState(lx, ly, lz)
-							if (old.isAir) continue
+							if (old.isAir || WorldOps.isIndestructible(old)) continue
 							if (old.hasBlockEntity()) {
 								chunk.removeBlockEntity(mutablePos.set(x, y, z))
 							}
@@ -966,7 +972,7 @@ object BlastDestruction {
 					val sec = sections[chunk.getSectionIndex(low - 1)]
 					val ly = (low - 1) and 15
 					val belowState = sec.getBlockState(lx, ly, lz)
-					if (belowState.`is`(BlockTags.BASE_STONE_OVERWORLD)) {
+					if (!WorldOps.isIndestructible(belowState) && belowState.`is`(BlockTags.BASE_STONE_OVERWORLD)) {
 						if (belowState.hasBlockEntity()) {
 							chunk.removeBlockEntity(mutablePos.set(x, low - 1, z))
 						}
@@ -981,7 +987,7 @@ object BlastDestruction {
 					val sec = sections[chunk.getSectionIndex(y)]
 					val ly = y and 15
 					val st = sec.getBlockState(lx, ly, lz)
-					if (st.isAir) continue
+					if (st.isAir || WorldOps.isIndestructible(st)) continue
 					val turned = WorldOps.heatResult(st) ?: continue
 					if (turned != st) {
 						if (st.hasBlockEntity()) {
@@ -1138,7 +1144,9 @@ object BlastDestruction {
 					if (depth <= 0) continue
 					for (y in (top - depth) until top) {
 						val st = WorldOps.blockState(level, x, y, z) ?: continue
-						if (st.`is`(BlockTags.DIRT) || st.`is`(BlockTags.SAND) || st.`is`(BlockTags.BASE_STONE_OVERWORLD)) {
+						if (!WorldOps.isIndestructible(st) &&
+							(st.`is`(BlockTags.DIRT) || st.`is`(BlockTags.SAND) || st.`is`(BlockTags.BASE_STONE_OVERWORLD))
+						) {
 							if (WorldOps.setBlockNoNotify(level, x, y, z, air)) dug++
 						}
 					}

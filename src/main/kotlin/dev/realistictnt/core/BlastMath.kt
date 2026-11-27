@@ -106,6 +106,8 @@ data class BlastState(
 	var passesDone: Boolean = false,
 	/** Furthest radius already swept by entity shockwave damage/knockback, synced with [ShockSync.visibleFront]. */
 	var shockReached: Double = 0.0,
+	/** Whether tick-0 vanilla explosion damage/knockback was deferred to the synchronized shockwave sweep. */
+	var deferVanillaHit: Boolean = big,
 ) {
 	fun origin(): DoubleArray {
 		val y = ground ?: (center[1] - size.toDouble() * 0.45)

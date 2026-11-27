@@ -27,6 +27,7 @@ object BlastEngine {
 		val blocks: MutableList<BlockPos>,
 		val yieldTnt: Float,
 		val big: Boolean,
+		val deferVanillaHit: Boolean,
 	)
 
 	internal val blasts: MutableList<BlastState> = mutableListOf()
@@ -38,6 +39,9 @@ object BlastEngine {
 
 	fun isBigYield(yieldTnt: Float): Boolean =
 		yieldTnt > BlastConstants.BIG_YIELD
+
+	fun shouldDeferVanillaHit(source: Entity?, yieldTnt: Float): Boolean =
+		isBigYield(yieldTnt) || source is PrimedTnt
 
 	fun onExplosionStart(level: ServerLevel, source: Entity?, center: Vec3, radius: Float): Float {
 		val worth = if (source is PrimedTnt) {
@@ -77,11 +81,13 @@ object BlastEngine {
 		}
 
 		val added = min(ownYield + foldedWorth.toFloat(), BlastConstants.MAX_YIELD)
+		val deferVanillaFromSource = source is PrimedTnt
 		val existing = blasts.firstOrNull { BlastMath.joins(it, dimension, centerArr) }
 		if (existing != null) {
 			existing.yieldTnt = min(existing.yieldTnt + added, BlastConstants.MAX_YIELD)
 			existing.size = BlastMath.visualSize(existing.yieldTnt)
 			existing.big = existing.big || existing.yieldTnt > BlastConstants.BIG_YIELD
+			existing.deferVanillaHit = existing.deferVanillaHit || existing.big || deferVanillaFromSource
 			val tuning = BlastConfig.get()
 			if (existing.big && tuning.deferredChunks) {
 				val data = DeferredBlastData.get(level)
@@ -102,13 +108,12 @@ object BlastEngine {
 			}
 			BlastEffects.onBlastUpdated(level, existing)
 			TsunamiEngine.onBlastMerged(level, existing)
-			return DetonateOutcome(mutableBlocks, existing.yieldTnt, existing.big)
+			return DetonateOutcome(mutableBlocks, existing.yieldTnt, existing.big, existing.deferVanillaHit)
 		}
 
 		val big = added > BlastConstants.BIG_YIELD
-		if (big) {
-			mutableBlocks.clear()
-		} else {
+		val deferVanillaHit = big || deferVanillaFromSource
+		if (!big && mutableBlocks.isNotEmpty()) {
 			val valuedTargets = mutableListOf<Triple<BlockPos, BlockState, Long>>()
 			for (pos in mutableBlocks) {
 				val state = WorldOps.blockState(level, pos.x, pos.y, pos.z) ?: continue
@@ -133,7 +138,7 @@ object BlastEngine {
 			}
 		}
 
-		val blockCoords = mutableBlocks.map { Int3(it.x, it.y, it.z) }
+		val blockCoords = if (big) emptyList() else mutableBlocks.map { Int3(it.x, it.y, it.z) }
 		val power = max(
 			BlastMath.reach(centerArr, blockCoords),
 			(BlastMath.craterRadius(added) * 0.6).toFloat()
@@ -145,7 +150,7 @@ object BlastEngine {
 		val trails = mutableListOf<Trail>()
 		val crumbs = mutableListOf<BlockState>()
 		val air = Blocks.AIR.defaultBlockState()
-		val kept = ArrayList<BlockPos>(mutableBlocks.size)
+		val kept = if (big) ArrayList<BlockPos>(0) else ArrayList(mutableBlocks)
 		val tuning = BlastConfig.get()
 		val maxDebris = if (buried) BlastConstants.MAX_DEBRIS * 2 else BlastConstants.MAX_DEBRIS
 		val effectivePercent = if (buried) (tuning.debrisPercent * 2).coerceAtMost(100) else tuning.debrisPercent
@@ -153,52 +158,67 @@ object BlastEngine {
 		var groundDustCount = 0
 
 		if (!big) {
-			kept.addAll(mutableBlocks)
-		} else {
 			for (pos in mutableBlocks) {
-				val p = Int3(pos.x, pos.y, pos.z)
-				val roll = BlastMath.mix(p, 0uL)
-				val origState = WorldOps.blockState(level, pos.x, pos.y, pos.z)
-				if (origState == null) {
-					kept.add(pos)
-					continue
+				val st = WorldOps.blockState(level, pos.x, pos.y, pos.z) ?: continue
+				if (st.isAir || !st.fluidState.isEmpty || WorldOps.isIndestructible(st)) continue
+				if (!crumbs.contains(st)) {
+					crumbs.add(st)
+					if (crumbs.size >= 3) break
 				}
-				val name = WorldOps.blockName(origState)
-				val canThrowMaterial = if (buried) BlastMath.isDebris(name) else BlastMath.isLightBlock(name)
-				if (!canThrowMaterial || thrown >= maxDebris || !BlastMath.shouldThrowDebris(added, roll, effectivePercent)) {
-					if (!origState.isAir && groundDustCount < 8 && !canThrowMaterial && (roll and 31uL) == 0uL) {
-						BlastEffects.onGroundDust(level, origState, pos.x + 0.5, pos.y.toDouble(), pos.z + 0.5, 1.2)
-						groundDustCount++
+			}
+		} else {
+			// Sample blocks near the core for initial debris trails & burst crumbs (mutableBlocks is withheld so carve runs per tick).
+			val fallbackCrumbs = mutableListOf<BlockState>()
+			outer@ for (dy in 2 downTo -2) {
+				for (dx in -3..3) {
+					for (dz in -3..3) {
+						val bx = cell.x + dx
+						val by = cell.y + dy
+						val bz = cell.z + dz
+						val origState = WorldOps.blockState(level, bx, by, bz) ?: continue
+						if (origState.isAir || !origState.fluidState.isEmpty || WorldOps.isIndestructible(origState)) continue
+						if (fallbackCrumbs.size < 3 && !fallbackCrumbs.contains(origState)) {
+							fallbackCrumbs.add(origState)
+						}
+						if (trails.size >= BlastConstants.MAX_TRAILS) {
+							if (crumbs.size >= 3) break@outer
+							continue
+						}
+						val p = Int3(bx, by, bz)
+						val roll = BlastMath.mix(p, 0uL)
+						val name = WorldOps.blockName(origState)
+						val canThrowMaterial = if (buried) BlastMath.isDebris(name) else BlastMath.isLightBlock(name)
+						if (!canThrowMaterial || thrown >= maxDebris || !BlastMath.shouldThrowDebris(added, roll, effectivePercent)) {
+							if (groundDustCount < 8 && !canThrowMaterial && (roll and 31uL) == 0uL) {
+								BlastEffects.onGroundDust(level, origState, bx + 0.5, by.toDouble(), bz + 0.5, 1.2)
+								groundDustCount++
+							}
+							continue
+						}
+						val thrownName = BlastMath.baked(name)
+						val thrownState = thrownName?.let { WorldOps.stateOf(it) } ?: continue
+						if (!WorldOps.setBlockStandard(level, bx, by, bz, air)) continue
+						val fx = bx.toDouble() + 0.5
+						val fy = by.toDouble()
+						val fz = bz.toDouble() + 0.5
+						val vel = BlastMath.debrisVelocity(centerArr, p, power.toDouble(), roll, added, tuning.maxThrowSpeed)
+						if (WorldOps.spawnFallingBlock(level, thrownState, fx, fy, fz, vel[0], vel[1], vel[2], dropItem = true, hurts = false)) {
+							thrown++
+							if (trails.size < BlastConstants.MAX_TRAILS) {
+								trails.add(Trail(fx, fy + 0.5, fz, vel[0], vel[1], vel[2], 0))
+							}
+							if (crumbs.size < 3 && !crumbs.contains(thrownState)) {
+								crumbs.add(thrownState)
+							}
+						} else {
+							WorldOps.setBlockStandard(level, bx, by, bz, origState)
+						}
 					}
-					kept.add(pos)
-					continue
 				}
-				val thrownName = BlastMath.baked(name)
-				val thrownState = thrownName?.let { WorldOps.stateOf(it) }
-				if (thrownState == null) {
-					kept.add(pos)
-					continue
-				}
-				if (!WorldOps.setBlockStandard(level, pos.x, pos.y, pos.z, air)) {
-					kept.add(pos)
-					continue
-				}
-				val fx = pos.x.toDouble() + 0.5
-				val fy = pos.y.toDouble()
-				val fz = pos.z.toDouble() + 0.5
-				val vel = BlastMath.debrisVelocity(centerArr, p, power.toDouble(), roll, added, tuning.maxThrowSpeed)
-				if (WorldOps.spawnFallingBlock(level, thrownState, fx, fy, fz, vel[0], vel[1], vel[2], dropItem = true, hurts = false)) {
-					thrown++
-					if (trails.size < BlastConstants.MAX_TRAILS) {
-						trails.add(Trail(fx, fy + 0.5, fz, vel[0], vel[1], vel[2], 0))
-					}
-					if (crumbs.size < 3 && !crumbs.contains(thrownState)) {
-						crumbs.add(thrownState)
-					}
-				} else {
-					WorldOps.setBlockStandard(level, pos.x, pos.y, pos.z, origState)
-					kept.add(pos)
-				}
+			}
+			for (st in fallbackCrumbs) {
+				if (crumbs.size >= 3) break
+				if (!crumbs.contains(st)) crumbs.add(st)
 			}
 		}
 
@@ -239,12 +259,13 @@ object BlastEngine {
 			scorch = scorch,
 			deferredUid = deferredUid,
 			buried = buried,
+			deferVanillaHit = deferVanillaHit,
 		)
 		blasts.add(blast)
 		BlastEffects.onBlastCreated(level, blast, crumbs)
 		TsunamiEngine.trySpawnFromBlast(level, blast)
 		WorldOps.debug { "detonate dim=$dimension yield=$added big=$big buried=$buried folded=${folded.size} thrown=$thrown" }
-		return DetonateOutcome(kept, added, big)
+		return DetonateOutcome(kept, added, big, deferVanillaHit)
 	}
 
 	fun allowDamage(entity: LivingEntity, source: DamageSource): Boolean {
@@ -258,7 +279,7 @@ object BlastEngine {
 		val victimPos = doubleArrayOf(entity.x, entity.y, entity.z)
 		val reach = max(10.0, vanillaReach.get() + 1.0)
 		val cancel = blasts.any { b ->
-			b.dimension == dim && b.big && b.ticks == 0 && (
+			b.dimension == dim && b.deferVanillaHit && b.ticks == 0 && (
 				(srcPos != null && BlastMath.distance(b.center, srcPos) <= 2.0) ||
 					BlastMath.distance(b.center, victimPos) <= reach
 				)
@@ -272,7 +293,7 @@ object BlastEngine {
 		entity: Entity,
 		vec: Vec3,
 		pendingYield: Float,
-		pendingBig: Boolean,
+		pendingDeferVanilla: Boolean,
 	): Vec3 {
 		if (entity.id in followedTntIds()) {
 			return Vec3.ZERO
@@ -282,8 +303,8 @@ object BlastEngine {
 		val matched = blasts
 			.filter { it.dimension == dim && it.ticks <= BlastConstants.MERGE_TICKS }
 			.firstOrNull { BlastMath.distance(it.center, centerArr) <= BlastMath.craterRadius(it.yieldTnt) + 6.0 }
-		val isBig = matched?.big ?: pendingBig
-		if (isBig) {
+		val deferVanilla = matched?.deferVanillaHit ?: pendingDeferVanilla
+		if (deferVanilla) {
 			return Vec3.ZERO
 		}
 		val yieldTnt = matched?.yieldTnt ?: pendingYield

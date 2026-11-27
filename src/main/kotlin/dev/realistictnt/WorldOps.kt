@@ -142,8 +142,14 @@ object WorldOps {
 	/** Direct Block -> Cover cache avoiding String->Cover lookups on every scanned block. */
 	private val blockCovers = ConcurrentHashMap<Block, Cover>()
 
+	/** Cached per-Block indestructibility check (`defaultDestroyTime() < 0f`, e.g. bedrock, portal frames). */
+	private val indestructibleBlocks = ConcurrentHashMap<Block, Boolean>()
+
 	fun coverOf(state: BlockState): Cover =
 		blockCovers.getOrPut(state.block) { BlastMath.coverOf(blockName(state)) }
+
+	fun isIndestructible(state: BlockState): Boolean =
+		indestructibleBlocks.getOrPut(state.block) { state.block.defaultDestroyTime() < 0.0f }
 
 	fun blockState(level: ServerLevel, x: Int, y: Int, z: Int): BlockState? {
 		val chunk = level.chunkSource.getChunkNow(x shr 4, z shr 4) ?: return null

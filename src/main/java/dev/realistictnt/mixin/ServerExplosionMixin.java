@@ -46,11 +46,15 @@ public abstract class ServerExplosionMixin {
 	@Unique
 	private boolean realisticTnt$pendingBig = false;
 
+	@Unique
+	private boolean realisticTnt$pendingDeferVanilla = false;
+
 	@Inject(method = "explode()I", at = @At("HEAD"))
 	private void realisticTnt$onExplodeHead(CallbackInfoReturnable<Integer> cir) {
 		float yieldTnt = BlastEngine.INSTANCE.onExplosionStart(this.level, this.source, this.center, this.radius);
 		this.realisticTnt$pendingYield = yieldTnt;
 		this.realisticTnt$pendingBig = BlastEngine.INSTANCE.isBigYield(yieldTnt);
+		this.realisticTnt$pendingDeferVanilla = BlastEngine.INSTANCE.shouldDeferVanillaHit(this.source, yieldTnt);
 	}
 
 	@WrapOperation(
@@ -73,6 +77,7 @@ public abstract class ServerExplosionMixin {
 		);
 		this.realisticTnt$pendingYield = outcome.getYieldTnt();
 		this.realisticTnt$pendingBig = outcome.getBig();
+		this.realisticTnt$pendingDeferVanilla = outcome.getDeferVanillaHit();
 		return outcome.getBlocks();
 	}
 
@@ -123,7 +128,7 @@ public abstract class ServerExplosionMixin {
 			entity,
 			vec,
 			this.realisticTnt$pendingYield,
-			this.realisticTnt$pendingBig
+			this.realisticTnt$pendingDeferVanilla
 		);
 		if (!scaled.equals(Vec3.ZERO)) {
 			original.call(entity, scaled);
@@ -150,7 +155,7 @@ public abstract class ServerExplosionMixin {
 				player,
 				vec,
 				this.realisticTnt$pendingYield,
-				this.realisticTnt$pendingBig
+				this.realisticTnt$pendingDeferVanilla
 			);
 			if (scaled.equals(Vec3.ZERO)) {
 				return null;
