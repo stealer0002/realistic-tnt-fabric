@@ -104,6 +104,8 @@ data class BlastState(
 	var workScale: Double = 1.0,
 	/** Every ring pass has reached its end (the blast is kept alive past its life until then). */
 	var passesDone: Boolean = false,
+	/** Furthest radius already swept by entity shockwave damage/knockback, synced with [ShockSync.visibleFront]. */
+	var shockReached: Double = 0.0,
 ) {
 	fun origin(): DoubleArray {
 		val y = ground ?: (center[1] - size.toDouble() * 0.45)

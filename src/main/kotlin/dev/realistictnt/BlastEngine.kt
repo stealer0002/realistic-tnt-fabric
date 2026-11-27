@@ -439,21 +439,13 @@ object BlastEngine {
 			b.impacts.addAll(waiting)
 			BlastDestruction.impacts(level, due)
 
-			val range = BlastMath.shockRange(b.size).toDouble()
-			val shockFront = if (front - speed / 20.0 < range) min(front, range) else null
-			if (shockFront != null) {
-				val reached = BlastDestruction.shockwave(level, b, shockFront, followedTnt)
-				b.hit.addAll(reached)
-			}
-			lap(7)
-
 			b.passesDone = b.carved >= carveEnd &&
 				(b.yieldTnt < tuning.liftYield || b.lifted >= liftTo) &&
 				b.rimmed >= rimTo &&
 				(!tuning.scorch || b.scorched >= scorchEnd) &&
 				(!(tuning.fire && b.yieldTnt >= BlastConstants.FIRE_YIELD) || b.fired >= fireTo)
 
-			b.destructionFront = if (b.big) {
+			val computedFront = if (b.big) {
 				ShockSync.destructionFront(
 					front,
 					listOf(
@@ -465,6 +457,16 @@ object BlastEngine {
 			} else {
 				front
 			}
+			b.destructionFront = max(b.destructionFront, computedFront)
+
+			val range = BlastMath.shockRange(b.size).toDouble()
+			val shockFront = ShockSync.entityShockFront(speed, b.ticks, b.destructionFront, range, b.shockReached)
+			if (shockFront != null) {
+				val reached = BlastDestruction.shockwave(level, b, shockFront, followedTnt)
+				b.hit.addAll(reached)
+				b.shockReached = shockFront
+			}
+			lap(7)
 
 			if (b.big && ranRingWork) adaptWorkScale(b, (System.nanoTime() - jobStart) / 1_000_000.0, budgetMs)
 			if (WorldOps.debugOn && b.big && b.ticks <= 400) {
@@ -482,8 +484,9 @@ object BlastEngine {
 
 		BlastEffects.sendSync(level, active)
 		blasts.removeAll {
+			val shockDone = it.shockReached >= BlastMath.shockRange(it.size).toDouble() - 1e-3
 			it.dimension == dimension && it.ticks > BlastMath.lifeTicks(it.size) &&
-				(!it.big || it.passesDone || it.ticks > BlastMath.lifeTicks(it.size) * 3)
+				((!it.big && shockDone) || (it.passesDone && shockDone) || it.ticks > BlastMath.lifeTicks(it.size) * 3)
 		}
 	}
 

@@ -55,4 +55,24 @@ class SyncClockTest {
 		assertEquals(speed * 8.0 / 20.0, ShockSync.visibleFront(speed, 10.0, null), 1e-9)
 		assertEquals(5.0, ShockSync.visibleFront(speed, 10.0, 5.0), 1e-9)
 	}
+
+	@Test
+	fun entityShockFrontMatchesVisibleFrontAndWaitsForLaggingPasses() {
+		val speed = 40.0
+		val range = 100.0
+		// During delivery lag (ticks <= 2), entity shockwave has not arrived yet.
+		assertEquals(null, ShockSync.entityShockFront(speed, 1, 200.0, range, 0.0))
+		assertEquals(null, ShockSync.entityShockFront(speed, 2, 200.0, range, 0.0))
+
+		// Held back by lagging destructionFront even when age allows further.
+		val held = ShockSync.entityShockFront(speed, 10, 12.0, range, 0.0)
+		assertEquals(12.0, held!!, 1e-9)
+		// Stays held on subsequent tick if destructionFront has not moved past alreadyReached.
+		assertEquals(null, ShockSync.entityShockFront(speed, 11, 12.0, range, held))
+
+		// Advances again once destructionFront progresses, up to range even if raw front already passed range.
+		val advanced = ShockSync.entityShockFront(speed, 80, 140.0, range, held)
+		assertEquals(range, advanced!!, 1e-9)
+		assertEquals(null, ShockSync.entityShockFront(speed, 81, 160.0, range, advanced))
+	}
 }

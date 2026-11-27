@@ -84,4 +84,20 @@ object ShockSync {
 		val byAge = speed * max(0.0, ageTicks - DELIVERY_LAG_TICKS) / 20.0
 		return if (reportedFront == null) byAge else min(byAge, reportedFront)
 	}
+
+	/**
+	 * Furthest entity shockwave radius for tick [ageTicks], matching [visibleFront] so knockback and
+	 * damage arrive together with the visible shockwave ring instead of leading it.
+	 */
+	fun entityShockFront(
+		speed: Double,
+		ageTicks: Int,
+		destructionFront: Double,
+		range: Double,
+		alreadyReached: Double,
+	): Double? {
+		if (alreadyReached >= range) return null
+		val target = min(visibleFront(speed, ageTicks.toDouble(), destructionFront), range)
+		return if (target > alreadyReached + 1e-6) target else null
+	}
 }
