@@ -1,6 +1,146 @@
 {
   "model": {
-    "type": "minecraft:model",
-    "model": "realistic_tnt:item/detonator"
+    "type": "minecraft:range_dispatch",
+    "property": "realistic_tnt:detonator_gps",
+    "scale": 1.0,
+    "entries": [
+      {
+        "threshold": 0.0,
+        "model": {
+          "type": "minecraft:model",
+          "model": "realistic_tnt:item/detonator_idle"
+        }
+      },
+      {
+        "threshold": 0.5,
+        "model": {
+          "type": "minecraft:model",
+          "model": "realistic_tnt:item/detonator_nosignal"
+        }
+      },
+      {
+        "threshold": 1.5,
+        "model": {
+          "type": "minecraft:model",
+          "model": "realistic_tnt:item/detonator_gps_here"
+        }
+      },
+      {
+        "threshold": 2.5,
+        "model": {
+          "type": "minecraft:model",
+          "model": "realistic_tnt:item/detonator_gps_00"
+        }
+      },
+      {
+        "threshold": 3.5,
+        "model": {
+          "type": "minecraft:model",
+          "model": "realistic_tnt:item/detonator_gps_01"
+        }
+      },
+      {
+        "threshold": 4.5,
+        "model": {
+          "type": "minecraft:model",
+          "model": "realistic_tnt:item/detonator_gps_02"
+        }
+      },
+      {
+        "threshold": 5.5,
+        "model": {
+          "type": "minecraft:model",
+          "model": "realistic_tnt:item/detonator_gps_03"
+        }
+      },
+      {
+        "threshold": 6.5,
+        "model": {
+          "type": "minecraft:model",
+          "model": "realistic_tnt:item/detonator_gps_04"
+        }
+      },
+      {
+        "threshold": 7.5,
+        "model": {
+          "type": "minecraft:model",
+          "model": "realistic_tnt:item/detonator_gps_05"
+        }
+      },
+      {
+        "threshold": 8.5,
+        "model": {
+          "type": "minecraft:model",
+          "model": "realistic_tnt:item/detonator_gps_06"
+        }
+      },
+      {
+        "threshold": 9.5,
+        "model": {
+          "type": "minecraft:model",
+          "model": "realistic_tnt:item/detonator_gps_07"
+        }
+      },
+      {
+        "threshold": 10.5,
+        "model": {
+          "type": "minecraft:model",
+          "model": "realistic_tnt:item/detonator_gps_08"
+        }
+      },
+      {
+        "threshold": 11.5,
+        "model": {
+          "type": "minecraft:model",
+          "model": "realistic_tnt:item/detonator_gps_09"
+        }
+      },
+      {
+        "threshold": 12.5,
+        "model": {
+          "type": "minecraft:model",
+          "model": "realistic_tnt:item/detonator_gps_10"
+        }
+      },
+      {
+        "threshold": 13.5,
+        "model": {
+          "type": "minecraft:model",
+          "model": "realistic_tnt:item/detonator_gps_11"
+        }
+      },
+      {
+        "threshold": 14.5,
+        "model": {
+          "type": "minecraft:model",
+          "model": "realistic_tnt:item/detonator_gps_12"
+        }
+      },
+      {
+        "threshold": 15.5,
+        "model": {
+          "type": "minecraft:model",
+          "model": "realistic_tnt:item/detonator_gps_13"
+        }
+      },
+      {
+        "threshold": 16.5,
+        "model": {
+          "type": "minecraft:model",
+          "model": "realistic_tnt:item/detonator_gps_14"
+        }
+      },
+      {
+        "threshold": 17.5,
+        "model": {
+          "type": "minecraft:model",
+          "model": "realistic_tnt:item/detonator_gps_15"
+        }
+      }
+    ],
+    "fallback": {
+      "type": "minecraft:model",
+      "model": "realistic_tnt:item/detonator_idle"
+    }
   }
 }

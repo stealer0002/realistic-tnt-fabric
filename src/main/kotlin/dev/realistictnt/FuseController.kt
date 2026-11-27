@@ -85,8 +85,15 @@ object FuseController {
 		followLitInner(level, cell, worth, fixedFuse = null, entityId = entity.id)
 	}
 
-	fun followLitFixed(level: ServerLevel, cell: Int3, lit: Long, fixedFuse: Int, entityId: Int) {
-		followLitInner(level, cell, lit, fixedFuse = fixedFuse, entityId = entityId)
+	fun followLitFixed(
+		level: ServerLevel,
+		cell: Int3,
+		lit: Long,
+		fixedFuse: Int,
+		entityId: Int,
+		remoteUnloaded: Boolean = false,
+	) {
+		followLitInner(level, cell, lit, fixedFuse = fixedFuse, entityId = entityId, remoteUnloaded = remoteUnloaded)
 	}
 
 	private fun followLitInner(
@@ -95,6 +102,7 @@ object FuseController {
 		lit: Long,
 		fixedFuse: Int?,
 		entityId: Int?,
+		remoteUnloaded: Boolean = false,
 	) {
 		val dimension = WorldOps.dimensionId(level)
 		val existing = burningMassOf(dimension, cell)
@@ -144,6 +152,25 @@ object FuseController {
 		}
 
 		val (lo, hi) = BlastMath.boundsOf(cluster, cell)
+		val holdChunks = if (remoteUnloaded) {
+			val seen = HashSet<Int2>()
+			val list = ArrayList<Int2>(9)
+			val cx = cell.x shr 4
+			val cz = cell.z shr 4
+			for (dx in -1..1) {
+				for (dz in -1..1) {
+					val c = Int2(cx + dx, cz + dz)
+					if (seen.add(c)) list.add(c)
+				}
+			}
+			for (p in cluster) {
+				val c = Int2(p.x shr 4, p.z shr 4)
+				if (seen.add(c)) list.add(c)
+			}
+			list
+		} else {
+			BlastMath.holdArea(cell, cluster, mass).toMutableList()
+		}
 		val fuse = FuseState(
 			id = nextFuseId++,
 			dimension = dimension,
@@ -155,12 +182,34 @@ object FuseController {
 			total = total,
 			left = total,
 			entityId = entityId,
-			chunks = BlastMath.holdArea(cell, cluster, mass).toMutableList(),
+			chunks = holdChunks,
 		)
 		if (entityId != null) {
 			(level.getEntity(entityId) as? PrimedTnt)?.fuse = total.coerceIn(1, Short.MAX_VALUE.toInt())
 		}
 		addFuse(fuse)
+		if (!fuse.held) {
+			fuse.held = true
+			for (c in fuse.chunks) {
+				holdChunk(level, dimension, c, true)
+			}
+		}
+	}
+
+	/**
+	 * Temporarily loads and holds [chunk] if it is not currently loaded, returning true if a temporary
+	 * refcounted hold was acquired and must later be released via [releaseRemoteChunkHold].
+	 */
+	fun ensureChunkLoadedForRemote(level: ServerLevel, chunk: Int2): Boolean {
+		if (level.chunkSource.getChunkNow(chunk.x, chunk.z) != null) return false
+		val dimension = WorldOps.dimensionId(level)
+		holdChunk(level, dimension, chunk, true)
+		level.getChunk(chunk.x, chunk.z)
+		return true
+	}
+
+	fun releaseRemoteChunkHold(level: ServerLevel, chunk: Int2) {
+		holdChunk(level, WorldOps.dimensionId(level), chunk, false)
 	}
 
 	private fun burningMassOf(dimension: String, cell: Int3): FuseState? =
@@ -283,9 +332,14 @@ object FuseController {
 						f.chunks.add(chunk)
 						holdChunk(level, dimension, chunk, true)
 					}
-				} else {
+				} else if (entity != null) {
 					f.left = 0
 					f.gone = 0
+				} else if (level.isPositionEntityTicking(BlockPos(f.pos.x, f.pos.y, f.pos.z)) && f.age > BlastConstants.FIND_TICKS) {
+					f.left = 0
+					f.gone = 0
+				} else {
+					f.left = (f.total - f.age).coerceAtLeast(1)
 				}
 			} else if (eid == null && f.gone == null) {
 				f.left = f.total - f.age

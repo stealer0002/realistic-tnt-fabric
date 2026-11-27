@@ -1,6 +1,6 @@
 {
   "parent": "minecraft:item/generated",
   "textures": {
-    "layer0": "realistic_tnt:item/detonator"
+    "layer0": "realistic_tnt:item/detonator_idle"
   }
 }

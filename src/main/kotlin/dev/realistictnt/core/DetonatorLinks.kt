@@ -37,6 +37,9 @@ data class DetonatorLinks(
 		return ToggleResult.Linked(total())
 	}
 
+	fun positionsIn(dimension: String): List<Int3> =
+		byDim[dimension]?.toList() ?: emptyList()
+
 	fun entries(): List<Pair<String, Int3>> = buildList {
 		for ((dim, list) in byDim) {
 			for (pos in list) {

@@ -11,9 +11,11 @@ import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLevelEvents
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking
+import net.minecraft.client.renderer.item.properties.numeric.RangeSelectItemModelProperties
 
 object RealisticTntClient : ClientModInitializer {
 	override fun onInitializeClient() {
+		RangeSelectItemModelProperties.ID_MAPPER.put(DetonatorGpsProperty.ID, DetonatorGpsProperty.MAP_CODEC)
 		ClientPlayNetworking.registerGlobalReceiver(BlastSpawnPayload.TYPE) { payload, context ->
 			context.client().execute {
 				ClientBlastManager.onBlastSpawn(context.client(), payload)

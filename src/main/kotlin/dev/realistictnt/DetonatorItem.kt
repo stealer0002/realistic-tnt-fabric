@@ -3,6 +3,7 @@ package dev.realistictnt
 import dev.realistictnt.core.BlastConstants
 import dev.realistictnt.core.BlastMath
 import dev.realistictnt.core.DetonatorLinks
+import dev.realistictnt.core.Int2
 import dev.realistictnt.core.Int3
 import dev.realistictnt.core.ToggleResult
 import net.minecraft.core.BlockPos
@@ -37,14 +38,29 @@ class DetonatorItem(properties: Properties) : Item(properties) {
 		tooltipAdder: Consumer<Component>,
 		flag: TooltipFlag,
 	) {
-		val count = readLinks(stack).total()
+		val links = readLinks(stack)
+		val count = links.total()
 		if (count == 0) {
 			tooltipAdder.accept(Component.literal("No TNT linked").withStyle { it.withColor(0xAAAAAA) })
+			tooltipAdder.accept(Component.literal("Right-click TNT to link (unlimited range)").withStyle { it.withColor(0x666666) })
 		} else {
 			tooltipAdder.accept(
-				Component.literal("Linked: $count / ${BlastConstants.MAX_LINKS} TNT")
+				Component.literal("Linked: $count / ${BlastConstants.MAX_LINKS} TNT (GPS active)")
 					.withStyle { it.withColor(0xFFAA00) }
 			)
+			val entries = links.entries()
+			for ((_, pos) in entries.take(3)) {
+				tooltipAdder.accept(
+					Component.literal("GPS Target: ${pos.x}, ${pos.y}, ${pos.z}")
+						.withStyle { it.withColor(0x55FF55) }
+				)
+			}
+			if (entries.size > 3) {
+				tooltipAdder.accept(
+					Component.literal("+${entries.size - 3} more linked")
+						.withStyle { it.withColor(0x888888) }
+				)
+			}
 		}
 	}
 
@@ -70,7 +86,7 @@ class DetonatorItem(properties: Properties) : Item(properties) {
 		return when (val result = links.toggle(dimension, Int3(pos.x, pos.y, pos.z))) {
 			is ToggleResult.Linked -> {
 				writeLinks(stack, links)
-				sp?.sendOverlayMessage(Component.literal("Linked TNT (${result.total}/${BlastConstants.MAX_LINKS})"))
+				sp?.sendOverlayMessage(Component.literal("Linked TNT at ${pos.x}, ${pos.y}, ${pos.z} (${result.total}/${BlastConstants.MAX_LINKS})"))
 				level.playSound(null, player.x, player.y, player.z, SoundEvents.NOTE_BLOCK_PLING.value(), SoundSource.PLAYERS, 0.7f, 1.4f)
 				InteractionResult.SUCCESS
 			}
@@ -113,25 +129,44 @@ class DetonatorItem(properties: Properties) : Item(properties) {
 		for ((dim, pos) in targets) {
 			val dimId = Identifier.tryParse(dim)
 			val targetLevel = if (dimId != null) server.getLevel(ResourceKey.create(Registries.DIMENSION, dimId)) else null
-			if (targetLevel == null || targetLevel.chunkSource.getChunkNow(pos.x shr 4, pos.z shr 4) == null) {
+			if (targetLevel == null) {
 				unloaded++
 				continue
 			}
-			val state = WorldOps.blockState(targetLevel, pos.x, pos.y, pos.z)
-			val name = state?.let { WorldOps.blockName(it) } ?: ""
-			val worth = BlastMath.tntWorth(name)
-			if (worth == null || state == null) {
+			if (!targetLevel.isInWorldBounds(BlockPos(pos.x, pos.y, pos.z))) {
 				missing++
 				continue
 			}
-			val primed = FuseController.withFixedFuseSuppress {
-				WorldOps.lightValuedBlock(targetLevel, pos, state, worth, BlastConstants.DETONATOR_FUSE_TICKS, true)
-			}
-			if (primed != null) {
-				FuseController.followLitFixed(targetLevel, pos, worth, BlastConstants.DETONATOR_FUSE_TICKS, primed.id)
-				lit++
-			} else {
-				unloaded++
+			val chunk = Int2(pos.x shr 4, pos.z shr 4)
+			val tempHeld = FuseController.ensureChunkLoadedForRemote(targetLevel, chunk)
+			try {
+				val state = WorldOps.blockState(targetLevel, pos.x, pos.y, pos.z)
+				val name = state?.let { WorldOps.blockName(it) } ?: ""
+				val worth = BlastMath.tntWorth(name)
+				if (worth == null || state == null) {
+					missing++
+					continue
+				}
+				val primed = FuseController.withFixedFuseSuppress {
+					WorldOps.lightValuedBlock(targetLevel, pos, state, worth, BlastConstants.DETONATOR_FUSE_TICKS, true)
+				}
+				if (primed != null) {
+					FuseController.followLitFixed(
+						targetLevel,
+						pos,
+						worth,
+						BlastConstants.DETONATOR_FUSE_TICKS,
+						primed.id,
+						remoteUnloaded = tempHeld,
+					)
+					lit++
+				} else {
+					unloaded++
+				}
+			} finally {
+				if (tempHeld) {
+					FuseController.releaseRemoteChunkHold(targetLevel, chunk)
+				}
 			}
 		}
 
