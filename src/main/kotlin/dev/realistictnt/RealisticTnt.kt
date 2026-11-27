@@ -10,6 +10,7 @@ import net.fabricmc.fabric.api.event.lifecycle.v1.ServerEntityEvents
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLevelEvents
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents
+import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents
 import net.fabricmc.loader.api.FabricLoader
 import net.minecraft.server.level.FullChunkStatus
 import org.slf4j.LoggerFactory
@@ -73,6 +74,9 @@ object RealisticTnt : ModInitializer {
 			DeferredBlastEngine.onServerStopping()
 			TsunamiEngine.onServerStopping(server)
 			ChunkRelightQueue.onServerStopping()
+		}
+		ServerPlayConnectionEvents.DISCONNECT.register { handler, _ ->
+			FuseController.onPlayerDisconnect(handler.player)
 		}
 		LOGGER.info("Realistic TNT initialized")
 	}

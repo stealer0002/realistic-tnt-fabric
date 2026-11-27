@@ -32,6 +32,7 @@ import java.util.function.Consumer
 
 class DetonatorItem(properties: Properties) : Item(properties) {
 
+	@Suppress("OVERRIDE_DEPRECATION")
 	override fun appendHoverText(
 		stack: ItemStack,
 		context: TooltipContext,

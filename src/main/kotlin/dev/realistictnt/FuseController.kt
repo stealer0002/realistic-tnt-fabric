@@ -12,6 +12,7 @@ import net.minecraft.core.registries.BuiltInRegistries
 import net.minecraft.network.chat.Component
 import net.minecraft.resources.Identifier
 import net.minecraft.server.level.ServerLevel
+import net.minecraft.server.level.ServerPlayer
 import net.minecraft.server.level.TicketType
 import net.minecraft.world.entity.Entity
 import net.minecraft.world.entity.item.PrimedTnt
@@ -436,20 +437,30 @@ object FuseController {
 			}
 
 			var secs = BlastMath.countdownSecs(shown.left, tps)
-			val same = last != null && last.fuseId == shown.id
-			if (same && last != null) {
+			if (last == null) {
+				counted[uuid] = Counted(secs, shown.id, now)
+				val text = BlastMath.countdownText(shown.mass, secs)
+				player.sendOverlayMessage(Component.literal(text).withStyle { it.withColor(0xFF5555) })
+				continue
+			}
+			val same = last.fuseId == shown.id
+			if (same) {
 				secs = min(secs, last.secs)
 			}
-			val changed = !same || (last != null && last.secs != secs)
-			val due = last == null || (now - last.at) >= BlastConstants.COUNTDOWN_RESEND
+			val changed = !same || last.secs != secs
+			val due = (now - last.at) >= BlastConstants.COUNTDOWN_RESEND
 			if (changed || due) {
 				counted[uuid] = Counted(secs, shown.id, now)
 				val text = BlastMath.countdownText(shown.mass, secs)
 				player.sendOverlayMessage(Component.literal(text).withStyle { it.withColor(0xFF5555) })
-			} else if (last != null) {
+			} else {
 				counted[uuid] = last.copy(secs = secs)
 			}
 		}
+	}
+
+	fun onPlayerDisconnect(player: ServerPlayer) {
+		counted.remove(player.uuid)
 	}
 
 	fun onLevelUnload(level: ServerLevel) {

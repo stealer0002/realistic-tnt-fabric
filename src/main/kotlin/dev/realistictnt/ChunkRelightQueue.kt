@@ -53,6 +53,7 @@ object ChunkRelightQueue {
 			val pos = chunk.pos
 			lightEngine.lightChunk(chunk, false).thenRun {
 				level.server.execute {
+					if (!level.server.isRunning || level.chunkSource.getChunkNow(pos.x, pos.z) == null) return@execute
 					val players = level.chunkSource.chunkMap.getPlayers(pos, false)
 					if (players.isNotEmpty()) {
 						val lightPkt = ClientboundLightUpdatePacket(pos, lightEngine, null, null)
