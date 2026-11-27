@@ -7,6 +7,7 @@ import dev.realistictnt.TsunamiSyncPayload
 import dev.realistictnt.BlastTrailsPayload
 import dev.realistictnt.RealisticTnt
 import dev.realistictnt.TsunamiSpawnPayload
+import dev.realistictnt.WorldOps
 import dev.realistictnt.core.BlastConstants
 import dev.realistictnt.core.BlastMath
 import dev.realistictnt.core.ClientEffectMath
@@ -165,6 +166,7 @@ object ClientBlastManager {
 	private val debugEnabled: Boolean = System.getenv("REALISTIC_TNT_DEBUG") != null
 	private val blasts = CopyOnWriteArrayList<ClientBlast>()
 	private val tsunamis = CopyOnWriteArrayList<ClientTsunami>()
+	private val blockStateCache = HashMap<String, BlockState?>()
 
 	@Volatile
 	private var muffle: MuffleState? = null
@@ -403,11 +405,18 @@ object ClientBlastManager {
 
 			b.ticks += 1
 			val base = b.origin()
-			for (puff in ClientEffectMath.plume(b.ticks, base, b.power, b.size)) {
-				spawnPuff(level, puff)
+			val gpuShader = ShockwaveRenderer.isShaderActive()
+			val plumePuffs = ClientEffectMath.plume(b.ticks, base, b.power, b.size)
+			for (puff in plumePuffs) {
+				if (!gpuShader || puff.kind == PuffKind.LAVA) {
+					spawnPuff(level, puff)
+				} else if (b.ticks % 3 == 0) {
+					val scaledCount = if (puff.count > 1) max(1, puff.count / 2) else puff.count
+					spawnPuff(level, puff.copy(count = scaledCount))
+				}
 			}
 			if (b.ground != null) {
-				emitDustRing(level, b, base)
+				emitDustRing(level, b, base, gpuShader)
 			}
 			tickTrails(level, b.trails)
 		}
@@ -478,14 +487,21 @@ object ClientBlastManager {
 		}
 	}
 
-	private fun emitDustRing(level: ClientLevel, blast: ClientBlast, base: DoubleArray) {
+	private fun emitDustRing(level: ClientLevel, blast: ClientBlast, base: DoubleArray, gpuShader: Boolean) {
 		val secs = blast.ticks.toDouble() / 20.0
 		if (secs > 1.3 * BlastMath.timeScale(blast.size).toDouble()) return
 		val radius = ClientEffectMath.dustRingRadius(blast.size, secs)
-		val points = (6.0 + radius * 1.2).toInt().coerceIn(8, 22)
+		val points = if (gpuShader) {
+			(4.0 + radius * 0.6).toInt().coerceIn(5, 11)
+		} else {
+			(6.0 + radius * 1.2).toInt().coerceIn(8, 22)
+		}
 		val ground = floor(base[1]).toInt()
 		val turn = BlastMath.unit(blast.id.toULong(), blast.ticks.toULong())
-		val look: (Int3) -> String = { p -> clientBlockName(level, p.x, p.y, p.z) }
+		val mpos = BlockPos.MutableBlockPos()
+		val look: (Int3) -> String = { p -> clientBlockName(level, p.x, p.y, p.z, mpos) }
+		val crumbleCount = if (gpuShader) 2 else 4
+		val poofCount = if (gpuShader) 1 else 2
 		for (i in 0 until points) {
 			val angle = 2.0 * PI * (i.toDouble() + turn) / points.toDouble()
 			val x = base[0] + radius * cos(angle)
@@ -494,14 +510,15 @@ object ClientBlastManager {
 			val (y, name) = found
 			if (name.contains("water") || name.contains("lava")) continue
 			val atY = y.toDouble() + 0.35
-			spawnPuff(level, ParticlePuff(PuffKind.BLOCK_CRUMBLE, x, atY, z, 0.35, 0.1, 0.35, 0.04, 4, name))
+			spawnPuff(level, ParticlePuff(PuffKind.BLOCK_CRUMBLE, x, atY, z, 0.35, 0.1, 0.35, 0.04, crumbleCount, name))
 			if (i % 2 == 0) {
-				spawnPuff(level, ParticlePuff(PuffKind.POOF, x, atY + 0.25, z, 0.35, 0.15, 0.35, 0.04, 2))
+				spawnPuff(level, ParticlePuff(PuffKind.POOF, x, atY + 0.25, z, 0.35, 0.15, 0.35, 0.04, poofCount))
 			}
 		}
 	}
 
 	private fun tickTrails(level: ClientLevel, trails: MutableList<Trail>) {
+		val mpos = BlockPos.MutableBlockPos()
 		val it = trails.iterator()
 		while (it.hasNext()) {
 			val trail = it.next()
@@ -512,7 +529,7 @@ object ClientBlastManager {
 			}
 			if (trail.age > 2) {
 				val cell = BlastMath.cellOf(doubleArrayOf(trail.x, trail.y, trail.z))
-				val name = clientBlockName(level, cell.x, cell.y, cell.z)
+				val name = clientBlockName(level, cell.x, cell.y, cell.z, mpos)
 				if (name.isNotEmpty() && !BlastMath.isAir(name)) {
 					it.remove()
 					continue
@@ -525,18 +542,20 @@ object ClientBlastManager {
 		}
 	}
 
-	private fun clientBlockName(level: ClientLevel, x: Int, y: Int, z: Int): String {
-		val pos = BlockPos(x, y, z)
-		if (!level.isInWorldBounds(pos)) return ""
+	private fun clientBlockName(level: ClientLevel, x: Int, y: Int, z: Int, mpos: BlockPos.MutableBlockPos): String {
+		mpos.set(x, y, z)
+		if (!level.isInWorldBounds(mpos)) return ""
 		if (!level.hasChunk(x shr 4, z shr 4)) return ""
-		return BuiltInRegistries.BLOCK.getKey(level.getBlockState(pos).block).toString()
+		return WorldOps.blockName(level.getBlockState(mpos))
 	}
 
 	private fun resolveBlockState(blockId: String?): BlockState? {
 		if (blockId.isNullOrEmpty()) return null
-		val id = Identifier.tryParse(blockId) ?: return null
-		if (!BuiltInRegistries.BLOCK.containsKey(id)) return null
-		return BuiltInRegistries.BLOCK.getValue(id).defaultBlockState()
+		return blockStateCache.getOrPut(blockId) {
+			val id = Identifier.tryParse(blockId) ?: return@getOrPut null
+			if (!BuiltInRegistries.BLOCK.containsKey(id)) return@getOrPut null
+			BuiltInRegistries.BLOCK.getValue(id).defaultBlockState()
+		}
 	}
 
 	private fun spawnPuff(level: ClientLevel, puff: ParticlePuff) {

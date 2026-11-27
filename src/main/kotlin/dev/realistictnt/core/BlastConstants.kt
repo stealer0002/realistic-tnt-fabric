@@ -14,7 +14,8 @@ object BlastConstants {
 	const val CARVE_PER_TICK: Double = 6000.0
 
 	/** Claude M18: milliseconds per tick all live big blasts together aim to spend on their ring passes. */
-	const val BLAST_TICK_BUDGET_MS: Double = 25.0
+	const val BLAST_TICK_BUDGET_MS: Double = 12.0
+	const val TOTAL_MOD_TICK_BUDGET_NS: Long = 14_000_000L
 	const val MIN_WORK_SCALE: Double = 0.02
 	const val EJECTA_PER_TICK: Int = 5
 	const val LIFT_YIELD: Float = 4.0f
@@ -35,7 +36,7 @@ object BlastConstants {
 	const val TSUNAMI_MAX_ACTIVE: Int = 4
 	const val TSUNAMI_DELAY_TICKS: Int = 4
 	const val TSUNAMI_MAX_TRAVEL: Double = 140.0
-	const val LIFT_PUFFS: Int = 72
+	const val LIFT_PUFFS: Int = 20
 	const val WAVE_SLOTS: Int = 3
 	const val MAX_BLASTS: Int = 24
 	const val MAX_TRAILS: Int = 28

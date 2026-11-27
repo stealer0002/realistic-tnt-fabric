@@ -258,6 +258,26 @@ float tnt_daylight() {
     return clamp(SunDirAndDetail.y * 4.0 + 0.35, 0.06, 1.0);
 }
 
+float tnt_density_fast(vec3 q, TntBlast b, TntCloud cl, bool withNoise) {
+    float rr = length(q.xz);
+    float dy = q.y - cl.yc;
+    float core = cl.rc * 0.59;
+    float ball = length(vec2(rr, dy * 1.25)) / cl.rc;
+    float torus = length(vec2(rr - core, dy) * vec2(1.0, 1.08)) / (cl.rc * 0.49);
+    float e = mix(ball, torus, cl.vortex);
+    float puff = withNoise
+        ? (tnt_noise(q * (2.0 / b.s) + vec3(b.seed * 7.3, -b.t * 0.55, b.seed * 3.1)) - 0.5) * 0.9
+        : 0.0;
+    float cap = tnt_fall(0.55, 1.05, e + puff) * cl.mushroom;
+    float span = smoothstep(-0.4, 0.5, q.y) * tnt_fall(cl.yc - cl.rc * 0.4, cl.yc + cl.rc * 0.1, q.y);
+    float stem = tnt_fall(cl.rs * 0.8, cl.rs * 1.4, rr + puff * cl.rs * 1.4) * span * 0.8 * cl.mushroom;
+    float br = b.s * (0.5 + 0.7 * cl.grow);
+    float be = length(vec3(q.x, q.y * 1.8, q.z)) / br;
+    float low = tnt_fall(0.75, 1.0, be + puff) * 0.75 * exp(-b.t / 5.0);
+    float fireball = tnt_fall(0.55, 1.05, ball + puff) * exp(-mix(b.t, b.age, 0.65) / 0.85);
+    return max(max(cap, stem), max(low, fireball));
+}
+
 vec4 tnt_march(vec3 dir, float max_dist, TntBlast b, float jitter) {
     TntCloud cl = tnt_cloud(b);
     float crown = cl.yc + cl.rc * 0.85;
@@ -275,7 +295,8 @@ vec4 tnt_march(vec3 dir, float max_dist, TntBlast b, float jitter) {
         return vec4(0.0);
     }
     int detail = int(round(SunDirAndDetail.w));
-    int count = 20 + 12 * detail;
+    int count = 16 + 8 * detail;
+    int primaryOct = (detail >= 2) ? 4 : 3;
     float dt = (t1 - t0) / float(count);
     float sigma = 1.5 / (1.0 + b.t * 0.3) * tnt_fall(TNT_LIFE * 0.45, TNT_LIFE, b.t);
     float day = tnt_daylight();
@@ -289,23 +310,26 @@ vec4 tnt_march(vec3 dir, float max_dist, TntBlast b, float jitter) {
     vec3 sky = (SkyColorAndPad.rgb * 0.22 + vec3(0.05, 0.045, 0.04)) * day + vec3(0.012);
     float phase = tnt_phase(dot(dir, sunDir)) * smoothstep(-0.04, 0.15, SunDirAndDetail.y);
     vec3 embers = vec3(1.0, 0.36, 0.08) * exp(-b.t / 2.2) * mix(0.85, 0.58, day);
-    // Claude M17: three light taps at growing distances instead of one at 0.3 size (the cap interior of a big
-    // cloud was uniformly lit because the single tap never left it).
     vec3 lightDir = LightDirAndPad.xyz;
     float tap = max(cl.rc, b.s * 0.3);
+    float maxY = cl.yc + cl.rc * 1.35;
+    float minY = -b.s * 0.6;
+    float maxR2 = max(cl.rc * 1.45, b.s * 1.55);
+    maxR2 *= maxR2;
     float trans = 1.0;
     vec3 colour = vec3(0.0);
     for (int i = 0; i < count; i++) {
         float tt = t0 + (float(i) + jitter) * dt;
         vec3 q = dir * tt - b.c;
-        vec3 shape = tnt_shape(q, b, cl, 4);
+        if (q.y < minY || q.y > maxY || dot(q.xz, q.xz) > maxR2) {
+            continue;
+        }
+        vec3 shape = tnt_shape(q, b, cl, primaryOct);
         if (shape.x > 0.01) {
             float a = 1.0 - exp(-shape.x * sigma * dt);
-            float od = tnt_shape(q + lightDir * (tap * 0.12), b, cl, 2).x * 0.12
-                + tnt_shape(q + lightDir * (tap * 0.35), b, cl, 2).x * 0.23
-                + tnt_shape(q + lightDir * (tap * 0.85), b, cl, 2).x * 0.5;
-            // Same overall darkening as the old single tap (exp(-2.6 d)) for a uniform cloud, but now the
-            // deeper taps see how much cloud really lies toward the sun.
+            float od = tnt_density_fast(q + lightDir * (tap * 0.12), b, cl, true) * 0.12
+                + tnt_density_fast(q + lightDir * (tap * 0.35), b, cl, false) * 0.23
+                + tnt_density_fast(q + lightDir * (tap * 0.85), b, cl, false) * 0.5;
             float lit = exp(-od * 3.2);
             float powder = 1.0 - exp(-shape.x * 2.0);
             float under = tnt_fall(-0.4, 0.22, (q.y - cl.yc) / cl.rc);
@@ -315,7 +339,6 @@ vec4 tnt_march(vec3 dir, float max_dist, TntBlast b, float jitter) {
             vec3 c = albedo * (sky + sun * lit * (0.7 + 0.6 * powder)) * (0.75 + 0.5 * shape.z)
                 + sunTint * (phase * lit * 0.55 * day) * (1.0 - 0.6 * shape.x)
                 + embers * below + tnt_fire(shape.y) * 2.2;
-            // Aerial perspective, like the weather deck, so a distant cloud is not pasted on the sky.
             c = mix(c, SkyColorAndPad.rgb, (1.0 - exp(-tt / 1150.0)) * 0.72);
             colour += trans * a * c;
             trans *= (1.0 - a);
@@ -415,7 +438,13 @@ vec4 tnt_ring(vec3 dir, float max_dist, TntBlast b, float jitter, bool nearHalf)
     int fineOctaves = (detail > 0) ? 3 : 2;
     for (int i = 0; i < count; i++) {
         vec3 q = dir * (t0 + (float(i) + jitter) * dt) - b.c;
+        if (abs(q.y - h0) > width * 1.5) {
+            continue;
+        }
         float rr = length(q.xz);
+        if (abs(rr - radius) > width * 2.2) {
+            continue;
+        }
         vec2 bearing = q.xz / max(rr, 0.01 * b.s);
         float lumps = tnt_fbm(vec3(bearing * 6.0, b.seed * 11.0 + since * 0.05), 3);
         float fine = tnt_fbm(q * (5.0 / b.s) + vec3(b.seed * 3.0, since * 0.1, 0.0), fineOctaves);
@@ -428,6 +457,9 @@ vec4 tnt_ring(vec3 dir, float max_dist, TntBlast b, float jitter, bool nearHalf)
             vec3 c = mix(shade, lit, smoothstep(-0.6, 0.5, up)) * (0.85 + 0.3 * fine);
             colour += trans * a * c;
             trans *= (1.0 - a);
+            if (trans < 0.04) {
+                break;
+            }
         }
     }
     return vec4(colour, 1.0 - trans);
@@ -482,8 +514,11 @@ vec4 tnt_dust(vec3 dir, float max_dist, TntBlast b, float jitter) {
     int dustOctaves = (detail == 0) ? 2 : 3;
     for (int i = 0; i < 10; i++) {
         vec3 q = dir * (t0 + (float(i) + jitter) * dt) - b.c;
-        if (q.y > -0.5) {
+        if (q.y > -0.5 && q.y <= height * 1.95) {
             float rr = length(q.xz);
+            if (rr > ring + width * 2.5) {
+                continue;
+            }
             vec2 bearing = q.xz / max(rr, 0.05 * b.s);
             float front_noise = tnt_noise(vec3(bearing * 4.5, b.seed * 8.0 + b.t * 0.45));
             float g = (rr - ring) / width - (front_noise - 0.5) * 1.5;
@@ -495,6 +530,9 @@ vec4 tnt_dust(vec3 dir, float max_dist, TntBlast b, float jitter) {
             float a = 1.0 - exp(-wall * lid * (0.35 + n) * 0.6 * fade * dt);
             colour += trans * a * tone * (0.7 + 0.6 * n);
             trans *= (1.0 - a);
+            if (trans < 0.04) {
+                break;
+            }
         }
     }
     return vec4(colour, 1.0 - trans);
@@ -671,7 +709,7 @@ float tnt_wave_profile(float off, float thick) {
 }
 
 // Height of the wave surface above the sea at q (relative to w.c); x = height, y = profile.
-vec2 tnt_wave_height(vec3 q, TntWave w) {
+vec2 tnt_wave_height(vec3 q, TntWave w, bool withChop) {
     float r = length(q.xz);
     float theta = atan(q.z, q.x);
     float secScale = tnt_sample16(w.sc0, w.sc1, w.sc2, w.sc3, theta);
@@ -687,10 +725,12 @@ vec2 tnt_wave_height(vec3 q, TntWave w) {
     // Same wobble as the server's water (TsunamiMath.crestWobble).
     float wobble = sin(theta * 3.0 + w.seed * 6.0) * 0.9 + sin(theta * 7.0 - w.seed * 3.0) * 0.55;
     float prof = tnt_wave_profile(r - w.crest + wobble, w.thick);
-    float chop = tnt_noise(vec3(q.x * 0.35, w.age * 1.3, q.z * 0.35) + vec3(w.seed * 7.0)) - 0.5;
+    float chopVal = withChop
+        ? (tnt_noise(vec3(q.x * 0.35, w.age * 1.3, q.z * 0.35) + vec3(w.seed * 7.0)) - 0.5)
+        : 0.0;
     // + 0.15: the top water block of a column ends ~0.1 above the height its waveH rounds down from.
     return vec2(localPeak * prof + 0.15 * smoothstep(0.0, 0.1, prof)
-        + chop * 0.35 * smoothstep(0.05, 0.4, prof), prof);
+        + chopVal * 0.35 * smoothstep(0.05, 0.4, prof), prof);
 }
 
 // Ray segment [t0, t1] inside the annulus inner..outer (2D, xz) starting from o (= -centre).
@@ -727,16 +767,14 @@ float tnt_wave_hit(vec3 dir, TntWave w, float t0, float t1, int maxSteps, float 
     if (t1 <= t0) {
         return -1.0;
     }
-    // ~1 block per step: rays grazing the ring run along it for tens of blocks.
-    int steps = int(clamp((t1 - t0) / 1.0, 10.0, float(maxSteps)));
+    int steps = int(clamp((t1 - t0) / 1.8, 8.0, float(maxSteps)));
     float dt = (t1 - t0) / float(steps);
     float prevT = t0;
-    float prevD = 1.0;
     for (int i = 0; i <= steps; i++) {
         float t = t0 + (float(i) + ((i == 0) ? 0.0 : jitter - 0.5)) * dt;
         t = clamp(t, t0, t1);
         vec3 q = dir * t - w.c;
-        float d = q.y - tnt_wave_height(q, w).x;
+        float d = q.y - tnt_wave_height(q, w, false).x;
         if (d < 0.0 && q.y > -0.6) {
             if (i == 0) {
                 return t;
@@ -746,7 +784,7 @@ float tnt_wave_hit(vec3 dir, TntWave w, float t0, float t1, int maxSteps, float 
             for (int k = 0; k < 5; k++) {
                 float m = 0.5 * (a + b);
                 vec3 qm = dir * m - w.c;
-                if (qm.y - tnt_wave_height(qm, w).x < 0.0) {
+                if (qm.y - tnt_wave_height(qm, w, true).x < 0.0) {
                     b = m;
                 } else {
                     a = m;
@@ -755,14 +793,13 @@ float tnt_wave_hit(vec3 dir, TntWave w, float t0, float t1, int maxSteps, float 
             return b;
         }
         prevT = t;
-        prevD = d;
     }
     return -1.0;
 }
 
 vec4 tnt_tsunami_march(vec3 dir, float scene_dist, vec3 eye, float jitter, out float hitT) {
     int detail = int(round(SunDirAndDetail.w));
-    int steps = 48 + 24 * detail;
+    int steps = 28 + 14 * detail;
     float day = tnt_daylight();
     vec3 sunDir = normalize(SunDirAndDetail.xyz + vec3(0.0, 0.001, 0.0));
     vec3 sunTint = mix(vec3(1.0, 0.55, 0.30), vec3(1.0, 0.96, 0.88), smoothstep(-0.02, 0.25, sunDir.y));
@@ -816,10 +853,10 @@ vec4 tnt_tsunami_march(vec3 dir, float scene_dist, vec3 eye, float jitter, out f
         }
 
         vec3 q = dir * hit - w.c;
-        vec2 hp = tnt_wave_height(q, w);
+        vec2 hp = tnt_wave_height(q, w, true);
         float e = 0.7;
-        float hx = tnt_wave_height(q + vec3(e, 0.0, 0.0), w).x - tnt_wave_height(q - vec3(e, 0.0, 0.0), w).x;
-        float hz = tnt_wave_height(q + vec3(0.0, 0.0, e), w).x - tnt_wave_height(q - vec3(0.0, 0.0, e), w).x;
+        float hx = tnt_wave_height(q + vec3(e, 0.0, 0.0), w, true).x - tnt_wave_height(q - vec3(e, 0.0, 0.0), w, true).x;
+        float hz = tnt_wave_height(q + vec3(0.0, 0.0, e), w, true).x - tnt_wave_height(q - vec3(0.0, 0.0, e), w, true).x;
         vec3 n = normalize(vec3(-hx, 2.0 * e, -hz));
         float prof = hp.y;
         float height = max(hp.x, 0.0);

@@ -73,6 +73,9 @@ object ShockwaveRenderer {
 	@Volatile
 	private var lastSkyboxOverworld = true
 
+	@JvmStatic
+	fun isShaderActive(): Boolean = compiledReady
+
 	private val invViewRot = Matrix4f()
 	private val invProj = Matrix4f()
 

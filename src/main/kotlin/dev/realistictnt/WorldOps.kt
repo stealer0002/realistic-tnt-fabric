@@ -4,6 +4,7 @@ import dev.realistictnt.core.BlastConfig
 import dev.realistictnt.core.Int3
 import dev.realistictnt.mixin.FallingBlockEntityInvoker
 import net.minecraft.core.BlockPos
+import net.minecraft.core.SectionPos
 import net.minecraft.core.registries.BuiltInRegistries
 import net.minecraft.resources.Identifier
 import net.minecraft.server.level.ServerLevel
@@ -11,14 +12,17 @@ import net.minecraft.sounds.SoundEvents
 import net.minecraft.sounds.SoundSource
 import net.minecraft.tags.BlockTags
 import net.minecraft.world.entity.Entity
+import net.minecraft.world.entity.EntityType
 import net.minecraft.world.entity.item.FallingBlockEntity
 import net.minecraft.world.entity.item.PrimedTnt
 import net.minecraft.world.level.block.Block
 import net.minecraft.world.level.block.Blocks
 import net.minecraft.world.level.block.state.BlockState
 import net.minecraft.world.level.block.state.properties.BlockStateProperties
+import net.minecraft.world.level.chunk.LevelChunk
 import net.minecraft.world.level.levelgen.Heightmap
 import java.lang.ref.WeakReference
+import java.util.concurrent.ConcurrentHashMap
 
 object WorldOps {
 	private val debugEnabled: Boolean = System.getenv("REALISTIC_TNT_DEBUG") != null
@@ -42,8 +46,59 @@ object WorldOps {
 	fun dimensionId(level: ServerLevel): String =
 		level.dimension().identifier().toString()
 
+	private val entityKinds = ConcurrentHashMap<EntityType<*>, String>()
+
 	fun entityKind(entity: Entity): String =
-		BuiltInRegistries.ENTITY_TYPE.getKey(entity.type).toString()
+		entityKinds.getOrPut(entity.type) { BuiltInRegistries.ENTITY_TYPE.getKey(entity.type).toString() }
+
+	private val HEIGHTMAP_TYPES = arrayOf(
+		Heightmap.Types.WORLD_SURFACE,
+		Heightmap.Types.OCEAN_FLOOR,
+		Heightmap.Types.MOTION_BLOCKING,
+		Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,
+	)
+
+	fun updateChunkHeightmaps(chunk: LevelChunk, lx: Int, y: Int, lz: Int, state: BlockState) {
+		for (type in HEIGHTMAP_TYPES) {
+			chunk.getOrCreateHeightmapUnprimed(type).update(lx, y, lz, state)
+		}
+	}
+
+	fun writeSectionBlock(
+		level: ServerLevel,
+		chunk: LevelChunk,
+		x: Int,
+		y: Int,
+		z: Int,
+		state: BlockState,
+		old: BlockState,
+		mutablePos: BlockPos.MutableBlockPos,
+	) {
+		val lx = x and 15
+		val ly = y and 15
+		val lz = z and 15
+		mutablePos.set(x, y, z)
+		if (old.hasBlockEntity() && !state.`is`(old.block)) {
+			chunk.removeBlockEntity(mutablePos)
+		}
+		val secIdx = chunk.getSectionIndex(y)
+		chunk.sections[secIdx].setBlockState(lx, ly, lz, state, false)
+		updateChunkHeightmaps(chunk, lx, y, lz, state)
+		level.chunkSource.blockChanged(mutablePos)
+	}
+
+	fun finishChunkSectionBatch(level: ServerLevel, chunk: LevelChunk, wasEmpty: BooleanArray) {
+		val sections = chunk.sections
+		val lightEngine = level.chunkSource.lightEngine
+		for (i in sections.indices) {
+			val nowEmpty = sections[i].hasOnlyAir()
+			if (wasEmpty[i] != nowEmpty) {
+				lightEngine.updateSectionStatus(SectionPos.of(chunk.pos, chunk.getSectionYFromSectionIndex(i)), nowEmpty)
+			}
+		}
+		chunk.markUnsaved()
+		ChunkRelightQueue.markDirty(level, chunk.pos.pack())
+	}
 
 	fun blockName(level: ServerLevel, x: Int, y: Int, z: Int): String {
 		val chunk = level.chunkSource.getChunkNow(x shr 4, z shr 4) ?: return ""

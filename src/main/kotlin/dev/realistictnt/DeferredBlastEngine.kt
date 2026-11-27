@@ -118,9 +118,14 @@ object DeferredBlastEngine {
 		val minCz = floor((centerZ - newProgress) / 16.0).toInt()
 		val maxCz = floor((centerZ + newProgress) / 16.0).toInt()
 		val dim = WorldOps.dimensionId(level)
+		val innerHalf = kotlin.math.max(0.0, prevProgress - 24.0) * 0.7071
+		val skipMinCz = floor((centerZ - innerHalf) / 16.0).toInt()
+		val skipMaxCz = floor((centerZ + innerHalf) / 16.0).toInt()
 
 		for (cx in minCx..maxCx) {
+			val skipCol = innerHalf > 0.0 && kotlin.math.abs((cx shl 4) + 8.0 - centerX) < innerHalf
 			for (cz in minCz..maxCz) {
+				if (skipCol && cz in skipMinCz..skipMaxCz) continue
 				val (minDist, maxDist) = DeferredBlastMath.chunkDistanceBounds(centerX, centerZ, cx, cz)
 				if (maxDist < prevProgress || minDist > newProgress || minDist > passEnd || maxDist < passStart) {
 					continue
@@ -146,7 +151,7 @@ object DeferredBlastEngine {
 		}
 	}
 
-	fun onLevelTick(level: ServerLevel) {
+	fun onLevelTick(level: ServerLevel, budgetNs: Long = BlastConstants.DEFERRED_TICK_BUDGET_NS) {
 		if (!BlastConfig.get().deferredChunks) return
 		val dim = WorldOps.dimensionId(level)
 		val data = DeferredBlastData.get(level)
@@ -187,11 +192,12 @@ object DeferredBlastEngine {
 		if (queue.isEmpty()) return
 		val seen = queuedSets[dim] ?: return
 
+		val effectiveBudgetNs = min(budgetNs, BlastConstants.DEFERRED_TICK_BUDGET_NS)
 		val startNs = System.nanoTime()
 		val requeue = mutableListOf<Long>()
 		var processed = 0
 		while (processed < BlastConstants.DEFERRED_CHUNKS_PER_TICK && queue.isNotEmpty()) {
-			if (processed > 0 && (System.nanoTime() - startNs) >= BlastConstants.DEFERRED_TICK_BUDGET_NS) {
+			if (processed > 0 && (System.nanoTime() - startNs) >= effectiveBudgetNs) {
 				break
 			}
 			val chunkKey = popNext(queue, seen, players)

@@ -297,37 +297,32 @@ object BlastEngine {
 
 	fun followedTntIds(): Set<Int> = FuseController.followedTntIds()
 
-	private data class PassAdvance(
-		val prev: Double,
-		val from: Double,
-		val to: Double,
-		val passStart: Double,
-		val passEnd: Double,
-	)
-
-	private data class TickWork(
-		val blast: BlastState,
-		val scorchCols: List<dev.realistictnt.core.Int2>,
-		val carve: PassAdvance?,
-		val scorchRing: PassAdvance?,
-		val lift: PassAdvance?,
-		val rim: PassAdvance?,
-		val fire: PassAdvance?,
-		val slump: Boolean,
-		val dueImpacts: List<dev.realistictnt.core.Impact>,
-		val shockFront: Double?,
-	)
-
-	fun onLevelTick(level: ServerLevel) {
+	fun onLevelTick(level: ServerLevel, deadlineNs: Long = System.nanoTime() + BlastConstants.TOTAL_MOD_TICK_BUDGET_NS) {
 		val dimension = WorldOps.dimensionId(level)
 		val tuning = BlastConfig.get()
-		val work = mutableListOf<TickWork>()
-
-		val it = blasts.iterator()
-		while (it.hasNext()) {
-			val b = it.next()
+		val active = mutableListOf<BlastState>()
+		for (b in blasts) {
 			if (b.dimension != dimension) continue
 			b.ticks += 1
+			active.add(b)
+		}
+		if (active.isEmpty()) return
+
+		val viewers = level.players().map { doubleArrayOf(it.x, it.y, it.z) }
+		val followedTnt = followedTntIds()
+		val busyBig = active.count { it.big && !it.passesDone }.coerceAtLeast(1)
+		val budgetMs = BlastConstants.BLAST_TICK_BUDGET_MS / busyBig
+
+		for (b in active) {
+			val jobStart = System.nanoTime()
+			val lap = LongArray(8)
+			var lapAt = jobStart
+			fun lap(i: Int) {
+				if (!WorldOps.debugOn) return
+				val now = System.nanoTime()
+				lap[i] += now - lapAt
+				lapAt = now
+			}
 
 			val scorchCols = if (b.ticks >= 3 && b.scorch.isNotEmpty()) {
 				val take = min(b.scorch.size, BlastConstants.SCORCH_PER_TICK)
@@ -339,77 +334,124 @@ object BlastEngine {
 				emptyList()
 			}
 
+			val base = b.origin()
+			BlastEffects.onPlumeTick(level, b.ticks, base, b.power, b.size)
+			if (b.ground != null) {
+				BlastEffects.onDustRing(level, b.id, b.ticks, base, b.size)
+			}
+			BlastEffects.onTrailTick(level, b.trails)
+			BlastDestruction.scorchColumns(level, b, scorchCols)
+			lap(0)
+
 			val speed = BlastMath.shockSpeed(b.size).toDouble()
 			val front = speed * b.ticks.toDouble() / 20.0
 			val radius = BlastMath.craterRadius(b.yieldTnt)
-
 			val carveEnd = radius * 1.1
-			val carve = if (b.big && b.carved < carveEnd) {
+			val scorchStart = radius * 0.9
+			val scorchEnd = radius * 1.7
+			val liftStart = radius * 0.9
+			val liftTo = BlastMath.liftsTo(b.yieldTnt, b.size, tuning)
+			val rimStart = radius * BlastConstants.RIM_START
+			val rimTo = radius * BlastConstants.RIM_REACH
+			val fireStart = radius * 0.9
+			val fireTo = BlastMath.firesTo(b.yieldTnt, b.size, tuning)
+			var ranRingWork = false
+
+			if (b.big && b.carved < carveEnd) {
 				val prev = b.carved
 				val to = BlastMath.cappedRing(prev, min(front, carveEnd), BlastConstants.CARVE_PER_TICK * b.workScale)
 				b.carved = to
-				if (to > prev) PassAdvance(prev, prev, to, 0.0, carveEnd) else null
-			} else null
+				if (to > prev) {
+					ranRingWork = true
+					val thrown = BlastDestruction.ejecta(level, b, prev, to)
+					addImpacts(b, thrown)
+					BlastDestruction.carve(level, dimension, b, prev, to)
+					DeferredBlastEngine.onLivePassAdvanced(level, b, DeferredBlastMath.PASS_CARVE, prev, to, 0.0, carveEnd)
+				}
+			}
+			lap(1)
 
-			val scorchStart = radius * 0.9
-			val scorchEnd = radius * 1.7
-			val scorchRing = if (tuning.scorch && b.big && b.scorched < scorchEnd) {
+			if (tuning.scorch && b.big && b.scorched < scorchEnd && System.nanoTime() < deadlineNs) {
 				val prev = b.scorched
 				val from = max(prev, scorchStart)
 				val to = BlastMath.cappedRing(prev, min(front, scorchEnd), BlastConstants.CARVE_PER_TICK * b.workScale)
 				b.scorched = to
-				if (to > from) PassAdvance(prev, from, to, scorchStart, scorchEnd) else null
-			} else null
-
-			val liftStart = radius * 0.9
-			val liftTo = BlastMath.liftsTo(b.yieldTnt, b.size, tuning)
-			val lift = if (b.big && b.yieldTnt >= tuning.liftYield && b.lifted < liftTo) {
-				val prev = b.lifted
-				val from = max(prev, liftStart)
-				val to = BlastMath.cappedRing(from, min(front, liftTo), BlastConstants.LIFT_PER_TICK * b.workScale)
-				b.lifted = to
-				if (to > from) PassAdvance(prev, from, to, liftStart, liftTo) else null
-			} else null
+				if (to > from) {
+					ranRingWork = true
+					BlastDestruction.scorchRing(level, b, from, to)
+					DeferredBlastEngine.onLivePassAdvanced(level, b, DeferredBlastMath.PASS_SCORCH, prev, to, scorchStart, scorchEnd)
+				}
+			}
+			lap(2)
 
 			val dug = if (b.carved >= carveEnd) Double.POSITIVE_INFINITY else b.carved
-			val rimStart = radius * BlastConstants.RIM_START
-			val rimTo = radius * BlastConstants.RIM_REACH
-			val rim = if (b.big && b.rimmed < rimTo) {
+			if (b.big && b.rimmed < rimTo && System.nanoTime() < deadlineNs) {
 				val prev = b.rimmed
 				val from = max(prev, rimStart)
 				val to = BlastMath.cappedRing(from, min(min(front, dug), rimTo), BlastConstants.CARVE_PER_TICK * b.workScale)
 				b.rimmed = to
-				if (to > from) PassAdvance(prev, from, to, rimStart, rimTo) else null
-			} else null
+				if (to > from) {
+					ranRingWork = true
+					BlastDestruction.rim(level, b, from, to)
+					DeferredBlastEngine.onLivePassAdvanced(level, b, DeferredBlastMath.PASS_RIM, prev, to, rimStart, rimTo)
+				}
+			}
+			lap(3)
 
-			val fireStart = radius * 0.9
-			val fireTo = BlastMath.firesTo(b.yieldTnt, b.size, tuning)
-			val fire = if (tuning.fire && b.big && b.yieldTnt >= BlastConstants.FIRE_YIELD && b.fired < fireTo) {
+			val slump = b.big && dug.isInfinite() && radius >= 6.0 && b.slumped < BlastMath.slumpTicks(radius)
+			if (slump) {
+				b.slumped += 1
+				BlastDestruction.slump(level, b)
+			}
+			lap(4)
+
+			val carveDone = b.carved >= carveEnd
+			if (b.big && b.yieldTnt >= tuning.liftYield && b.lifted < liftTo && (carveDone || System.nanoTime() < deadlineNs)) {
+				val prev = b.lifted
+				val from = max(prev, liftStart)
+				val to = BlastMath.cappedRing(from, min(front, liftTo), BlastConstants.LIFT_PER_TICK * b.workScale)
+				b.lifted = to
+				if (to > from) {
+					ranRingWork = true
+					val thrown = BlastDestruction.lift(level, viewers, b, from, to)
+					addImpacts(b, thrown)
+					DeferredBlastEngine.onLivePassAdvanced(level, b, DeferredBlastMath.PASS_LIFT, prev, to, liftStart, liftTo)
+				}
+			}
+			lap(5)
+
+			if (tuning.fire && b.big && b.yieldTnt >= BlastConstants.FIRE_YIELD && b.fired < fireTo && System.nanoTime() < deadlineNs) {
 				val prev = b.fired
 				val from = max(prev, fireStart)
 				val to = BlastMath.cappedRing(from, min(front, fireTo), BlastConstants.CARVE_PER_TICK * b.workScale)
 				b.fired = to
-				if (to > from) PassAdvance(prev, from, to, fireStart, fireTo) else null
-			} else null
+				if (to > from) {
+					ranRingWork = true
+					BlastDestruction.ignite(level, b, from, to)
+					DeferredBlastEngine.onLivePassAdvanced(level, b, DeferredBlastMath.PASS_IGNITE, prev, to, fireStart, fireTo)
+				}
+			}
+			lap(6)
+
+			val nowTick = b.ticks
+			val (due, waiting) = b.impacts.partition { it.due <= nowTick }
+			b.impacts.clear()
+			b.impacts.addAll(waiting)
+			BlastDestruction.impacts(level, due)
+
+			val range = BlastMath.shockRange(b.size).toDouble()
+			val shockFront = if (front - speed / 20.0 < range) min(front, range) else null
+			if (shockFront != null) {
+				val reached = BlastDestruction.shockwave(level, b, shockFront, followedTnt)
+				b.hit.addAll(reached)
+			}
+			lap(7)
 
 			b.passesDone = b.carved >= carveEnd &&
 				(b.yieldTnt < tuning.liftYield || b.lifted >= liftTo) &&
 				b.rimmed >= rimTo &&
 				(!tuning.scorch || b.scorched >= scorchEnd) &&
 				(!(tuning.fire && b.yieldTnt >= BlastConstants.FIRE_YIELD) || b.fired >= fireTo)
-
-			val slump = b.big && dug.isInfinite() && radius >= 6.0 && b.slumped < BlastMath.slumpTicks(radius)
-			if (slump) {
-				b.slumped += 1
-			}
-
-			val nowTick = b.ticks
-			val (due, waiting) = b.impacts.partition { it.due <= nowTick }
-			b.impacts.clear()
-			b.impacts.addAll(waiting)
-
-			val range = BlastMath.shockRange(b.size).toDouble()
-			val shockFront = if (front - speed / 20.0 < range) min(front, range) else null
 
 			b.destructionFront = if (b.big) {
 				ShockSync.destructionFront(
@@ -424,103 +466,9 @@ object BlastEngine {
 				front
 			}
 
-			work.add(TickWork(b, scorchCols, carve, scorchRing, lift, rim, fire, slump, due, shockFront))
-		}
-
-		BlastEffects.sendSync(level, blasts.filter { it.dimension == dimension })
-		// A big blast whose ring passes were slowed by the time budget lives on until they finish (at most
-		// three lives), so a huge crater is completed by the live passes instead of being cut short.
-		blasts.removeAll {
-			it.dimension == dimension && it.ticks > BlastMath.lifeTicks(it.size) &&
-				(!it.big || it.passesDone || it.ticks > BlastMath.lifeTicks(it.size) * 3)
-		}
-
-		if (work.isEmpty()) return
-
-		val viewers = level.players().map { doubleArrayOf(it.x, it.y, it.z) }
-		val followedTnt = followedTntIds()
-		val busyBig = work.count { it.blast.big && it.hasRingWork() }.coerceAtLeast(1)
-		val budgetMs = BlastConstants.BLAST_TICK_BUDGET_MS / busyBig
-
-		for (job in work) {
-			val b = job.blast
-			val jobStart = System.nanoTime()
-			// Debug-only per-pass timing: fx, carve, scorch, rim, slump, lift, fire, impacts+shock.
-			val lap = LongArray(8)
-			var lapAt = jobStart
-			fun lap(i: Int) {
-				if (!WorldOps.debugOn) return
-				val now = System.nanoTime()
-				lap[i] += now - lapAt
-				lapAt = now
-			}
-			val base = b.origin()
-			BlastEffects.onPlumeTick(level, b.ticks, base, b.power, b.size)
-			if (b.ground != null) {
-				BlastEffects.onDustRing(level, b.id, b.ticks, base, b.size)
-			}
-			BlastEffects.onTrailTick(level, b.trails)
-
-			BlastDestruction.scorchColumns(level, b, job.scorchCols)
-			lap(0)
-
-			if (job.carve != null) {
-				val adv = job.carve
-				val thrown = BlastDestruction.ejecta(level, b, adv.from, adv.to)
-				addImpacts(b, thrown)
-				BlastDestruction.carve(level, dimension, b, adv.from, adv.to)
-				DeferredBlastEngine.onLivePassAdvanced(
-					level, b, DeferredBlastMath.PASS_CARVE, adv.prev, adv.to, adv.passStart, adv.passEnd
-				)
-			}
-			lap(1)
-			if (job.scorchRing != null) {
-				val adv = job.scorchRing
-				BlastDestruction.scorchRing(level, b, adv.from, adv.to)
-				DeferredBlastEngine.onLivePassAdvanced(
-					level, b, DeferredBlastMath.PASS_SCORCH, adv.prev, adv.to, adv.passStart, adv.passEnd
-				)
-			}
-			lap(2)
-			if (job.rim != null) {
-				val adv = job.rim
-				BlastDestruction.rim(level, b, adv.from, adv.to)
-				DeferredBlastEngine.onLivePassAdvanced(
-					level, b, DeferredBlastMath.PASS_RIM, adv.prev, adv.to, adv.passStart, adv.passEnd
-				)
-			}
-			lap(3)
-			if (job.slump) {
-				BlastDestruction.slump(level, b)
-			}
-			lap(4)
-			if (job.lift != null) {
-				val adv = job.lift
-				val thrown = BlastDestruction.lift(level, viewers, b, adv.from, adv.to)
-				addImpacts(b, thrown)
-				DeferredBlastEngine.onLivePassAdvanced(
-					level, b, DeferredBlastMath.PASS_LIFT, adv.prev, adv.to, adv.passStart, adv.passEnd
-				)
-			}
-			lap(5)
-			if (job.fire != null) {
-				val adv = job.fire
-				BlastDestruction.ignite(level, b, adv.from, adv.to)
-				DeferredBlastEngine.onLivePassAdvanced(
-					level, b, DeferredBlastMath.PASS_IGNITE, adv.prev, adv.to, adv.passStart, adv.passEnd
-				)
-			}
-			lap(6)
-			BlastDestruction.impacts(level, job.dueImpacts)
-			if (job.shockFront != null) {
-				val reached = BlastDestruction.shockwave(level, b, job.shockFront, followedTnt)
-				b.hit.addAll(reached)
-			}
-			lap(7)
-			if (b.big && job.hasRingWork()) adaptWorkScale(b, (System.nanoTime() - jobStart) / 1_000_000.0, budgetMs)
+			if (b.big && ranRingWork) adaptWorkScale(b, (System.nanoTime() - jobStart) / 1_000_000.0, budgetMs)
 			if (WorldOps.debugOn && b.big && b.ticks <= 400) {
 				val ms = (System.nanoTime() - jobStart) / 1_000_000.0
-				val front = BlastMath.shockSpeed(b.size).toDouble() * b.ticks / 20.0
 				WorldOps.debug {
 					"perf blast=${b.id} t=${b.ticks} front=%.1f carved=%.1f lifted=%.1f rimmed=%.1f scale=%.3f ms=%.2f [%s]".format(
 						front, b.carved, b.lifted, b.rimmed, b.workScale, ms,
@@ -531,10 +479,13 @@ object BlastEngine {
 				}
 			}
 		}
-	}
 
-	private fun TickWork.hasRingWork(): Boolean =
-		carve != null || scorchRing != null || lift != null || rim != null || fire != null
+		BlastEffects.sendSync(level, active)
+		blasts.removeAll {
+			it.dimension == dimension && it.ticks > BlastMath.lifeTicks(it.size) &&
+				(!it.big || it.passesDone || it.ticks > BlastMath.lifeTicks(it.size) * 3)
+		}
+	}
 
 	/**
 	 * Claude M18: scale this blast's ring caps by how its last tick compared to its share of the budget.

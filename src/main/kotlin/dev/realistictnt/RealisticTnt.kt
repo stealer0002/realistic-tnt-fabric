@@ -1,6 +1,7 @@
 package dev.realistictnt
 
 import dev.realistictnt.core.BlastConfig
+import dev.realistictnt.core.BlastConstants
 import net.fabricmc.api.ModInitializer
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback
 import net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents
@@ -48,22 +49,30 @@ object RealisticTnt : ModInitializer {
 			BlastEngine.allowDamage(entity, source)
 		}
 		ServerTickEvents.END_LEVEL_TICK.register { level ->
+			val deadlineNs = System.nanoTime() + BlastConstants.TOTAL_MOD_TICK_BUDGET_NS
 			FuseController.onLevelTick(level)
-			BlastEngine.onLevelTick(level)
-			DeferredBlastEngine.onLevelTick(level)
-			TsunamiEngine.onLevelTick(level)
+			BlastEngine.onLevelTick(level, deadlineNs)
+			TsunamiEngine.onLevelTick(level, kotlin.math.max(deadlineNs, System.nanoTime() + 3_000_000L))
+			val relightRem = (deadlineNs - System.nanoTime()).coerceIn(1_000_000L, 3_000_000L)
+			ChunkRelightQueue.tick(level, relightRem)
+			val deferredRem = deadlineNs - System.nanoTime()
+			if (deferredRem > 1_500_000L) {
+				DeferredBlastEngine.onLevelTick(level, deferredRem)
+			}
 		}
 		ServerLevelEvents.UNLOAD.register { _, level ->
 			FuseController.onLevelUnload(level)
 			BlastEngine.onLevelUnload(level)
 			DeferredBlastEngine.onLevelUnload(level)
 			TsunamiEngine.onLevelUnload(level)
+			ChunkRelightQueue.onLevelUnload(level)
 		}
 		ServerLifecycleEvents.SERVER_STOPPING.register { server ->
 			FuseController.onServerStopping()
 			BlastEngine.onServerStopping()
 			DeferredBlastEngine.onServerStopping()
 			TsunamiEngine.onServerStopping(server)
+			ChunkRelightQueue.onServerStopping()
 		}
 		LOGGER.info("Realistic TNT initialized")
 	}

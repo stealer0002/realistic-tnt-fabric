@@ -1,6 +1,5 @@
 package dev.realistictnt.mixin;
 
-import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import dev.realistictnt.BlastEngine;
@@ -54,14 +53,17 @@ public abstract class ServerExplosionMixin {
 		this.realisticTnt$pendingBig = BlastEngine.INSTANCE.isBigYield(yieldTnt);
 	}
 
-	@ModifyExpressionValue(
+	@WrapOperation(
 		method = "explode()I",
 		at = @At(
 			value = "INVOKE",
 			target = "Lnet/minecraft/world/level/ServerExplosion;calculateExplodedPositions()Ljava/util/List;"
 		)
 	)
-	private List<BlockPos> realisticTnt$onExplosionDetonate(List<BlockPos> positions) {
+	private List<BlockPos> realisticTnt$onExplosionDetonate(ServerExplosion self, Operation<List<BlockPos>> original) {
+		List<BlockPos> positions = this.realisticTnt$pendingBig
+			? java.util.Collections.emptyList()
+			: original.call(self);
 		BlastEngine.DetonateOutcome outcome = BlastEngine.INSTANCE.onExplosionDetonate(
 			this.level,
 			this.source,
