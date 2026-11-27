@@ -22,6 +22,13 @@ object BlastConstants {
 	const val DEFAULT_MAX_THROW_SPEED: Double = 1.6
 	const val MUSHROOM_MIN_YIELD: Float = 1000.0f
 	const val MUSHROOM_FULL_YIELD: Float = 5000.0f
+	const val DEFAULT_TSUNAMI: Boolean = true
+	const val TSUNAMI_MIN_YIELD: Float = 10.0f
+	const val TSUNAMI_MAX_HEIGHT: Int = 18
+	const val TSUNAMI_SECTORS: Int = 72
+	const val TSUNAMI_MAX_ACTIVE: Int = 4
+	const val TSUNAMI_DELAY_TICKS: Int = 4
+	const val TSUNAMI_MAX_TRAVEL: Double = 140.0
 	const val LIFT_PUFFS: Int = 40
 	const val WAVE_SLOTS: Int = 3
 	const val MAX_BLASTS: Int = 24

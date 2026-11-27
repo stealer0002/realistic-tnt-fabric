@@ -360,6 +360,8 @@ object ClientBlastManager {
 				val state = resolveBlockState(puff.blockId) ?: return
 				BlockParticleOption(ParticleTypes.BLOCK_CRUMBLE, state)
 			}
+			PuffKind.SPLASH -> ParticleTypes.SPLASH
+			PuffKind.CLOUD -> ParticleTypes.CLOUD
 		}
 		val rand = level.random
 		if (puff.count <= 0) {

@@ -67,6 +67,8 @@ enum class PuffKind {
 	SMOKE,
 	DUST_PILLAR,
 	BLOCK_CRUMBLE,
+	SPLASH,
+	CLOUD,
 }
 
 data class ParticlePuff(

@@ -48,16 +48,19 @@ object RealisticTnt : ModInitializer {
 			FuseController.onLevelTick(level)
 			BlastEngine.onLevelTick(level)
 			DeferredBlastEngine.onLevelTick(level)
+			TsunamiEngine.onLevelTick(level)
 		}
 		ServerLevelEvents.UNLOAD.register { _, level ->
 			FuseController.onLevelUnload(level)
 			BlastEngine.onLevelUnload(level)
 			DeferredBlastEngine.onLevelUnload(level)
+			TsunamiEngine.onLevelUnload(level)
 		}
 		ServerLifecycleEvents.SERVER_STOPPING.register { _ ->
 			FuseController.onServerStopping()
 			BlastEngine.onServerStopping()
 			DeferredBlastEngine.onServerStopping()
+			TsunamiEngine.onServerStopping()
 		}
 		LOGGER.info("Realistic TNT initialized")
 	}

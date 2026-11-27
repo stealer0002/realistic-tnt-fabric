@@ -220,6 +220,7 @@ object BlastEngine {
 		)
 		blasts.add(blast)
 		BlastEffects.onBlastCreated(level, blast, crumbs)
+		TsunamiEngine.trySpawnFromBlast(level, blast)
 		WorldOps.debug { "detonate dim=$dimension yield=$added big=$big folded=${folded.size} thrown=$thrown" }
 		return DetonateOutcome(kept, added, big)
 	}

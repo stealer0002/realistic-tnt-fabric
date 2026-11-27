@@ -104,6 +104,36 @@ object BlastEffects {
 		)
 	}
 
+	fun onTsunamiSpray(level: ServerLevel, x: Double, y: Double, z: Double, height: Double) {
+		val splashCount = (height * 0.7).toInt().coerceIn(2, 10)
+		sendPuff(
+			level,
+			PuffKind.SPLASH,
+			x,
+			y + 0.6,
+			z,
+			sx = 0.65f,
+			sy = 0.5f,
+			sz = 0.65f,
+			speed = 0.35f,
+			count = splashCount,
+		)
+		if (height >= 4.0) {
+			sendPuff(
+				level,
+				PuffKind.CLOUD,
+				x,
+				y + 0.4,
+				z,
+				sx = 0.5f,
+				sy = 0.3f,
+				sz = 0.5f,
+				speed = 0.08f,
+				count = (height * 0.25).toInt().coerceIn(1, 4),
+			)
+		}
+	}
+
 	fun onBlastCreated(level: ServerLevel, blast: BlastState, crumbStates: List<BlockState> = emptyList()) {
 		val spawnReach = max(512.0, BlastMath.shockRange(blast.size).toDouble() * 6.5)
 		val payload = BlastSpawnPayload(

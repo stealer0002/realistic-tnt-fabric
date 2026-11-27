@@ -26,6 +26,9 @@ object WorldOps {
 	internal const val NO_NOTIFY_FLAGS: Int =
 		Block.UPDATE_CLIENTS or Block.UPDATE_KNOWN_SHAPE or Block.UPDATE_SUPPRESS_DROPS
 
+	internal const val SILENT_WAVE_FLAGS: Int =
+		NO_NOTIFY_FLAGS or Block.UPDATE_SKIP_ON_PLACE
+
 	private val trackedFalling: MutableMap<String, MutableList<WeakReference<FallingBlockEntity>>> = HashMap()
 
 	fun debug(message: () -> String) {
@@ -68,7 +71,20 @@ object WorldOps {
 		return chunk.getHeight(type, x and 15, z and 15) + 1
 	}
 
-	fun setBlockNoNotify(level: ServerLevel, x: Int, y: Int, z: Int, state: BlockState): Boolean {
+	fun setBlockNoNotify(level: ServerLevel, x: Int, y: Int, z: Int, state: BlockState): Boolean =
+		setBlockWithFlags(level, x, y, z, state, NO_NOTIFY_FLAGS)
+
+	fun setWaveBlock(level: ServerLevel, x: Int, y: Int, z: Int, state: BlockState): Boolean =
+		setBlockWithFlags(level, x, y, z, state, SILENT_WAVE_FLAGS)
+
+	private fun setBlockWithFlags(
+		level: ServerLevel,
+		x: Int,
+		y: Int,
+		z: Int,
+		state: BlockState,
+		flags: Int,
+	): Boolean {
 		val chunk = level.chunkSource.getChunkNow(x shr 4, z shr 4) ?: return false
 		val pos = BlockPos(x, y, z)
 		if (!level.isInWorldBounds(pos)) return false
@@ -77,7 +93,7 @@ object WorldOps {
 		if (current.hasBlockEntity() && !state.`is`(current.block)) {
 			chunk.removeBlockEntity(pos)
 		}
-		return level.setBlock(pos, state, NO_NOTIFY_FLAGS)
+		return level.setBlock(pos, state, flags)
 	}
 
 	fun setBlockStandard(level: ServerLevel, x: Int, y: Int, z: Int, state: BlockState): Boolean {

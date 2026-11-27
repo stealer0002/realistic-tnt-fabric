@@ -1,0 +1,112 @@
+package dev.realistictnt.core
+
+import kotlin.math.PI
+import kotlin.math.atan2
+import kotlin.math.cbrt
+import kotlin.math.floor
+import kotlin.math.pow
+
+object TsunamiMath {
+	fun peakHeight(yieldTnt: Float, maxHeight: Int = BlastConstants.TSUNAMI_MAX_HEIGHT): Double {
+		if (yieldTnt <= 0.0f) return 0.0
+		val cap = maxHeight.coerceAtLeast(2).toDouble()
+		val raw = 3.0 * cbrt(yieldTnt.toDouble()) - 2.5
+		return raw.coerceIn(2.0, cap)
+	}
+
+	fun waveSpeed(yieldTnt: Float): Double {
+		val y = yieldTnt.toDouble().coerceAtLeast(1.0)
+		return (12.0 + 3.2 * cbrt(y)).coerceIn(14.0, 42.0)
+	}
+
+	fun travelDistance(yieldTnt: Float, maxTravel: Double = BlastConstants.TSUNAMI_MAX_TRAVEL): Double {
+		val y = yieldTnt.toDouble().coerceAtLeast(1.0)
+		return (22.0 + 14.0 * cbrt(y)).coerceIn(28.0, maxTravel)
+	}
+
+	fun waveThickness(peakHeight: Double): Double = (5.0 + peakHeight * 0.65).coerceIn(5.0, 18.0)
+
+	fun waveProfile(offsetFromCrest: Double, thickness: Double): Double {
+		if (thickness <= 0.0) return 0.0
+		if (offsetFromCrest >= 0.0) {
+			val leadingWidth = thickness * 0.32
+			if (offsetFromCrest >= leadingWidth) return 0.0
+			val u = offsetFromCrest / leadingWidth
+			return (1.0 - u * u).coerceIn(0.0, 1.0)
+		}
+		val trailingWidth = thickness * 0.68
+		val back = -offsetFromCrest
+		if (back >= trailingWidth) return 0.0
+		val u = back / trailingWidth
+		return (1.0 - u).pow(1.4).coerceIn(0.0, 1.0)
+	}
+
+	fun sectorIndex(dx: Double, dz: Double, sectors: Int = BlastConstants.TSUNAMI_SECTORS): Int {
+		val theta = atan2(dz, dx)
+		val normalized = ((theta + PI) / (2.0 * PI)).let { n ->
+			val m = n % 1.0
+			if (m < 0.0) m + 1.0 else m
+		}
+		return floor(normalized * sectors).toInt().coerceIn(0, sectors - 1)
+	}
+
+	fun seedSectorEnergies(waterWeightsBySector: DoubleArray): DoubleArray {
+		val n = waterWeightsBySector.size
+		if (n == 0) return DoubleArray(0)
+		val smoothed = DoubleArray(n)
+		val kernel = doubleArrayOf(0.10, 0.20, 0.40, 0.20, 0.10)
+		var peak = 0.0
+		for (i in 0 until n) {
+			var acc = 0.0
+			for (k in -2..2) {
+				val idx = ((i + k) % n + n) % n
+				acc += waterWeightsBySector[idx] * kernel[k + 2]
+			}
+			smoothed[i] = acc
+			if (acc > peak) peak = acc
+		}
+		if (peak <= 0.0) return DoubleArray(n)
+		for (i in 0 until n) {
+			val rel = (smoothed[i] / peak).coerceIn(0.0, 1.0)
+			smoothed[i] = if (rel < 0.08) 0.0 else rel
+		}
+		return smoothed
+	}
+
+	fun shoalingFactor(waterDepth: Int): Double = when {
+		waterDepth <= 0 -> 1.25
+		waterDepth <= 3 -> 1.0 + (4 - waterDepth) * 0.12
+		else -> 1.0
+	}
+
+	fun smoothstep(edge0: Double, edge1: Double, x: Double): Double {
+		if (edge1 <= edge0) return if (x >= edge1) 1.0 else 0.0
+		val t = ((x - edge0) / (edge1 - edge0)).coerceIn(0.0, 1.0)
+		return t * t * (3.0 - 2.0 * t)
+	}
+
+	fun localWaveHeight(
+		peakHeight: Double,
+		profileFactor: Double,
+		sectorEnergy: Double,
+		distanceProgress: Double,
+		shoaling: Double,
+		maxHeight: Int = BlastConstants.TSUNAMI_MAX_HEIGHT,
+	): Double {
+		if (profileFactor <= 0.0 || sectorEnergy <= 0.0) return 0.0
+		val ramp = 0.35 + 0.65 * smoothstep(0.0, 0.18, distanceProgress)
+		val fade = 1.0 - smoothstep(0.72, 1.0, distanceProgress)
+		val raw = peakHeight * profileFactor * sectorEnergy * shoaling * ramp * fade
+		return raw.coerceIn(0.0, maxHeight.coerceAtLeast(2).toDouble())
+	}
+
+	fun canWashAway(cover: Cover, waveHeight: Double): Boolean {
+		if (cover.kind != CoverKind.BREAKS) return false
+		return when (cover.breakTier) {
+			BlastConstants.FRAGILE -> waveHeight >= 1.5
+			BlastConstants.WOOD -> waveHeight >= 6.5
+			BlastConstants.SOIL -> waveHeight >= 12.0
+			else -> false
+		}
+	}
+}
