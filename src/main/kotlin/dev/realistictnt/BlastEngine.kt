@@ -129,56 +129,61 @@ object BlastEngine {
 		val crumbs = mutableListOf<BlockState>()
 		val air = Blocks.AIR.defaultBlockState()
 		val kept = ArrayList<BlockPos>(mutableBlocks.size)
+		val tuning = BlastConfig.get()
 		var thrown = 0
 
-		for (pos in mutableBlocks) {
-			val p = Int3(pos.x, pos.y, pos.z)
-			val roll = BlastMath.mix(p, 0uL)
-			if (thrown >= BlastConstants.MAX_DEBRIS || (roll % 100uL) >= BlastConstants.DEBRIS_PERCENT.toULong()) {
-				kept.add(pos)
-				continue
-			}
-			val origState = WorldOps.blockState(level, pos.x, pos.y, pos.z)
-			if (origState == null) {
-				kept.add(pos)
-				continue
-			}
-			val name = WorldOps.blockName(origState)
-			if (!BlastMath.isDebris(name)) {
-				kept.add(pos)
-				continue
-			}
-			val thrownName = if (big) BlastMath.baked(name) else name
-			val thrownState = thrownName?.let { WorldOps.stateOf(it) }
-			if (thrownState == null) {
-				kept.add(pos)
-				continue
-			}
-			if (!WorldOps.setBlockStandard(level, pos.x, pos.y, pos.z, air)) {
-				kept.add(pos)
-				continue
-			}
-			val fx = pos.x.toDouble() + 0.5
-			val fy = pos.y.toDouble()
-			val fz = pos.z.toDouble() + 0.5
-			val vel = BlastMath.launchVelocity(centerArr, p, power.toDouble(), roll)
-			if (WorldOps.spawnFallingBlock(level, thrownState, fx, fy, fz, vel[0], vel[1], vel[2], dropItem = true, hurts = false)) {
-				thrown++
-				if (trails.size < BlastConstants.MAX_TRAILS) {
-					trails.add(Trail(fx, fy + 0.5, fz, vel[0], vel[1], vel[2], 0))
+		if (!big) {
+			kept.addAll(mutableBlocks)
+		} else {
+			for (pos in mutableBlocks) {
+				val p = Int3(pos.x, pos.y, pos.z)
+				val roll = BlastMath.mix(p, 0uL)
+				if (thrown >= BlastConstants.MAX_DEBRIS || !BlastMath.shouldThrowDebris(added, roll, tuning.debrisPercent)) {
+					kept.add(pos)
+					continue
 				}
-				if (crumbs.size < 3 && !crumbs.contains(thrownState)) {
-					crumbs.add(thrownState)
+				val origState = WorldOps.blockState(level, pos.x, pos.y, pos.z)
+				if (origState == null) {
+					kept.add(pos)
+					continue
 				}
-			} else {
-				WorldOps.setBlockStandard(level, pos.x, pos.y, pos.z, origState)
-				kept.add(pos)
+				val name = WorldOps.blockName(origState)
+				if (!BlastMath.isDebris(name)) {
+					kept.add(pos)
+					continue
+				}
+				val thrownName = BlastMath.baked(name)
+				val thrownState = thrownName?.let { WorldOps.stateOf(it) }
+				if (thrownState == null) {
+					kept.add(pos)
+					continue
+				}
+				if (!WorldOps.setBlockStandard(level, pos.x, pos.y, pos.z, air)) {
+					kept.add(pos)
+					continue
+				}
+				val fx = pos.x.toDouble() + 0.5
+				val fy = pos.y.toDouble()
+				val fz = pos.z.toDouble() + 0.5
+				val vel = BlastMath.debrisVelocity(centerArr, p, power.toDouble(), roll, added, tuning.maxThrowSpeed)
+				if (WorldOps.spawnFallingBlock(level, thrownState, fx, fy, fz, vel[0], vel[1], vel[2], dropItem = true, hurts = false)) {
+					thrown++
+					if (trails.size < BlastConstants.MAX_TRAILS) {
+						trails.add(Trail(fx, fy + 0.5, fz, vel[0], vel[1], vel[2], 0))
+					}
+					if (crumbs.size < 3 && !crumbs.contains(thrownState)) {
+						crumbs.add(thrownState)
+					}
+				} else {
+					WorldOps.setBlockStandard(level, pos.x, pos.y, pos.z, origState)
+					kept.add(pos)
+				}
 			}
 		}
 
 		BlastEffects.onBlastBurst(level, centerArr, power, size, crumbs)
 
-		val scorch = if (BlastConfig.get().scorch && ground != null && !big) {
+		val scorch = if (tuning.scorch && ground != null && !big) {
 			BlastMath.scorchColumns(centerArr, power).toMutableList()
 		} else {
 			mutableListOf()
@@ -187,7 +192,6 @@ object BlastEngine {
 		if (blasts.size >= BlastConstants.MAX_BLASTS) {
 			blasts.removeAt(0)
 		}
-		val tuning = BlastConfig.get()
 		val deferredUid = if (big && tuning.deferredChunks) {
 			DeferredBlastData.get(level).recordNew(
 				nextBlastId,

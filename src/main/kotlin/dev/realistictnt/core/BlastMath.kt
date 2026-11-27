@@ -401,6 +401,32 @@ object BlastMath {
 		)
 	}
 
+	fun shouldThrowDebris(
+		yieldTnt: Float,
+		roll: ULong,
+		debrisPercent: Int = BlastConfig.get().debrisPercent,
+	): Boolean {
+		if (yieldTnt <= BlastConstants.BIG_YIELD || debrisPercent <= 0) return false
+		return (roll % 100uL) < debrisPercent.coerceIn(0, 100).toULong()
+	}
+
+	fun debrisVelocity(
+		center: DoubleArray,
+		pos: Int3,
+		power: Double,
+		seed: ULong,
+		yieldTnt: Float,
+		maxSpeed: Double = BlastConfig.get().maxThrowSpeed,
+	): DoubleArray {
+		val base = launchVelocity(center, pos, power, seed)
+		val scale = min(0.45 + 0.18 * cbrt(max(yieldTnt.toDouble(), 1.0)), 1.45)
+		return doubleArrayOf(
+			(base[0] * scale).coerceIn(-maxSpeed, maxSpeed),
+			max(base[1] * scale, 0.15).coerceIn(-maxSpeed, maxSpeed),
+			(base[2] * scale).coerceIn(-maxSpeed, maxSpeed),
+		)
+	}
+
 	fun feelsShockwave(kind: String?): Boolean =
 		kind != "minecraft:item" && kind != "minecraft:experience_orb"
 

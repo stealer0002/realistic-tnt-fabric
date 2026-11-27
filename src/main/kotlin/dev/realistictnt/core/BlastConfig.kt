@@ -17,6 +17,11 @@ data class Tuning(
 	val tntDistortion: Float = BlastConstants.DEFAULT_TNT_DISTORTION,
 	val tntDetail: Int = BlastConstants.DEFAULT_TNT_DETAIL,
 	val deferredChunks: Boolean = BlastConstants.DEFAULT_DEFERRED_CHUNKS,
+	val debrisPercent: Int = BlastConstants.DEBRIS_PERCENT.toInt(),
+	val liftThrows: Int = BlastConstants.LIFT_THROWS,
+	val maxThrowSpeed: Double = BlastConstants.DEFAULT_MAX_THROW_SPEED,
+	val mushroomMinYield: Float = BlastConstants.MUSHROOM_MIN_YIELD,
+	val mushroomFullYield: Float = BlastConstants.MUSHROOM_FULL_YIELD,
 )
 
 object BlastConfig {
@@ -91,6 +96,11 @@ object BlastConfig {
 		"TNT_DISTORTION" -> value.toFloatOrNull()?.takeIf { it.isFinite() && it in 0.0f..2.0f }?.let { config.copy(tntDistortion = it) }
 		"TNT_DETAIL" -> value.toIntOrNull()?.takeIf { it in 0..2 }?.let { config.copy(tntDetail = it) }
 		"DEFERRED_CHUNKS" -> value.toBooleanStrictOrNull()?.let { config.copy(deferredChunks = it) }
+		"DEBRIS_PERCENT" -> value.toIntOrNull()?.takeIf { it in 0..100 }?.let { config.copy(debrisPercent = it) }
+		"LIFT_THROWS" -> value.toIntOrNull()?.takeIf { it >= 0 }?.let { config.copy(liftThrows = it) }
+		"MAX_THROW_SPEED" -> value.toDoubleOrNull()?.takeIf { it.isFinite() && it > 0.0 && it <= 3.9 }?.let { config.copy(maxThrowSpeed = it) }
+		"MUSHROOM_MIN_YIELD" -> value.toFloatOrNull()?.takeIf { it.isFinite() && it > 0.0f }?.let { config.copy(mushroomMinYield = it) }
+		"MUSHROOM_FULL_YIELD" -> value.toFloatOrNull()?.takeIf { it.isFinite() && it > 0.0f }?.let { config.copy(mushroomFullYield = it) }
 		else -> null
 	}
 }

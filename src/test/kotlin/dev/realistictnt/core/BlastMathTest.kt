@@ -3,6 +3,8 @@ package dev.realistictnt.core
 import org.junit.jupiter.api.Test
 import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.pow
 import kotlin.math.sqrt
 import kotlin.test.assertEquals
@@ -317,5 +319,70 @@ class BlastMathTest {
 		assertEquals(chunks.toSet().size, chunks.size)
 		assertTrue(chunks.contains(Int2(own.x + BlastConstants.DEFAULT_HOLD_CHUNKS, own.z)))
 		assertFalse(chunks.contains(Int2(own.x + BlastConstants.DEFAULT_HOLD_CHUNKS + 1, own.z)))
+	}
+
+	@Test
+	fun debrisFilterAndVelocityScaling() {
+		// Non-big explosions (yield <= BIG_YIELD) never throw falling debris
+		for (roll in 0uL until 100uL) {
+			assertFalse(BlastMath.shouldThrowDebris(1.0f, roll, 15))
+			assertFalse(BlastMath.shouldThrowDebris(BlastConstants.BIG_YIELD, roll, 100))
+		}
+		// Big explosions respect debrisPercent and default 15%
+		var passes = 0
+		for (roll in 0uL until 100uL) {
+			if (BlastMath.shouldThrowDebris(10.0f, roll)) passes++
+		}
+		assertEquals(15, passes)
+		assertFalse(BlastMath.shouldThrowDebris(10.0f, 0uL, 0))
+
+		// debrisVelocity scales with cbrt(yield), saturates, and stays within maxThrowSpeed
+		val center = doubleArrayOf(0.5, 64.0, 0.5)
+		val pos = Int3(3, 64, 0)
+		val v4 = BlastMath.debrisVelocity(center, pos, 6.0, 7uL, 4.0f)
+		val v100 = BlastMath.debrisVelocity(center, pos, 20.0, 7uL, 100.0f)
+		val v1m = BlastMath.debrisVelocity(center, pos, 200.0, 7uL, 1_000_000.0f)
+		val v10m = BlastMath.debrisVelocity(center, pos, 200.0, 7uL, 10_000_000.0f)
+		assertTrue(v100[0] > v4[0])
+		assertTrue(v1m[0] <= 1.6 && abs(v1m[0] - v10m[0]) < 1e-6)
+		for (v in listOf(v4, v100, v1m)) {
+			assertTrue(v.all { it.isFinite() && abs(it) <= 1.6 + 1e-9 })
+		}
+	}
+
+	@Test
+	fun shockwaveTerrainLiftReachAndFrontTracking() {
+		assertEquals(4.0f, BlastConstants.LIFT_YIELD)
+		assertEquals(0.0, BlastMath.liftsTo(1.0f, BlastMath.visualSize(1.0f)))
+		assertEquals(0.0, BlastMath.liftsTo(3.9f, BlastMath.visualSize(3.9f)))
+
+		val expectations = listOf(
+			4.0f to (14.0 to 10.2),
+			8.0f to (19.0 to 14.5),
+			16.0f to (25.3 to 20.0),
+			64.0f to (43.5 to 36.0),
+		)
+		for ((y, expected) in expectations) {
+			val size = BlastMath.visualSize(y)
+			val fragile = BlastMath.pushReach(y, size, BlastConstants.DEFAULT_BREAKS_AT[BlastConstants.FRAGILE])
+			val wood = BlastMath.pushReach(y, size, BlastConstants.DEFAULT_BREAKS_AT[BlastConstants.WOOD])
+			assertTrue(abs(fragile - expected.first) < 0.5, "yield=$y fragile=$fragile vs ${expected.first}")
+			assertTrue(abs(wood - expected.second) < 0.5, "yield=$y wood=$wood vs ${expected.second}")
+			assertEquals(fragile, BlastMath.liftsTo(y, size), 1e-6)
+
+			// Verify lift wave keeps up cleanly with shockwave front at small yields without lagging
+			val radius = BlastMath.craterRadius(y)
+			val speed = BlastMath.shockSpeed(size).toDouble()
+			var lifted = 0.0
+			var ticks = 0
+			while (lifted < fragile && ticks < 40) {
+				ticks++
+				val front = speed * ticks / 20.0
+				val from = max(lifted, radius * 0.9)
+				val to = BlastMath.cappedRing(from, min(front, fragile), BlastConstants.LIFT_PER_TICK)
+				lifted = to
+			}
+			assertTrue(ticks <= 12, "yield=$y should finish lift swiftly, took $ticks ticks")
+		}
 	}
 }

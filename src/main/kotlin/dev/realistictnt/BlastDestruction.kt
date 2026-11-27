@@ -69,12 +69,15 @@ object BlastDestruction {
 		to: Double,
 	): List<Impact> {
 		val impacts = mutableListOf<Impact>()
+		val tuning = BlastConfig.get()
+		if (tuning.debrisPercent <= 0) return impacts
 		val columns = BlastMath.ringColumns(blast.center, from, to)
 		if (columns.isEmpty()) return impacts
 		val step = max(columns.size / BlastConstants.EJECTA_PER_TICK, 1)
 		val base = blast.origin()
 		val ground = floor(base[1]).toInt() - 1
 		val strength = Math.pow(max(blast.yieldTnt, 1.0f).toDouble(), 1.0 / 6.0)
+		val maxSpeed = tuning.maxThrowSpeed
 		var count = 0
 		var idx = 0
 		while (idx < columns.size && count < BlastConstants.EJECTA_PER_TICK) {
@@ -92,9 +95,9 @@ object BlastDestruction {
 						doubleArrayOf(fx, fy, fz),
 						0.7 * strength * (0.7 + 0.6 * BlastMath.unit(seed, 1uL))
 					)
-					val vx = out[0].coerceIn(-3.9, 3.9)
-					val vy = (out[1] + 0.4 + 0.5 * BlastMath.unit(seed, 2uL)).coerceIn(-3.9, 3.9)
-					val vz = out[2].coerceIn(-3.9, 3.9)
+					val vx = out[0].coerceIn(-maxSpeed, maxSpeed)
+					val vy = (out[1] + 0.4 + 0.5 * BlastMath.unit(seed, 2uL)).coerceIn(-maxSpeed, maxSpeed)
+					val vz = out[2].coerceIn(-maxSpeed, maxSpeed)
 					if (WorldOps.spawnFallingBlock(level, bakedState, fx, fy, fz, vx, vy, vz, dropItem = false, hurts = true)) {
 						BlastMath.predict(
 							doubleArrayOf(fx, fy, fz),
@@ -555,11 +558,13 @@ object BlastDestruction {
 
 		if (flying.isEmpty()) return impacts
 		flying.sortBy { it.wanted }
+		val maxThrows = tuning.liftThrows
+		val maxSpeed = tuning.maxThrowSpeed
 		var thrown = 0
 		var refused = 0
 		var puffs = 0
 		for (cand in flying) {
-			if ((thrown >= BlastConstants.LIFT_THROWS || refused >= 8) &&
+			if ((thrown >= maxThrows || refused >= 8) &&
 				(puffs >= BlastConstants.LIFT_PUFFS || cand.wanted > 48.0)
 			) {
 				break
@@ -568,15 +573,15 @@ object BlastDestruction {
 			val ay = cand.pos.y.toDouble()
 			val az = cand.pos.z.toDouble() + 0.5
 			val seed = BlastMath.mix(cand.pos, blast.id.toULong() xor 0x5157uL)
-			if (thrown < BlastConstants.LIFT_THROWS && refused < 8) {
+			if (thrown < maxThrows && refused < 8) {
 				val out = BlastMath.throwVec(
 					blast.center,
 					doubleArrayOf(ax, ay, az),
-					min(cand.push, 3.9) * (0.6 + 0.6 * BlastMath.unit(seed, 0uL))
+					min(cand.push, maxSpeed) * (0.6 + 0.6 * BlastMath.unit(seed, 0uL))
 				)
-				val vx = out[0].coerceIn(-3.9, 3.9)
-				val vy = (out[1] + 0.25 + 0.45 * BlastMath.unit(seed, 1uL)).coerceIn(-3.9, 3.9)
-				val vz = out[2].coerceIn(-3.9, 3.9)
+				val vx = out[0].coerceIn(-maxSpeed, maxSpeed)
+				val vy = (out[1] + 0.25 + 0.45 * BlastMath.unit(seed, 1uL)).coerceIn(-maxSpeed, maxSpeed)
+				val vz = out[2].coerceIn(-maxSpeed, maxSpeed)
 				if (WorldOps.spawnFallingBlock(level, cand.state, ax, ay, az, vx, vy, vz, dropItem = false, hurts = false)) {
 					thrown++
 					refused = 0

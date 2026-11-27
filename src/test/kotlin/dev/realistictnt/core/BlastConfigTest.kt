@@ -12,7 +12,8 @@ class BlastConfigTest {
 			"ESCAPE_SPEED = 20 # blocks/s\nMAX_FOLD = 900\nHOLD_CHUNKS = 8\n" +
 				"LIFT_YIELD = 32\nBREAKS_AT = 1, 2, 3, 4\nSCORCH = false\nFIRE = false\n" +
 				"KNOCKBACK = 0\nMAX_FALLING = 512\nTNT_FLASH = 0\nTNT_DISTORTION = 1.5\nTNT_DETAIL = 2\n" +
-				"DEFERRED_CHUNKS = false"
+				"DEFERRED_CHUNKS = false\nDEBRIS_PERCENT = 25\nLIFT_THROWS = 48\n" +
+				"MAX_THROW_SPEED = 1.25\nMUSHROOM_MIN_YIELD = 500\nMUSHROOM_FULL_YIELD = 2000"
 		)
 		assertEquals(20.0f, config.escapeSpeed)
 		assertEquals(900, config.maxFold)
@@ -27,16 +28,25 @@ class BlastConfigTest {
 		assertEquals(1.5f, config.tntDistortion)
 		assertEquals(2, config.tntDetail)
 		assertFalse(config.deferredChunks)
+		assertEquals(25, config.debrisPercent)
+		assertEquals(48, config.liftThrows)
+		assertEquals(1.25, config.maxThrowSpeed)
+		assertEquals(500.0f, config.mushroomMinYield)
+		assertEquals(2000.0f, config.mushroomFullYield)
 	}
 
 	@Test
 	fun invalidOrMissingEntriesUseDefaults() {
 		val config = BlastConfig.parse(
 			"ESCAPE_SPEED=NaN\nHOLD_CHUNKS=0\nBREAKS_AT=4,3,2,1\nSCORCH=off\nMAX_FALLING=-1\n" +
-				"TNT_FLASH=-0.1\nTNT_DISTORTION=5.0\nTNT_DETAIL=9\nDEFERRED_CHUNKS=maybe"
+				"TNT_FLASH=-0.1\nTNT_DISTORTION=5.0\nTNT_DETAIL=9\nDEFERRED_CHUNKS=maybe\n" +
+				"DEBRIS_PERCENT=150\nLIFT_THROWS=-5\nMAX_THROW_SPEED=5.0\n" +
+				"MUSHROOM_MIN_YIELD=0\nMUSHROOM_FULL_YIELD=-10"
 		)
 		assertEquals(BlastConfig.DEFAULTS.escapeSpeed, config.escapeSpeed)
 		assertEquals(BlastConfig.DEFAULTS.holdChunks, config.holdChunks)
+		assertEquals(4.0f, BlastConfig.DEFAULTS.liftYield)
+		assertEquals(BlastConfig.DEFAULTS.liftYield, config.liftYield)
 		assertEquals(BlastConfig.DEFAULTS.breaksAt, config.breaksAt)
 		assertEquals(BlastConfig.DEFAULTS.scorch, config.scorch)
 		assertEquals(BlastConfig.DEFAULTS.maxFold, config.maxFold)
@@ -46,6 +56,11 @@ class BlastConfigTest {
 		assertEquals(BlastConfig.DEFAULTS.tntDetail, config.tntDetail)
 		assertTrue(BlastConfig.DEFAULTS.deferredChunks)
 		assertTrue(config.deferredChunks)
+		assertEquals(15, config.debrisPercent)
+		assertEquals(96, config.liftThrows)
+		assertEquals(1.6, config.maxThrowSpeed)
+		assertEquals(1000.0f, config.mushroomMinYield)
+		assertEquals(5000.0f, config.mushroomFullYield)
 		assertTrue(BlastConfig.DEFAULTS.fire)
 	}
 }

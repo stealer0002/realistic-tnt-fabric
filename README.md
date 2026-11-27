@@ -17,7 +17,13 @@ Port completo de mecânicas e efeitos do [stealer0002/horizon-realistic-tnt](htt
   - Custo zero de GPU quando não há explosões ativas, e fallback gracioso para Camada 1 caso o pipeline não possa ser inicializado.
 
 ## Configuração (`config/realistic_tnt.conf`)
-Além dos parâmetros de destruição e fusível (`ESCAPE_SPEED`, `MAX_FOLD`, `HOLD_CHUNKS`, `LIFT_YIELD`, `BREAKS_AT`, `SCORCH`, `FIRE`, `KNOCKBACK`, `MAX_FALLING`, `DEFERRED_CHUNKS`), o cliente suporta:
+Além dos parâmetros de destruição e fusível (`ESCAPE_SPEED`, `MAX_FOLD`, `HOLD_CHUNKS`, `BREAKS_AT`, `SCORCH`, `FIRE`, `KNOCKBACK`, `MAX_FALLING`, `DEFERRED_CHUNKS`), o mod suporta:
+- `LIFT_YIELD` (`> 0`, padrão `4.0`) — rendimento mínimo de TNT para que a onda de choque arranque blocos do cenário além da cratera.
+- `DEBRIS_PERCENT` (`0` a `100`, padrão `15`) — porcentagem de blocos quebrados transformados em `FallingBlockEntity` em explosões `big`.
+- `LIFT_THROWS` (`>= 0`, padrão `96`) — máximo de blocos lançados no ar por avanço do anel de onda de choque.
+- `MAX_THROW_SPEED` (`> 0` até `3.9`, padrão `1.6`) — teto de velocidade em blocos/tick para blocos arremessados pela explosão e pelo `lift`.
+- `MUSHROOM_MIN_YIELD` (`> 0`, padrão `1000.0`) — rendimento mínimo em TNT a partir do qual o cogumelo e o anel de condensação começam a surgir.
+- `MUSHROOM_FULL_YIELD` (`> 0`, padrão `5000.0`) — rendimento em TNT no qual o cogumelo e o anel de condensação atingem 100% da força.
 - `DEFERRED_CHUNKS` (`true` ou `false`, padrão `true`) — aplica automaticamente a cratera, borda, chamuscado, remoção de superfície e fogo quando chunks anteriormente descarregados de explosões gigantes são carregados pela primeira vez (inclusive após reiniciar o servidor/mundo).
 - `TNT_FLASH` (`0.0` a `2.0`, padrão `1.0`) — `0` desliga totalmente o clarão na tela e a pós-imagem (fotossensibilidade).
 - `TNT_DISTORTION` (`0.0` a `2.0`, padrão `1.0`) — intensidade da refração da onda de choque e distorção de calor.

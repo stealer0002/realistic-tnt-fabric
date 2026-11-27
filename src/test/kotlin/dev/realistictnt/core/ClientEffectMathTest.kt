@@ -99,9 +99,43 @@ class ClientEffectMathTest {
 	fun burstPlumeAndDustCurve() {
 		val burst = ClientEffectMath.burst(doubleArrayOf(0.0, 64.0, 0.0), 4.0f, 4.8f)
 		assertEquals(4, burst.size)
-		val plumeEarly = ClientEffectMath.plume(5, doubleArrayOf(0.0, 64.0, 0.0), 4.0f, 4.8f)
-		assertTrue(plumeEarly.any { it.kind == PuffKind.CAMPFIRE_SIGNAL_SMOKE })
-		assertTrue(plumeEarly.any { it.kind == PuffKind.LAVA })
+		val smallPlume = ClientEffectMath.plume(18, doubleArrayOf(0.0, 64.0, 0.0), 4.0f, 4.8f)
+		assertFalse(smallPlume.any { it.kind == PuffKind.CAMPFIRE_SIGNAL_SMOKE })
+		assertFalse(smallPlume.any { it.kind == PuffKind.WHITE_ASH })
+		assertFalse(smallPlume.any { it.kind == PuffKind.ASH })
+		assertTrue(smallPlume.any { it.kind == PuffKind.LARGE_SMOKE && it.y == 64.5 })
+		val emberTick = ClientEffectMath.plume(5, doubleArrayOf(0.0, 64.0, 0.0), 4.0f, 4.8f)
+		assertTrue(emberTick.any { it.kind == PuffKind.LAVA })
 		assertTrue(ClientEffectMath.dustRingRadius(4.8f, 1.0) > ClientEffectMath.dustRingRadius(4.8f, 0.0))
+	}
+
+	@Test
+	fun mushroomStrengthAndPlumeScaling() {
+		assertEquals(0.0f, ClientEffectMath.mushroomStrength(BlastMath.visualSize(1.0f)))
+		assertEquals(0.0f, ClientEffectMath.mushroomStrength(BlastMath.visualSize(10.0f)))
+		assertEquals(0.0f, ClientEffectMath.mushroomStrength(BlastMath.visualSize(100.0f)))
+		assertEquals(0.0f, ClientEffectMath.mushroomStrength(BlastMath.visualSize(1000.0f)))
+
+		val mid = ClientEffectMath.mushroomStrength(BlastMath.visualSize(2500.0f))
+		assertTrue(mid > 0.2f && mid < 0.8f, "Expected smooth mid mushroom strength, got $mid")
+
+		assertEquals(1.0f, ClientEffectMath.mushroomStrength(BlastMath.visualSize(5000.0f)))
+		assertEquals(1.0f, ClientEffectMath.mushroomStrength(BlastMath.visualSize(10_000.0f)))
+
+		val custom = Tuning(mushroomMinYield = 500.0f, mushroomFullYield = 2000.0f)
+		assertEquals(0.0f, ClientEffectMath.mushroomStrength(BlastMath.visualSize(400.0f), custom))
+		assertEquals(1.0f, ClientEffectMath.mushroomStrength(BlastMath.visualSize(2500.0f), custom))
+
+		// Huge blast emits mushroom stem, cap, white ash, and ash
+		val hugeSize = BlastMath.visualSize(10_000.0f)
+		val tScale = BlastMath.timeScale(hugeSize)
+		val stemPlume = ClientEffectMath.plume((10 * tScale).toInt(), doubleArrayOf(0.0, 64.0, 0.0), 80.0f, hugeSize)
+		assertTrue(stemPlume.any { it.kind == PuffKind.CAMPFIRE_SIGNAL_SMOKE })
+
+		val midPlume = ClientEffectMath.plume((20 * tScale).toInt(), doubleArrayOf(0.0, 64.0, 0.0), 55.0f, BlastMath.visualSize(2500.0f))
+		val fullPlume = ClientEffectMath.plume((20 * tScale).toInt(), doubleArrayOf(0.0, 64.0, 0.0), 80.0f, hugeSize)
+		val midAsh = midPlume.first { it.kind == PuffKind.WHITE_ASH }.count
+		val fullAsh = fullPlume.first { it.kind == PuffKind.WHITE_ASH }.count
+		assertTrue(midAsh in 1 until fullAsh, "Expected ash count to scale ($midAsh < $fullAsh)")
 	}
 }

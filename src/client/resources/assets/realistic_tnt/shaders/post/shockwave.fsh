@@ -14,8 +14,8 @@ layout(std140) uniform ShockwaveUniforms {
     vec4 CameraPosAndZMode;   // xyz = cameraPos (unused in rel coords, kept for reference), w = isZZeroToOne (1.0 or 0.0)
     vec4 ResolutionAndConfig; // xy = width, height; z = tnt_flash; w = tnt_distortion
     vec4 SunDirAndDetail;     // xyz = sunDirection; w = tnt_detail (0, 1, 2)
-    vec4 LightDirAndPad;      // xyz = lightDirection
-    vec4 SkyColorAndPad;      // rgb = skyColor (display space)
+    vec4 LightDirAndPad;      // xyz = lightDirection, w = mushroomMinSize
+    vec4 SkyColorAndPad;      // rgb = skyColor (display space), w = mushroomFullSize
     vec4 Blast0PosAge;        // xyz = origin - cameraPos, w = ageSecs
     vec4 Blast0Meta;          // x = size, y = seed, z = grounded (0/1), w = active (0/1)
     vec4 Blast1PosAge;
@@ -47,6 +47,7 @@ struct TntCloud {
     float grow;
     vec2 roll;
     float vortex;
+    float mushroom;
 };
 
 vec3 tnt_encode(vec3 c) {
@@ -150,16 +151,27 @@ TntBlast tnt_blast(int k, vec3 eye) {
     return b;
 }
 
+float tnt_mushroom_strength(float size) {
+    float lo = LightDirAndPad.w;
+    float hi = SkyColorAndPad.w;
+    if (hi <= lo) {
+        return (size >= lo) ? 1.0 : 0.0;
+    }
+    return smoothstep(lo, hi, size);
+}
+
 TntCloud tnt_cloud(TntBlast b) {
     float rise = 1.0 - exp(-b.t / 1.6);
+    float m = tnt_mushroom_strength(b.s);
     TntCloud cl;
     cl.grow = 1.0 - exp(-b.t / 0.2);
-    cl.yc = b.s * (0.4 + 1.5 * rise);
+    cl.yc = b.s * (0.4 + 1.5 * rise * m);
     cl.rc = b.s * (0.3 + 0.75 * cl.grow) * (1.0 + 0.06 * b.t);
     cl.rs = b.s * (0.22 + 0.12 * cl.grow) * (1.0 + 0.05 * b.t);
     float angle = b.t * 1.5 / (1.0 + 0.08 * b.t);
     cl.roll = vec2(cos(angle), sin(angle));
-    cl.vortex = smoothstep(0.25, 1.25, b.t);
+    cl.vortex = smoothstep(0.25, 1.25, b.t) * m;
+    cl.mushroom = m;
     return cl;
 }
 
@@ -182,15 +194,16 @@ vec3 tnt_shape(vec3 q, TntBlast b, TntCloud cl, int octaves) {
     float n = tnt_fbm(sample_pos * (2.0 / b.s) + vec3(b.seed * 7.3, -b.t * 0.55, b.seed * 3.1), octaves);
     float billow = 1.0 - abs(2.0 * n - 1.0);
     float puff = (mix(n, billow, 0.45) - 0.5) * 1.4;
-    float cap = tnt_fall(0.55, 1.05, e + puff) * (0.6 + 0.6 * n);
+    float burn = mix(b.t, b.age, 0.65);
+    float cap = tnt_fall(0.55, 1.05, e + puff) * (0.6 + 0.6 * n) * cl.mushroom;
     float span = smoothstep(-0.4, 0.5, q.y) * tnt_fall(cl.yc - cl.rc * 0.4, cl.yc + cl.rc * 0.1, q.y);
-    float stem = tnt_fall(cl.rs * 0.8, cl.rs * 1.4, rr + puff * cl.rs * 1.8) * span * 0.8;
+    float stem = tnt_fall(cl.rs * 0.8, cl.rs * 1.4, rr + puff * cl.rs * 1.8) * span * 0.8 * cl.mushroom;
     float br = b.s * (0.5 + 0.7 * cl.grow);
     float be = length(vec3(q.x, q.y * 1.8, q.z)) / br;
     float low = tnt_fall(0.75, 1.0, be + puff) * 0.75 * exp(-b.t / 5.0);
-    float density = max(max(cap, stem), low);
+    float fireball = tnt_fall(0.55, 1.05, ball + puff) * (0.6 + 0.6 * n) * exp(-burn / 0.85);
+    float density = max(max(cap, stem), max(low, fireball));
 
-    float burn = mix(b.t, b.age, 0.65);
     float heart = tnt_fall(0.1, 1.05, e + puff * 0.7);
     float patches = smoothstep(burn * 0.22 - 0.1, burn * 0.22 + 0.3, n);
     float heat = (heart * 2.4 * exp(-burn / 1.15) * patches + stem * exp(-burn / 0.9) + low * 1.4 * exp(-burn / 0.6))
@@ -280,7 +293,7 @@ float tnt_vapor(vec3 dir, float scene_dist, TntBlast b) {
 }
 
 float tnt_ring_strength(float size) {
-    return smoothstep(17.0, 50.0, size);
+    return smoothstep(17.0, 50.0, size) * tnt_mushroom_strength(size);
 }
 
 vec4 tnt_ring(vec3 dir, float max_dist, TntBlast b, float jitter, bool nearHalf) {

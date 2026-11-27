@@ -2,7 +2,7 @@ package dev.realistictnt.core
 
 object BlastConstants {
 	const val MAX_DEBRIS: Int = 96
-	const val DEBRIS_PERCENT: Long = 55L
+	const val DEBRIS_PERCENT: Long = 15L
 	const val LIFE_SECS: Float = 12.0f
 	const val SHOCK_SPEED: Float = 42.0f
 	const val BASE_SIZE: Float = 4.8f
@@ -13,12 +13,15 @@ object BlastConstants {
 	const val SHOCK_PUSH: Double = 1.3
 	const val CARVE_PER_TICK: Double = 6000.0
 	const val EJECTA_PER_TICK: Int = 12
-	const val LIFT_YIELD: Float = 64.0f
+	const val LIFT_YIELD: Float = 4.0f
 	const val LIFT_PUSH: Double = 0.5
 	const val LIFT_PER_TICK: Double = 8000.0
 	const val LIFT_DEPTH: Int = 40
 	const val SEEN_FLYING: Double = 160.0
-	const val LIFT_THROWS: Int = 256
+	const val LIFT_THROWS: Int = 96
+	const val DEFAULT_MAX_THROW_SPEED: Double = 1.6
+	const val MUSHROOM_MIN_YIELD: Float = 1000.0f
+	const val MUSHROOM_FULL_YIELD: Float = 5000.0f
 	const val LIFT_PUFFS: Int = 40
 	const val WAVE_SLOTS: Int = 3
 	const val MAX_BLASTS: Int = 24

@@ -15,6 +15,7 @@ import com.mojang.renderpearl.api.textures.GpuTexture
 import com.mojang.renderpearl.api.textures.GpuTextureView
 import dev.realistictnt.RealisticTnt
 import dev.realistictnt.core.BlastConfig
+import dev.realistictnt.core.BlastMath
 import net.minecraft.client.Minecraft
 import net.minecraft.client.renderer.GameRenderer
 import net.minecraft.client.renderer.MappableRingBuffer
@@ -180,8 +181,10 @@ object ShockwaveRenderer {
 			builder.putVec4(camPos.x.toFloat(), camPos.y.toFloat(), camPos.z.toFloat(), zZeroToOne)
 			builder.putVec4(w.toFloat(), h.toFloat(), tuning.tntFlash, tuning.tntDistortion)
 			builder.putVec4(sunX, sunY, sunZ, tuning.tntDetail.toFloat())
-			builder.putVec4(lightX, lightY, lightZ, 0.0f)
-			builder.putVec4(skyColor.x(), skyColor.y(), skyColor.z(), 0.0f)
+			val mushroomMinSize = BlastMath.visualSize(tuning.mushroomMinYield)
+			val mushroomFullSize = BlastMath.visualSize(tuning.mushroomFullYield)
+			builder.putVec4(lightX, lightY, lightZ, mushroomMinSize)
+			builder.putVec4(skyColor.x(), skyColor.y(), skyColor.z(), mushroomFullSize)
 			for (i in 0 until 6) {
 				val v = slots[i]
 				if (i % 2 == 0) {

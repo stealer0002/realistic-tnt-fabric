@@ -119,6 +119,16 @@ object ClientEffectMath {
 	fun yieldOfSize(size: Float): Float =
 		(size / BlastConstants.BASE_SIZE).pow(3)
 
+	fun mushroomStrength(size: Float, tuning: Tuning = BlastConfig.get()): Float {
+		val minSize = BlastMath.visualSize(tuning.mushroomMinYield)
+		val fullSize = BlastMath.visualSize(tuning.mushroomFullYield)
+		if (fullSize <= minSize) {
+			return if (size >= minSize) 1.0f else 0.0f
+		}
+		val t = ((size - minSize) / (fullSize - minSize)).coerceIn(0.0f, 1.0f)
+		return t * t * (3.0f - 2.0f * t)
+	}
+
 	fun soundDelay(dist: Float, size: Float): Int =
 		((max(dist, 0.0f) / BlastMath.shockSpeed(size)) * 20.0f)
 			.roundToInt()
@@ -242,7 +252,13 @@ object ClientEffectMath {
 		)
 	}
 
-	fun plume(ticks: Int, base: DoubleArray, power: Float, size: Float): List<ParticlePuff> {
+	fun plume(
+		ticks: Int,
+		base: DoubleArray,
+		power: Float,
+		size: Float,
+		tuning: Tuning = BlastConfig.get(),
+	): List<ParticlePuff> {
 		val t = (ticks.toDouble() / BlastMath.timeScale(size).toDouble()).roundToInt()
 		val secs = t.toDouble() / 20.0
 		val s = size.toDouble()
@@ -252,24 +268,34 @@ object ClientEffectMath {
 		val z = base[2]
 		val cap = s * (0.4 + 1.5 * (1.0 - exp(-secs / 1.6)))
 		val wide = s * 1.05 * (1.0 + 0.06 * secs)
+		val m = mushroomStrength(size, tuning).toDouble()
 		val out = mutableListOf<ParticlePuff>()
-		if (t <= 70) {
-			out.add(ParticlePuff(PuffKind.CAMPFIRE_SIGNAL_SMOKE, x, y + cap * 0.5, z, s * 0.12, cap * 0.5, s * 0.12, 0.01, 2))
+		if (m > 0.0 && t <= 70) {
+			val stemCount = ceil(2.0 * m).toInt()
+			if (stemCount > 0) {
+				out.add(ParticlePuff(PuffKind.CAMPFIRE_SIGNAL_SMOKE, x, y + cap * 0.5, z, s * 0.12, cap * 0.5, s * 0.12, 0.01, stemCount))
+			}
 		}
 		if (t <= 60 && t % 2 == 0) {
 			out.add(ParticlePuff(PuffKind.LARGE_SMOKE, x, y + 0.5, z, p * 0.5, 0.5, p * 0.5, 0.03, 4))
 		}
-		if (t in 12..200 && t % 3 == 0) {
-			val count = ceil(5.0 * (1.0 - t.toDouble() / 200.0)).toInt()
+		if (m > 0.0 && t in 12..200 && t % 3 == 0) {
+			val count = ceil(5.0 * (1.0 - t.toDouble() / 200.0) * m).toInt()
 			if (count > 0) {
 				out.add(ParticlePuff(PuffKind.LARGE_SMOKE, x, y + cap, z, wide * 0.45, wide * 0.3, wide * 0.45, 0.02, count))
 			}
 		}
-		if (t in 16 until 200 && t % 5 == 0) {
-			out.add(ParticlePuff(PuffKind.WHITE_ASH, x, y + s * 1.5, z, s * 1.6, s * 0.8, s * 1.6, 0.0, 8))
+		if (m > 0.0 && t in 16 until 200 && t % 5 == 0) {
+			val count = ceil(8.0 * m).toInt()
+			if (count > 0) {
+				out.add(ParticlePuff(PuffKind.WHITE_ASH, x, y + s * 1.5, z, s * 1.6, s * 0.8, s * 1.6, 0.0, count))
+			}
 		}
-		if (t in 20 until 200 && t % 7 == 0) {
-			out.add(ParticlePuff(PuffKind.ASH, x, y + s * 1.2, z, s * 1.4, s * 0.8, s * 1.4, 0.0, 6))
+		if (m > 0.0 && t in 20 until 200 && t % 7 == 0) {
+			val count = ceil(6.0 * m).toInt()
+			if (count > 0) {
+				out.add(ParticlePuff(PuffKind.ASH, x, y + s * 1.2, z, s * 1.4, s * 0.8, s * 1.4, 0.0, count))
+			}
 		}
 		if (t <= 100 && t % 10 == 5) {
 			out.add(ParticlePuff(PuffKind.LAVA, x, y + 0.3, z, p * 0.35, 0.1, p * 0.35, 0.0, 1))

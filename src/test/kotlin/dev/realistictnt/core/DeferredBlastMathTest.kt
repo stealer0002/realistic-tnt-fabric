@@ -87,4 +87,17 @@ class DeferredBlastMathTest {
 		assertEquals(2, withSecondBlast.size)
 		assertEquals(DeferredBlastMath.PASS_ALL, DeferredBlastMath.getAppliedMask(withSecondBlast, 99L))
 	}
+
+	@Test
+	fun smallBigBlastHasDeferredLiftWithNewThreshold() {
+		val yieldTnt = 10.0f
+		val radius = BlastMath.craterRadius(yieldTnt)
+		val size = BlastMath.visualSize(yieldTnt)
+		val tuning = Tuning()
+		val liftTo = BlastMath.liftsTo(yieldTnt, size, tuning)
+		val fireTo = BlastMath.firesTo(yieldTnt, size, tuning)
+		assertTrue(liftTo > 20.0)
+		val mask = DeferredBlastMath.applicableMask(radius * 1.1, radius * 1.3, radius, yieldTnt, true, true, tuning.liftYield, liftTo, fireTo)
+		assertTrue((mask and DeferredBlastMath.PASS_LIFT) != 0)
+	}
 }
