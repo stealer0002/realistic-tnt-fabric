@@ -178,11 +178,73 @@ data class BlastPuffPayload(
 	}
 }
 
+data class TsunamiSpawnPayload(
+	val waveId: Int,
+	val dimension: String,
+	val cx: Double,
+	val seaLevel: Double,
+	val cz: Double,
+	val peakHeight: Float,
+	val speedBlocksPerSec: Float,
+	val startRadius: Float,
+	val travelDist: Float,
+	val thickness: Float,
+	val seed: Float,
+	val sectorScales: FloatArray,
+	val sectorStartR: FloatArray,
+) : CustomPacketPayload {
+	override fun type(): CustomPacketPayload.Type<TsunamiSpawnPayload> = TYPE
+
+	companion object {
+		val TYPE: CustomPacketPayload.Type<TsunamiSpawnPayload> =
+			CustomPacketPayload.Type(Identifier.fromNamespaceAndPath(RealisticTnt.MOD_ID, "tsunami_spawn"))
+
+		val CODEC: StreamCodec<RegistryFriendlyByteBuf, TsunamiSpawnPayload> = StreamCodec.of(
+			{ buf, payload ->
+				buf.writeVarInt(payload.waveId)
+				buf.writeUtf(payload.dimension)
+				buf.writeDouble(payload.cx)
+				buf.writeDouble(payload.seaLevel)
+				buf.writeDouble(payload.cz)
+				buf.writeFloat(payload.peakHeight)
+				buf.writeFloat(payload.speedBlocksPerSec)
+				buf.writeFloat(payload.startRadius)
+				buf.writeFloat(payload.travelDist)
+				buf.writeFloat(payload.thickness)
+				buf.writeFloat(payload.seed)
+				for (i in 0 until 16) buf.writeFloat(payload.sectorScales.getOrElse(i) { 0.0f })
+				for (i in 0 until 16) buf.writeFloat(payload.sectorStartR.getOrElse(i) { 0.0f })
+			},
+			{ buf ->
+				val waveId = buf.readVarInt()
+				val dimension = buf.readUtf()
+				val cx = buf.readDouble()
+				val seaLevel = buf.readDouble()
+				val cz = buf.readDouble()
+				val peakHeight = buf.readFloat()
+				val speedBlocksPerSec = buf.readFloat()
+				val startRadius = buf.readFloat()
+				val travelDist = buf.readFloat()
+				val thickness = buf.readFloat()
+				val seed = buf.readFloat()
+				val scales = FloatArray(16) { buf.readFloat() }
+				val startR = FloatArray(16) { buf.readFloat() }
+				TsunamiSpawnPayload(
+					waveId, dimension, cx, seaLevel, cz,
+					peakHeight, speedBlocksPerSec, startRadius, travelDist, thickness, seed,
+					scales, startR,
+				)
+			},
+		)
+	}
+}
+
 object ModNetworking {
 	fun init() {
 		PayloadTypeRegistry.clientboundPlay().register(BlastSpawnPayload.TYPE, BlastSpawnPayload.CODEC)
 		PayloadTypeRegistry.clientboundPlay().register(BlastTrailsPayload.TYPE, BlastTrailsPayload.CODEC)
 		PayloadTypeRegistry.clientboundPlay().register(BlastPuffPayload.TYPE, BlastPuffPayload.CODEC)
+		PayloadTypeRegistry.clientboundPlay().register(TsunamiSpawnPayload.TYPE, TsunamiSpawnPayload.CODEC)
 	}
 
 	fun sendToNearby(level: ServerLevel, x: Double, y: Double, z: Double, maxDist: Double, payload: CustomPacketPayload) {

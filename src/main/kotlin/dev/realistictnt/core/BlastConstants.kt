@@ -24,6 +24,8 @@ object BlastConstants {
 	const val MUSHROOM_FULL_YIELD: Float = 5000.0f
 	const val DEFAULT_TSUNAMI: Boolean = true
 	const val DEFAULT_TSUNAMI_FLOOD: Boolean = true
+	const val DEFAULT_TSUNAMI_SHADER: Boolean = true
+	const val DEFAULT_VOLUMETRIC_CLOUDS: Boolean = true
 	const val TSUNAMI_MIN_YIELD: Float = 10.0f
 	const val TSUNAMI_MAX_HEIGHT: Int = 18
 	const val TSUNAMI_SECTORS: Int = 72

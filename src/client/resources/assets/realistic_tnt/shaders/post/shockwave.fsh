@@ -22,6 +22,29 @@ layout(std140) uniform ShockwaveUniforms {
     vec4 Blast1Meta;
     vec4 Blast2PosAge;
     vec4 Blast2Meta;
+    vec4 CloudParams;         // x = worldTimeSecs, y = cloudStrength (0/1), z = rainLevel (0..1), w = cloudBaseY
+    vec4 Tsunami0PosAge;      // xyz = center - cameraPos (y = seaLevel - camY), w = ageSecs
+    vec4 Tsunami0Params;      // x = peakHeight, y = speed, z = startRadius, w = travelDist
+    vec4 Tsunami0Meta;        // x = thickness, y = seed, z = shaderEnabled, w = active
+    vec4 Tsunami0Scale0;
+    vec4 Tsunami0Scale1;
+    vec4 Tsunami0Scale2;
+    vec4 Tsunami0Scale3;
+    vec4 Tsunami0Start0;
+    vec4 Tsunami0Start1;
+    vec4 Tsunami0Start2;
+    vec4 Tsunami0Start3;
+    vec4 Tsunami1PosAge;
+    vec4 Tsunami1Params;
+    vec4 Tsunami1Meta;
+    vec4 Tsunami1Scale0;
+    vec4 Tsunami1Scale1;
+    vec4 Tsunami1Scale2;
+    vec4 Tsunami1Scale3;
+    vec4 Tsunami1Start0;
+    vec4 Tsunami1Start1;
+    vec4 Tsunami1Start2;
+    vec4 Tsunami1Start3;
 };
 
 layout(location = 0) in vec2 texCoord;
@@ -525,6 +548,304 @@ vec2 tnt_heat_haze(vec3 dir, float scene_dist, TntBlast b) {
     return wobble * vec2(aspect, 1.0) * (0.011 * min(cl.rc / along, 0.7) * envelope * distortion);
 }
 
+bool tnt_tsunami_live(int slot) {
+    vec4 m = (slot == 0) ? Tsunami0Meta : Tsunami1Meta;
+    vec4 p = (slot == 0) ? Tsunami0PosAge : Tsunami1PosAge;
+    vec4 pr = (slot == 0) ? Tsunami0Params : Tsunami1Params;
+    return m.w > 0.5 && m.z > 0.5 && p.w >= 0.0 && pr.x > 0.5 && pr.w > 1.0;
+}
+
+float tnt_vec4_comp(vec4 v, int idx) {
+    if (idx == 0) return v.x;
+    if (idx == 1) return v.y;
+    if (idx == 2) return v.z;
+    return v.w;
+}
+
+float tnt_sample16(vec4 c0, vec4 c1, vec4 c2, vec4 c3, float theta) {
+    float u = fract((theta + 3.14159265) / 6.2831853) * 16.0 - 0.5;
+    float fu = floor(u);
+    int i0 = int(mod(fu, 16.0));
+    int i1 = (i0 + 1) & 15;
+    float f = u - fu;
+    vec4 a = (i0 < 4) ? c0 : ((i0 < 8) ? c1 : ((i0 < 12) ? c2 : c3));
+    vec4 b = (i1 < 4) ? c0 : ((i1 < 8) ? c1 : ((i1 < 12) ? c2 : c3));
+    float va = tnt_vec4_comp(a, i0 & 3);
+    float vb = tnt_vec4_comp(b, i1 & 3);
+    return mix(va, vb, f);
+}
+
+float tnt_cloud_density(vec3 worldPos, float rain, float cloudBaseY, float timeSecs, int octaves) {
+    float h = worldPos.y - cloudBaseY;
+    float yn = h / 48.0;
+    if (yn <= 0.0 || yn >= 1.0) {
+        return 0.0;
+    }
+    float vShape = smoothstep(0.0, 0.22, yn) * (1.0 - smoothstep(0.42, 1.0, yn));
+    vec3 drift = worldPos * vec3(0.0042, 0.0085, 0.0042)
+        + vec3(timeSecs * 0.0085, 0.0, timeSecs * 0.0022);
+    float baseN = tnt_fbm(drift, octaves);
+    float billow = tnt_noise(drift * 2.3 + vec3(3.1, -0.4 * yn, 7.4));
+    float coverage = mix(0.51, 0.36, rain);
+    float raw = (baseN * 0.78 + billow * 0.22) - coverage;
+    return max(0.0, raw * vShape * 3.1);
+}
+
+vec4 tnt_volumetric_clouds(vec3 dir, float scene_dist, vec3 eye, float jitter) {
+    if (CloudParams.y <= 0.5) {
+        return vec4(0.0);
+    }
+    if (abs(dir.y) < 0.0025) {
+        return vec4(0.0);
+    }
+    float baseY = CloudParams.w;
+    float yLo = baseY - CameraPosAndZMode.y - eye.y;
+    float yHi = yLo + 48.0;
+    float ta = yLo / dir.y;
+    float tb = yHi / dir.y;
+    float t0 = max(min(ta, tb), 0.0);
+    float t1 = min(max(ta, tb), min(scene_dist, 1650.0));
+    if (t1 <= t0 + 0.5) {
+        return vec4(0.0);
+    }
+
+    int detail = int(round(SunDirAndDetail.w));
+    int count = 12 + 6 * detail;
+    int octaves = (detail > 0) ? 4 : 3;
+    float dt = (t1 - t0) / float(count);
+    float timeSecs = CloudParams.x;
+    float rain = CloudParams.z;
+    float day = tnt_daylight();
+    vec3 sunDir = normalize(SunDirAndDetail.xyz + vec3(0.0, 0.001, 0.0));
+    float cosTheta = dot(dir, sunDir);
+    float hg = 0.22 / pow(max(1.0 + 0.3025 - 1.1 * cosTheta, 0.15), 1.5);
+
+    float trans = 1.0;
+    vec3 colour = vec3(0.0);
+    vec3 sunTint = mix(vec3(1.0, 0.52, 0.28), vec3(1.0, 0.96, 0.88), smoothstep(-0.02, 0.25, sunDir.y));
+    vec3 cloudLit = sunTint * (0.85 * day + 0.06) + SkyColorAndPad.rgb * (0.28 + 0.12 * day);
+    vec3 cloudShadow = mix(vec3(0.24, 0.29, 0.38), vec3(0.11, 0.13, 0.18), rain) * (0.35 + 0.65 * day)
+        + SkyColorAndPad.rgb * 0.18;
+
+    for (int i = 0; i < count; i++) {
+        float t = t0 + (float(i) + jitter) * dt;
+        vec3 pRel = dir * t;
+        vec3 pushOffset = vec3(0.0);
+        float compBoost = 0.0;
+        float clearHole = 0.0;
+        vec3 blastGlow = vec3(0.0);
+
+        for (int k = 0; k < 3; k++) {
+            if (tnt_live(k)) {
+                TntBlast b = tnt_blast(k, eye);
+                vec3 q = pRel - b.c;
+                float r = length(q);
+                float front = b.age * TNT_SHOCK_SPEED * tnt_scale(b.s);
+                float reach = max(b.s * 24.0, 220.0);
+                if (front > 0.5 && r < reach) {
+                    float bandW = max(14.0, front * 0.22);
+                    float g = (r - front) / bandW;
+                    float ring = exp(-g * g);
+                    float wake = smoothstep(front + 6.0, max(0.0, front - bandW * 1.6), r)
+                        * smoothstep(0.0, 0.12, b.age);
+                    float att = (1.0 - smoothstep(reach * 0.45, reach, r)) * exp(-b.age * 0.14);
+                    vec3 away = q / max(r, 0.1);
+                    pushOffset -= away * ((ring * 26.0 + wake * 38.0) * att);
+                    compBoost += ring * 1.25 * att;
+                    clearHole = max(clearHole, wake * (1.0 - ring * 0.85) * 0.88 * att);
+                }
+                float glow = exp(-b.t / 0.85);
+                if (glow > 0.01) {
+                    float fall = (b.s * b.s * 2.6) / (b.s * b.s + dot(q, q));
+                    blastGlow += vec3(1.0, 0.50, 0.15) * (glow * fall);
+                }
+            }
+        }
+
+        vec3 sampleWorld = vec3(
+            CameraPosAndZMode.x + eye.x + pRel.x + pushOffset.x,
+            CameraPosAndZMode.y + eye.y + pRel.y + pushOffset.y * 0.45,
+            CameraPosAndZMode.z + eye.z + pRel.z + pushOffset.z
+        );
+        float d = tnt_cloud_density(sampleWorld, rain, baseY, timeSecs, octaves);
+        d = max(0.0, (d + compBoost * 0.42 * smoothstep(0.0, 0.15, d + compBoost * 0.15)) * (1.0 - clearHole));
+        if (d > 0.008) {
+            float shadowD = tnt_cloud_density(sampleWorld + sunDir * 16.0, rain, baseY, timeSecs, 2);
+            float lightT = exp(-shadowD * 1.9);
+            float yn = clamp((sampleWorld.y - baseY) / 48.0, 0.0, 1.0);
+            float selfShade = mix(0.45, 1.0, lightT) * (0.65 + 0.35 * smoothstep(0.0, 0.55, yn));
+            vec3 c = mix(cloudShadow, cloudLit, selfShade)
+                + sunTint * (hg * lightT * 0.45 * day)
+                + blastGlow * (0.75 + 0.5 * (1.0 - yn));
+            float haze = 1.0 - exp(-t / 1150.0);
+            c = mix(c, SkyColorAndPad.rgb, haze * 0.72);
+            float a = 1.0 - exp(-d * 0.075 * dt);
+            colour += trans * a * c;
+            trans *= (1.0 - a);
+            if (trans < 0.03) {
+                break;
+            }
+        }
+    }
+    return vec4(colour, 1.0 - trans);
+}
+
+vec4 tnt_tsunami_march(vec3 dir, float scene_dist, vec3 eye, float jitter) {
+    vec3 totalCol = vec3(0.0);
+    float totalTrans = 1.0;
+    int detail = int(round(SunDirAndDetail.w));
+    int count = 12 + 6 * detail;
+    float day = tnt_daylight();
+    vec3 sunDir = normalize(SunDirAndDetail.xyz + vec3(0.0, 0.001, 0.0));
+    float sunAlign = max(dot(dir, sunDir), 0.0);
+
+    for (int slot = 0; slot < 2; slot++) {
+        if (!tnt_tsunami_live(slot)) {
+            continue;
+        }
+        vec4 posAge = (slot == 0) ? Tsunami0PosAge : Tsunami1PosAge;
+        vec4 pr = (slot == 0) ? Tsunami0Params : Tsunami1Params;
+        vec4 mt = (slot == 0) ? Tsunami0Meta : Tsunami1Meta;
+        vec4 sc0 = (slot == 0) ? Tsunami0Scale0 : Tsunami1Scale0;
+        vec4 sc1 = (slot == 0) ? Tsunami0Scale1 : Tsunami1Scale1;
+        vec4 sc2 = (slot == 0) ? Tsunami0Scale2 : Tsunami1Scale2;
+        vec4 sc3 = (slot == 0) ? Tsunami0Scale3 : Tsunami1Scale3;
+        vec4 st0 = (slot == 0) ? Tsunami0Start0 : Tsunami1Start0;
+        vec4 st1 = (slot == 0) ? Tsunami0Start1 : Tsunami1Start1;
+        vec4 st2 = (slot == 0) ? Tsunami0Start2 : Tsunami1Start2;
+        vec4 st3 = (slot == 0) ? Tsunami0Start3 : Tsunami1Start3;
+
+        vec3 wc = posAge.xyz - eye;
+        float age = posAge.w;
+        float peakH = pr.x;
+        float speed = pr.y;
+        float startR = pr.z;
+        float travel = pr.w;
+        float thick = max(mt.x, 4.0);
+        float seed = mt.y;
+
+        float crestR = startR + max(0.0, age - 0.2) * speed;
+        float progress = clamp((crestR - startR) / max(travel, 1.0), 0.0, 1.0);
+        float env = (0.35 + 0.65 * smoothstep(0.0, 0.18, progress)) * (1.0 - smoothstep(0.72, 1.0, progress));
+        if (env < 0.02 || crestR > startR + travel + thick * 0.85) {
+            continue;
+        }
+
+        float yLo = wc.y - 1.5;
+        float yHi = wc.y + peakH * 1.45 + 3.5;
+        float t0 = 0.0;
+        float t1 = min(scene_dist + 0.9, 650.0);
+        if (abs(dir.y) > 0.0002) {
+            float ta = yLo / dir.y;
+            float tb = yHi / dir.y;
+            t0 = max(t0, min(ta, tb));
+            t1 = min(t1, max(ta, tb));
+        } else if (0.0 < yLo || 0.0 > yHi) {
+            continue;
+        }
+
+        float outerR = crestR + thick * 0.72;
+        vec2 o = -wc.xz;
+        float fa = dot(dir.xz, dir.xz);
+        if (fa > 1e-6) {
+            float fb = dot(o, dir.xz);
+            float disc = fb * fb - fa * (dot(o, o) - outerR * outerR);
+            if (disc <= 0.0) {
+                continue;
+            }
+            float root = sqrt(disc);
+            t0 = max(t0, (-fb - root) / fa);
+            t1 = min(t1, (-fb + root) / fa);
+        } else if (dot(o, o) > outerR * outerR) {
+            continue;
+        }
+        if (t1 <= t0 + 0.1) {
+            continue;
+        }
+
+        float dt = (t1 - t0) / float(count);
+        float slotTrans = 1.0;
+        vec3 slotCol = vec3(0.0);
+
+        for (int i = 0; i < count; i++) {
+            float t = t0 + (float(i) + jitter) * dt;
+            vec3 q = dir * t - wc;
+            float r = length(q.xz);
+            float theta = atan(q.z, q.x);
+            float secScale = tnt_sample16(sc0, sc1, sc2, sc3, theta);
+            if (secScale <= 0.05) {
+                continue;
+            }
+            float secStart = tnt_sample16(st0, st1, st2, st3, theta);
+            float startMask = smoothstep(secStart - 1.5, secStart + 1.5, r);
+            if (startMask <= 0.01) {
+                continue;
+            }
+
+            float localPeak = max(0.8, peakH * secScale * env * startMask);
+            float hy = q.y / localPeak;
+            if (hy < -0.15 || hy > 1.38) {
+                continue;
+            }
+
+            float angWobble = sin(theta * 3.0 + seed * 6.0) * 0.9 + sin(theta * 7.0 - seed * 3.0) * 0.55;
+            float curlShift = localPeak * 0.28 * smoothstep(0.35, 1.02, hy) * sin(clamp(hy, 0.0, 1.0) * 1.85);
+            float off = (r - curlShift) - crestR + angWobble;
+            float prof = 0.0;
+            if (off >= 0.0) {
+                float leadW = thick * 0.34;
+                if (off < leadW) {
+                    float u = off / leadW;
+                    prof = clamp(1.0 - u * u, 0.0, 1.0);
+                }
+            } else {
+                float trailW = thick * 0.72;
+                float b = -off;
+                if (b < trailW) {
+                    prof = pow(clamp(1.0 - b / trailW, 0.0, 1.0), 1.4);
+                }
+            }
+            if (prof <= 0.01) {
+                continue;
+            }
+
+            float ripple = tnt_fbm(q * 0.24 + vec3(0.0, -age * 1.4, seed * 4.0), (detail > 0) ? 3 : 2);
+            float surf = prof + (ripple - 0.5) * 0.14;
+            float inWater = smoothstep(surf + 0.08, surf - 0.14, clamp(hy, 0.0, 1.3));
+            float foamCore = smoothstep(0.58, 0.96, hy) * smoothstep(thick * 0.30, 0.02, abs(off))
+                * smoothstep(0.32, 0.68, ripple + 0.2);
+            float mistBand = exp(-abs(q.y - localPeak * surf) * 0.55) * smoothstep(thick * 0.34, 0.0, abs(off)) * 0.55;
+            float nearMask = smoothstep(0.0, 1.4, scene_dist - t + 0.8);
+
+            float dens = max(inWater * 1.35, max(foamCore * 1.15, mistBand * 0.45)) * nearMask;
+            if (dens > 0.01) {
+                vec3 deepOcean = vec3(0.04, 0.18, 0.26) * (0.28 + 0.72 * day);
+                vec3 subTurq = vec3(0.09, 0.54, 0.62) * (0.35 + 0.65 * day + 0.35 * sunAlign * pow(sunAlign, 2.0));
+                vec3 waterCol = mix(deepOcean, subTurq, smoothstep(0.15, 0.88, hy) * (0.55 + 0.45 * ripple));
+                float fresnel = pow(1.0 - abs(dir.y), 2.5);
+                waterCol = mix(waterCol, SkyColorAndPad.rgb * 0.85, fresnel * 0.36);
+                vec3 whiteFoam = mix(vec3(0.76, 0.84, 0.90), vec3(0.97, 0.99, 1.0), day)
+                    + SkyColorAndPad.rgb * 0.08;
+                float foamMix = clamp(foamCore * 1.15 + mistBand * 0.65 * (1.0 - inWater * 0.5), 0.0, 1.0);
+                vec3 c = mix(waterCol, whiteFoam, foamMix);
+                float alpha = 1.0 - exp(-dens * 0.52 * dt);
+                slotCol += slotTrans * alpha * c;
+                slotTrans *= (1.0 - alpha);
+                if (slotTrans < 0.04) {
+                    break;
+                }
+            }
+        }
+        float slotAlpha = 1.0 - slotTrans;
+        totalCol += totalTrans * slotCol;
+        totalTrans *= (1.0 - slotAlpha);
+        if (totalTrans < 0.03) {
+            break;
+        }
+    }
+    return vec4(totalCol, 1.0 - totalTrans);
+}
+
 void main() {
     vec4 baseColor = texture(InSampler, texCoord);
     bool busy = false;
@@ -533,7 +854,9 @@ void main() {
             busy = true;
         }
     }
-    if (!busy) {
+    bool anyTsunami = tnt_tsunami_live(0) || tnt_tsunami_live(1);
+    bool anyClouds = CloudParams.y > 0.5;
+    if (!busy && !anyTsunami && !anyClouds) {
         fragColor = baseColor;
         return;
     }
@@ -580,6 +903,11 @@ void main() {
     float flashCfg = ResolutionAndConfig.z;
     float jitter = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
 
+    if (anyClouds) {
+        vec4 clouds = tnt_volumetric_clouds(dir, scene_dist, eye, jitter);
+        colour = colour * (1.0 - clouds.a) + clouds.rgb;
+    }
+
     for (int k = 0; k < 3; k++) {
         if (tnt_live(k)) {
             TntBlast b = tnt_blast(k, eye);
@@ -621,6 +949,11 @@ void main() {
                 colour += vec3(1.0, 0.55, 0.18) * (halo * halo * 1.6 + halo * 0.1);
             }
         }
+    }
+
+    if (anyTsunami) {
+        vec4 tsunami = tnt_tsunami_march(dir, scene_dist, eye, jitter);
+        colour = colour * (1.0 - tsunami.a) + tsunami.rgb;
     }
 
     if (flashCfg > 0.0001 && (flash > 0.0001 || afterimage > 0.0001)) {

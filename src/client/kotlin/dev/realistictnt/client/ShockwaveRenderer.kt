@@ -16,6 +16,7 @@ import com.mojang.renderpearl.api.textures.GpuTextureView
 import dev.realistictnt.RealisticTnt
 import dev.realistictnt.core.BlastConfig
 import dev.realistictnt.core.BlastMath
+import net.minecraft.client.CloudStatus
 import net.minecraft.client.Minecraft
 import net.minecraft.client.renderer.GameRenderer
 import net.minecraft.client.renderer.MappableRingBuffer
@@ -45,10 +46,10 @@ object ShockwaveRenderer {
 		)
 		.build()
 
-	// 4x mat4 (64 bytes each = 256) + 11x vec4 (16 bytes each = 176) = 432 bytes
+	// 4x mat4 (256 B) + 34x vec4 (544 B) = 800 bytes
 	private val UBO_SIZE: Int = Std140SizeCalculator().apply {
 		repeat(4) { putMat4f() }
-		repeat(11) { putVec4() }
+		repeat(34) { putVec4() }
 	}.get()
 
 	private var scratchTex: GpuTexture? = null
@@ -61,23 +62,44 @@ object ShockwaveRenderer {
 	private var failedLogged = false
 	private var compiledLogged = false
 
+	@Volatile
+	private var compiledReady = false
+
+	@Volatile
+	private var lastSkyboxOverworld = true
+
 	private val invViewRot = Matrix4f()
 	private val invProj = Matrix4f()
+
+	@JvmStatic
+	fun shouldHideVanillaClouds(): Boolean {
+		if (!compiledReady || !BlastConfig.get().volumetricClouds) return false
+		val client = Minecraft.getInstance()
+		val level = client.level ?: return false
+		if (client.options.getCloudStatus() == CloudStatus.OFF) return false
+		if (!lastSkyboxOverworld && level.dimension().identifier().path != "overworld") return false
+		return lastSkyboxOverworld
+	}
 
 	@JvmStatic
 	fun onShadersReloaded() {
 		failedLogged = false
 		compiledLogged = false
+		compiledReady = false
 		try {
 			val compiled = RenderSystem.getCompiledPipelineNullable(PIPELINE)
-			if (compiled != null && !compiledLogged) {
-				compiledLogged = true
-				RealisticTnt.LOGGER.info("Realistic TNT shockwave post-processing shader compiled successfully")
-			} else if (compiled == null && !failedLogged) {
+			if (compiled != null) {
+				compiledReady = true
+				if (!compiledLogged) {
+					compiledLogged = true
+					RealisticTnt.LOGGER.info("Realistic TNT shockwave post-processing shader compiled successfully")
+				}
+			} else if (!failedLogged) {
 				failedLogged = true
 				RealisticTnt.LOGGER.warn("Shockwave post-processing shader unavailable; falling back to Layer 1 effects")
 			}
 		} catch (t: Throwable) {
+			compiledReady = false
 			if (!failedLogged) {
 				failedLogged = true
 				RealisticTnt.LOGGER.warn("Shockwave shader warmup failed; falling back to Layer 1 effects: {}", t.message)
@@ -90,17 +112,29 @@ object ShockwaveRenderer {
 		val client = Minecraft.getInstance()
 		val level = client.level ?: return
 		val dimension = level.dimension().identifier().toString()
-		if (!ClientBlastManager.hasActiveBlasts(dimension)) return
+		val tuning = BlastConfig.get()
+		val skyState = levelState.skyRenderState
+		val isOverworldSky = skyState.skybox == DimensionType.Skybox.OVERWORLD
+		lastSkyboxOverworld = isOverworldSky
+		val cloudsEnabled = tuning.volumetricClouds &&
+			isOverworldSky &&
+			client.options.getCloudStatus() != CloudStatus.OFF
+
+		val hasBlasts = ClientBlastManager.hasActiveBlasts(dimension)
+		val hasTsunamis = tuning.tsunamiShader && ClientBlastManager.hasActiveTsunamis(dimension)
+		if (!hasBlasts && !hasTsunamis && !cloudsEnabled) return
 
 		val compiled: CompiledRenderPipeline = try {
 			RenderSystem.getCompiledPipelineNullable(PIPELINE)
 		} catch (t: Throwable) {
+			compiledReady = false
 			if (!failedLogged) {
 				failedLogged = true
 				RealisticTnt.LOGGER.warn("Shockwave pipeline compilation threw exception; falling back to Layer 1 effects: {}", t.message)
 			}
 			return
 		} ?: run {
+			compiledReady = false
 			if (!failedLogged) {
 				failedLogged = true
 				RealisticTnt.LOGGER.warn("Shockwave pipeline failed to compile; falling back to Layer 1 effects")
@@ -108,13 +142,14 @@ object ShockwaveRenderer {
 			return
 		}
 
+		compiledReady = true
 		if (!compiledLogged) {
 			compiledLogged = true
 			RealisticTnt.LOGGER.info("Realistic TNT shockwave post-processing shader active")
 		}
 
 		try {
-			renderInternal(gameRenderer, levelState, effectiveProj, dimension, compiled)
+			renderInternal(gameRenderer, levelState, effectiveProj, dimension, compiled, cloudsEnabled)
 		} catch (t: Throwable) {
 			if (!failedLogged) {
 				failedLogged = true
@@ -123,12 +158,18 @@ object ShockwaveRenderer {
 		}
 	}
 
+	private fun wrapCoord(v: Double): Float {
+		val mod = v % 4096.0
+		return (if (mod < 0.0) mod + 4096.0 else mod).toFloat()
+	}
+
 	private fun renderInternal(
 		gameRenderer: GameRenderer,
 		levelState: LevelRenderState,
 		effectiveProj: Matrix4f,
 		dimension: String,
 		compiled: CompiledRenderPipeline,
+		cloudsEnabled: Boolean,
 	) {
 		val target = gameRenderer.mainRenderTarget()
 		val colorTex = target.getColorTexture() ?: return
@@ -170,6 +211,17 @@ object ShockwaveRenderer {
 		}
 		val skyColor = skyState.skyColor
 		val slots = ClientBlastManager.activeSlots(dimension)
+		val activeWaves = if (tuning.tsunamiShader) {
+			ClientBlastManager.activeTsunamis(dimension, maxSlots = 2)
+		} else {
+			emptyList()
+		}
+
+		val worldTimeSecs = (((levelState.gameTime % 81920L).toFloat() + levelState.worldPartialTicks) / 20.0f)
+		val cloudStrength = if (cloudsEnabled) 1.0f else 0.0f
+		val rainLevel = (1.0f - skyState.rainBrightness).coerceIn(0.0f, 1.0f)
+		val rawCloudY = levelState.cloudHeight
+		val cloudBaseY = if (rawCloudY.isFinite() && rawCloudY > 0.0f) rawCloudY else 192.0f
 
 		val ubo = ring.currentBuffer()
 		ubo.map(false, true).use { mapped ->
@@ -178,7 +230,7 @@ object ShockwaveRenderer {
 			builder.putMat4f(invViewRot)
 			builder.putMat4f(effectiveProj)
 			builder.putMat4f(invProj)
-			builder.putVec4(camPos.x.toFloat(), camPos.y.toFloat(), camPos.z.toFloat(), zZeroToOne)
+			builder.putVec4(wrapCoord(camPos.x), camPos.y.toFloat(), wrapCoord(camPos.z), zZeroToOne)
 			builder.putVec4(w.toFloat(), h.toFloat(), tuning.tntFlash, tuning.tntDistortion)
 			builder.putVec4(sunX, sunY, sunZ, tuning.tntDetail.toFloat())
 			val mushroomMinSize = BlastMath.visualSize(tuning.mushroomMinYield)
@@ -197,6 +249,53 @@ object ShockwaveRenderer {
 					)
 				} else {
 					builder.putVec4(v[0], v[1], v[2], v[3])
+				}
+			}
+			// CloudParams (vec4 #12)
+			builder.putVec4(worldTimeSecs, cloudStrength, rainLevel, cloudBaseY)
+			// Tsunami slots (vec4 #13..#34, 11 vec4 per slot)
+			for (slot in 0 until 2) {
+				val entry = activeWaves.getOrNull(slot)
+				if (entry == null) {
+					repeat(11) { builder.putVec4(0.0f, 0.0f, 0.0f, 0.0f) }
+				} else {
+					val (wave, ageSecs) = entry
+					builder.putVec4(
+						(wave.cx - camPos.x).toFloat(),
+						(wave.seaLevel - camPos.y).toFloat(),
+						(wave.cz - camPos.z).toFloat(),
+						ageSecs,
+					)
+					builder.putVec4(
+						wave.peakHeight,
+						wave.speedBlocksPerSec,
+						wave.startRadius,
+						wave.travelDist,
+					)
+					builder.putVec4(
+						wave.thickness,
+						wave.seed,
+						if (tuning.tsunamiShader) 1.0f else 0.0f,
+						1.0f,
+					)
+					for (chunk in 0 until 4) {
+						val o = chunk * 4
+						builder.putVec4(
+							wave.sectorScales.getOrElse(o) { 0.0f },
+							wave.sectorScales.getOrElse(o + 1) { 0.0f },
+							wave.sectorScales.getOrElse(o + 2) { 0.0f },
+							wave.sectorScales.getOrElse(o + 3) { 0.0f },
+						)
+					}
+					for (chunk in 0 until 4) {
+						val o = chunk * 4
+						builder.putVec4(
+							wave.sectorStartR.getOrElse(o) { 0.0f },
+							wave.sectorStartR.getOrElse(o + 1) { 0.0f },
+							wave.sectorStartR.getOrElse(o + 2) { 0.0f },
+							wave.sectorStartR.getOrElse(o + 3) { 0.0f },
+						)
+					}
 				}
 			}
 			builder.get()
@@ -243,5 +342,6 @@ object ShockwaveRenderer {
 		scratchFormat = null
 		uboRing?.close()
 		uboRing = null
+		compiledReady = false
 	}
 }

@@ -116,4 +116,30 @@ class TsunamiMathTest {
 		}
 		assertTrue(pooled > 0 && dry > 0)
 	}
+
+	@Test
+	fun packVisualSectors16DownsamplesOceanVsRiverAndPreservesStartR() {
+		val n = 72
+		val energies = DoubleArray(n)
+		val caps = DoubleArray(n) { 18.0 }
+		val startR = DoubleArray(n) { 5.0 }
+		// Ocean arc in sectors 0..8, shallow river arc in sectors 36..40
+		for (s in 0..8) {
+			energies[s] = 1.0
+			caps[s] = 18.0
+			startR[s] = 6.0
+		}
+		for (s in 36..40) {
+			energies[s] = 0.4
+			caps[s] = 4.0
+			startR[s] = 19.0
+		}
+		val (scales, minStart) = TsunamiMath.packVisualSectors16(energies, caps, peakHeight = 12.0, sectorWaterStartR = startR)
+		assertEquals(16, scales.size)
+		assertEquals(16, minStart.size)
+		assertTrue(scales[0] > 0.95f)
+		assertTrue(scales[8] > 0.05f && scales[8] < 0.25f)
+		assertEquals(6.0f, minStart[0], 1e-4f)
+		assertEquals(19.0f, minStart[8], 1e-4f)
+	}
 }

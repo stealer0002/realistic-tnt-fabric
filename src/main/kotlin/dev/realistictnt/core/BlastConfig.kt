@@ -26,6 +26,8 @@ data class Tuning(
 	val tsunamiMinYield: Float = BlastConstants.TSUNAMI_MIN_YIELD,
 	val tsunamiMaxHeight: Int = BlastConstants.TSUNAMI_MAX_HEIGHT,
 	val tsunamiFlood: Boolean = BlastConstants.DEFAULT_TSUNAMI_FLOOD,
+	val tsunamiShader: Boolean = BlastConstants.DEFAULT_TSUNAMI_SHADER,
+	val volumetricClouds: Boolean = BlastConstants.DEFAULT_VOLUMETRIC_CLOUDS,
 )
 
 object BlastConfig {
@@ -109,6 +111,8 @@ object BlastConfig {
 		"TSUNAMI_MIN_YIELD" -> value.toFloatOrNull()?.takeIf { it.isFinite() && it > 0.0f }?.let { config.copy(tsunamiMinYield = it) }
 		"TSUNAMI_MAX_HEIGHT" -> value.toIntOrNull()?.takeIf { it in 2..64 }?.let { config.copy(tsunamiMaxHeight = it) }
 		"TSUNAMI_FLOOD" -> value.toBooleanStrictOrNull()?.let { config.copy(tsunamiFlood = it) }
+		"TSUNAMI_SHADER" -> value.toBooleanStrictOrNull()?.let { config.copy(tsunamiShader = it) }
+		"VOLUMETRIC_CLOUDS" -> value.toBooleanStrictOrNull()?.let { config.copy(volumetricClouds = it) }
 		else -> null
 	}
 }

@@ -4,6 +4,7 @@
 	"compatibilityLevel": "JAVA_25",
 	"client": [
 		"CameraShakeMixin",
+		"CloudRendererMixin",
 		"GameRendererMixin",
 		"ShaderManagerMixin",
 		"SoundEngineMixin"

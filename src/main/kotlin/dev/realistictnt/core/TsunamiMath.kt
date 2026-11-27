@@ -138,4 +138,35 @@ object TsunamiMath {
 			else -> false
 		}
 	}
+
+	fun packVisualSectors16(
+		sectorEnergies: DoubleArray,
+		sectorHeightCaps: DoubleArray,
+		peakHeight: Double,
+		sectorWaterStartR: DoubleArray,
+	): Pair<FloatArray, FloatArray> {
+		val scales = FloatArray(16)
+		val startR = FloatArray(16) { Float.MAX_VALUE }
+		val total = sectorEnergies.size
+		if (total <= 0) return scales to FloatArray(16)
+		val invPeak = 1.0 / peakHeight.coerceAtLeast(1.0)
+		val counts = IntArray(16)
+		for (s in 0 until total) {
+			val bin = (s * 16 / total).coerceIn(0, 15)
+			val e = sectorEnergies[s].coerceIn(0.0, 1.0)
+			val cap = if (s < sectorHeightCaps.size) sectorHeightCaps[s] else peakHeight
+			val eff = (e * min(1.0, cap * invPeak)).coerceIn(0.0, 1.0)
+			scales[bin] += eff.toFloat()
+			counts[bin]++
+			val sr = if (s < sectorWaterStartR.size) sectorWaterStartR[s] else 0.0
+			if (sr.isFinite() && sr < startR[bin]) {
+				startR[bin] = sr.toFloat()
+			}
+		}
+		for (b in 0 until 16) {
+			if (counts[b] > 0) scales[b] /= counts[b].toFloat()
+			if (startR[b] == Float.MAX_VALUE) startR[b] = 0.0f
+		}
+		return scales to startR
+	}
 }

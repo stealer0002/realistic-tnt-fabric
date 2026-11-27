@@ -4,6 +4,7 @@ import dev.realistictnt.BlastPuffPayload
 import dev.realistictnt.BlastSpawnPayload
 import dev.realistictnt.BlastTrailsPayload
 import dev.realistictnt.RealisticTnt
+import dev.realistictnt.TsunamiSpawnPayload
 import dev.realistictnt.core.BlastConstants
 import dev.realistictnt.core.BlastMath
 import dev.realistictnt.core.ClientEffectMath
@@ -54,6 +55,26 @@ object ClientBlastManager {
 		}
 	}
 
+	data class ClientTsunami(
+		val id: Int,
+		val dimension: String,
+		val cx: Double,
+		val seaLevel: Double,
+		val cz: Double,
+		val peakHeight: Float,
+		val speedBlocksPerSec: Float,
+		val startRadius: Float,
+		val travelDist: Float,
+		val thickness: Float,
+		val seed: Float,
+		val sectorScales: FloatArray,
+		val sectorStartR: FloatArray,
+		var bornNanos: Long,
+	) {
+		fun lifeSecs(): Float =
+			(travelDist + thickness * 0.9f) / max(speedBlocksPerSec, 1.0f) + 1.0f
+	}
+
 	private data class MuffleState(
 		var fromNanos: Long,
 		val secs: Float,
@@ -62,6 +83,7 @@ object ClientBlastManager {
 
 	private val debugEnabled: Boolean = System.getenv("REALISTIC_TNT_DEBUG") != null
 	private val blasts = CopyOnWriteArrayList<ClientBlast>()
+	private val tsunamis = CopyOnWriteArrayList<ClientTsunami>()
 
 	@Volatile
 	private var muffle: MuffleState? = null
@@ -74,6 +96,7 @@ object ClientBlastManager {
 
 	fun clear() {
 		blasts.clear()
+		tsunamis.clear()
 		muffle = null
 		pauseStartNanos = null
 		effectiveNowNanos = System.nanoTime()
@@ -92,6 +115,9 @@ object ClientBlastManager {
 			val delta = max(0L, realNow - pausedAt)
 			for (b in blasts) {
 				b.bornNanos += delta
+			}
+			for (w in tsunamis) {
+				w.bornNanos += delta
 			}
 			muffle?.let { it.fromNanos += delta }
 			pauseStartNanos = null
@@ -186,6 +212,32 @@ object ClientBlastManager {
 		)
 	}
 
+	fun onTsunamiSpawn(client: Minecraft, payload: TsunamiSpawnPayload) {
+		val now = currentNanos(client.isPaused)
+		tsunamis.removeIf { it.id == payload.waveId && it.dimension == payload.dimension }
+		if (tsunamis.size >= BlastConstants.TSUNAMI_MAX_ACTIVE) {
+			tsunamis.removeAt(0)
+		}
+		tsunamis.add(
+			ClientTsunami(
+				id = payload.waveId,
+				dimension = payload.dimension,
+				cx = payload.cx,
+				seaLevel = payload.seaLevel,
+				cz = payload.cz,
+				peakHeight = payload.peakHeight,
+				speedBlocksPerSec = payload.speedBlocksPerSec,
+				startRadius = payload.startRadius,
+				travelDist = payload.travelDist,
+				thickness = payload.thickness,
+				seed = payload.seed,
+				sectorScales = payload.sectorScales.copyOf(),
+				sectorStartR = payload.sectorStartR.copyOf(),
+				bornNanos = now,
+			)
+		)
+	}
+
 	fun onClientTick(client: Minecraft) {
 		val paused = client.isPaused
 		val now = currentNanos(paused)
@@ -222,6 +274,12 @@ object ClientBlastManager {
 		}
 		if (toRemove.isNotEmpty()) {
 			blasts.removeAll(toRemove.toSet())
+		}
+		if (tsunamis.isNotEmpty()) {
+			tsunamis.removeIf { w ->
+				val age = (now - w.bornNanos).toFloat() / 1_000_000_000.0f
+				age > w.lifeSecs()
+			}
 		}
 	}
 
@@ -499,5 +557,29 @@ object ClientBlastManager {
 				)
 			}
 		return ClientEffectMath.slots(shown)
+	}
+
+	fun hasActiveTsunamis(dimension: String): Boolean {
+		if (tsunamis.isEmpty()) return false
+		val now = currentNanos(Minecraft.getInstance().isPaused)
+		return tsunamis.any { w ->
+			w.dimension == dimension &&
+				((now - w.bornNanos).toFloat() / 1_000_000_000.0f) in 0.0f..w.lifeSecs()
+		}
+	}
+
+	fun activeTsunamis(dimension: String, maxSlots: Int = 2): List<Pair<ClientTsunami, Float>> {
+		if (tsunamis.isEmpty()) return emptyList()
+		val now = currentNanos(Minecraft.getInstance().isPaused)
+		return tsunamis
+			.asSequence()
+			.filter { it.dimension == dimension }
+			.mapNotNull { w ->
+				val age = (now - w.bornNanos).toFloat() / 1_000_000_000.0f
+				if (age in 0.0f..w.lifeSecs()) w to age else null
+			}
+			.sortedBy { it.second }
+			.take(maxSlots)
+			.toList()
 	}
 }

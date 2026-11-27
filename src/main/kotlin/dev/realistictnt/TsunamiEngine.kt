@@ -155,6 +155,35 @@ object TsunamiEngine {
 			sectorWaterStartR = sectorWaterStartR,
 		)
 		waves.add(wave)
+		val (sectorScales, sectorStart) = TsunamiMath.packVisualSectors16(
+			sectorEnergies = sectorEnergies,
+			sectorHeightCaps = sectorHeightCaps,
+			peakHeight = peakHeight,
+			sectorWaterStartR = sectorWaterStartR,
+		)
+		val payload = TsunamiSpawnPayload(
+			waveId = wave.id,
+			dimension = dim,
+			cx = wave.center[0],
+			seaLevel = seaLevel.toDouble(),
+			cz = wave.center[2],
+			peakHeight = peakHeight.toFloat(),
+			speedBlocksPerSec = (speedPerTick * 20.0).toFloat(),
+			startRadius = startRadius.toFloat(),
+			travelDist = travelDist.toFloat(),
+			thickness = thickness.toFloat(),
+			seed = blast.seed,
+			sectorScales = sectorScales,
+			sectorStartR = sectorStart,
+		)
+		ModNetworking.sendToNearby(
+			level,
+			wave.center[0],
+			seaLevel.toDouble(),
+			wave.center[2],
+			max(320.0, startRadius + travelDist + 160.0),
+			payload,
+		)
 		WorldOps.debug {
 			"tsunami spawned dim=$dim id=${wave.id} yield=${wave.yieldTnt} seaLevel=$seaLevel hits=$deepHits peak=$peakHeight travel=$travelDist startR=$startRadius flood=${wave.floodEnabled}"
 		}
