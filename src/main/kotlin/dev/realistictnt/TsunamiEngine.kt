@@ -815,18 +815,25 @@ object TsunamiEngine {
 		val topCheckY = min(chunk.maxY, min(initialTop, max(wave.seaLevel + 1, desiredTop)))
 		var topSolidY = bottomY - 1
 		val pos = BlockPos.MutableBlockPos()
+		var washedLo = Int.MAX_VALUE
+		var washedHi = Int.MIN_VALUE
 
 		for (y in bottomY..topCheckY) {
 			val state = sections[chunk.getSectionIndex(y)].getBlockState(lx, y and 15, lz)
 			if (state.isAir || state.fluidState.`is`(FluidTags.WATER)) continue
-			val cover = BlastMath.coverOf(WorldOps.blockName(state))
+			val cover = WorldOps.coverOf(state)
 			val heightAboveSea = (y - wave.seaLevel).coerceAtLeast(0)
 			val effectiveH = waveH - heightAboveSea * 0.55
 			if (TsunamiMath.canWashAway(cover, effectiveH)) {
-				WorldOps.writeSectionBlock(level, chunk, x, y, z, air, state, pos)
+				WorldOps.writeSectionBlockRaw(level, chunk, x, y, z, air, state, pos)
+				if (y < washedLo) washedLo = y
+				if (y > washedHi) washedHi = y
 			} else {
 				topSolidY = y
 			}
+		}
+		if (washedLo <= washedHi) {
+			WorldOps.refreshColumnHeightmapsCleared(chunk, lx, lz, washedLo, washedHi)
 		}
 
 		// Preserve any unwashed overhang/solid blocks above topCheckY
@@ -844,7 +851,7 @@ object TsunamiEngine {
 		state.isAir || state.fluidState.`is`(FluidTags.WATER) ||
 			(state.canBeReplaced() && state.fluidState.isEmpty && !state.hasBlockEntity())
 
-	private fun setWaveFast(
+	private fun setWaveRaw(
 		level: ServerLevel,
 		wave: WaveState,
 		chunk: LevelChunk,
@@ -854,10 +861,11 @@ object TsunamiEngine {
 		state: BlockState,
 		old: BlockState,
 		pos: BlockPos.MutableBlockPos,
-	) {
-		if (old == state) return
-		WorldOps.writeSectionBlock(level, chunk, x, y, z, state, old, pos)
+	): Boolean {
+		if (old == state) return false
+		WorldOps.writeSectionBlockRaw(level, chunk, x, y, z, state, old, pos)
 		wave.writes++
+		return true
 	}
 
 	private fun updateWaterColumn(
@@ -890,21 +898,31 @@ object TsunamiEngine {
 			val water = if (isLand) Blocks.WATER.defaultBlockState() else WAVE_WATER
 			val startY = max(minY, currentTop + 1)
 			val endY = min(maxY, clampedTarget)
+			var topPlaced = Int.MIN_VALUE
 			for (y in startY..endY) {
 				val state = sections[chunk.getSectionIndex(y)].getBlockState(lx, y and 15, lz)
-				if (floodable(state)) {
-					setWaveFast(level, wave, chunk, x, y, z, water, state, pos)
+				if (floodable(state) && setWaveRaw(level, wave, chunk, x, y, z, water, state, pos)) {
+					topPlaced = y
 				}
+			}
+			if (topPlaced > Int.MIN_VALUE) {
+				WorldOps.updateChunkHeightmaps(chunk, lx, topPlaced, lz, water)
 			}
 		} else {
 			val air = Blocks.AIR.defaultBlockState()
 			val startY = min(maxY, currentTop)
 			val endY = max(minY, max(baseY + 1, clampedTarget + 1))
+			var lowRemoved = Int.MAX_VALUE
+			var highRemoved = Int.MIN_VALUE
 			for (y in startY downTo endY) {
 				val state = sections[chunk.getSectionIndex(y)].getBlockState(lx, y and 15, lz)
-				if (state.fluidState.`is`(FluidTags.WATER)) {
-					setWaveFast(level, wave, chunk, x, y, z, air, state, pos)
+				if (state.fluidState.`is`(FluidTags.WATER) && setWaveRaw(level, wave, chunk, x, y, z, air, state, pos)) {
+					if (y < lowRemoved) lowRemoved = y
+					if (y > highRemoved) highRemoved = y
 				}
+			}
+			if (lowRemoved <= highRemoved) {
+				WorldOps.refreshColumnHeightmapsCleared(chunk, lx, lz, lowRemoved, highRemoved)
 			}
 		}
 
@@ -1008,11 +1026,17 @@ object TsunamiEngine {
 			val newTop = max(r.settleTop, r.top - step)
 			val yHi = min(maxY, r.top)
 			val yLo = max(minY, newTop + 1)
+			var lowRemoved = Int.MAX_VALUE
+			var highRemoved = Int.MIN_VALUE
 			for (y in yHi downTo yLo) {
 				val state = sections[chunk.getSectionIndex(y)].getBlockState(lx, y and 15, lz)
-				if (state.fluidState.`is`(FluidTags.WATER)) {
-					setWaveFast(level, wave, chunk, x, y, z, air, state, pos)
+				if (state.fluidState.`is`(FluidTags.WATER) && setWaveRaw(level, wave, chunk, x, y, z, air, state, pos)) {
+					if (y < lowRemoved) lowRemoved = y
+					if (y > highRemoved) highRemoved = y
 				}
+			}
+			if (lowRemoved <= highRemoved) {
+				WorldOps.refreshColumnHeightmapsCleared(chunk, lx, lz, lowRemoved, highRemoved)
 			}
 			r.top = newTop
 			r.nextTick = wave.ticks + r.interval
@@ -1044,11 +1068,15 @@ object TsunamiEngine {
 				val water = Blocks.WATER.defaultBlockState()
 				val startY = max(c.minY, baseY + 1)
 				val endY = min(c.maxY, r.settleTop)
+				var topPlaced = Int.MIN_VALUE
 				for (y in startY..endY) {
 					val state = sections[c.getSectionIndex(y)].getBlockState(lx, y and 15, lz)
-					if (!state.fluidState.isSource && floodable(state)) {
-						setWaveFast(level, wave, c, x, y, z, water, state, pos)
+					if (!state.fluidState.isSource && floodable(state) && setWaveRaw(level, wave, c, x, y, z, water, state, pos)) {
+						topPlaced = y
 					}
+				}
+				if (topPlaced > Int.MIN_VALUE) {
+					WorldOps.updateChunkHeightmaps(c, lx, topPlaced, lz, water)
 				}
 				if (r.settleTop in c.minY..c.maxY) {
 					val top = sections[c.getSectionIndex(r.settleTop)].getBlockState(lx, r.settleTop and 15, lz)
@@ -1114,11 +1142,18 @@ object TsunamiEngine {
 					val yLo = max(chunk.minY, r.settleTop + 1)
 					val lx = x and 15
 					val lz = z and 15
+					var lowRemoved = Int.MAX_VALUE
+					var highRemoved = Int.MIN_VALUE
 					for (y in yHi downTo yLo) {
 						val state = chunk.sections[chunk.getSectionIndex(y)].getBlockState(lx, y and 15, lz)
 						if (state.fluidState.`is`(FluidTags.WATER)) {
-							WorldOps.writeSectionBlock(level, chunk, x, y, z, air, state, pos)
+							WorldOps.writeSectionBlockRaw(level, chunk, x, y, z, air, state, pos)
+							if (y < lowRemoved) lowRemoved = y
+							if (y > highRemoved) highRemoved = y
 						}
+					}
+					if (lowRemoved <= highRemoved) {
+						WorldOps.refreshColumnHeightmapsCleared(chunk, lx, lz, lowRemoved, highRemoved)
 					}
 				}
 				r.top = r.settleTop

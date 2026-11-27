@@ -430,4 +430,43 @@ class BlastMathTest {
 		val underground = BlastMath.tornOff(stack, base = 65, push = 20.0, buried = true)
 		assertEquals(62 to 64, underground)
 	}
+
+	@Test
+	fun ringColumnsMatchesBruteForceExactly() {
+		fun bruteForce(center: DoubleArray, from: Double, to: Double): List<Int2> {
+			val out = mutableListOf<Int2>()
+			if (to <= from) return out
+			val cx = center[0]
+			val cz = center[2]
+			val x0 = kotlin.math.floor(cx - to).toInt()
+			val x1 = kotlin.math.ceil(cx + to).toInt()
+			for (x in x0..x1) {
+				val dx = x.toDouble() + 0.5 - cx
+				val outer = to * to - dx * dx
+				if (outer < 0.0) continue
+				val root = kotlin.math.sqrt(outer)
+				val z0 = kotlin.math.floor(cz - root - 1.0).toInt()
+				val z1 = kotlin.math.ceil(cz + root + 1.0).toInt()
+				for (z in z0..z1) {
+					val dz = z.toDouble() + 0.5 - cz
+					val r2 = dx * dx + dz * dz
+					if (r2 <= to * to && (r2 > from * from || (from == 0.0 && r2 == 0.0))) {
+						out.add(Int2(x, z))
+					}
+				}
+			}
+			return out
+		}
+
+		val centers = listOf(
+			doubleArrayOf(0.5, 64.0, 0.5),
+			doubleArrayOf(-12.37, 80.0, 41.89),
+		)
+		val rings = listOf(0.0 to 10.0, 5.5 to 12.3, 80.0 to 85.0, 180.0 to 183.5)
+		for (c in centers) {
+			for ((f, t) in rings) {
+				assertEquals(bruteForce(c, f, t), BlastMath.ringColumns(c, f, t), "Mismatch for ring $f..$t")
+			}
+		}
+	}
 }

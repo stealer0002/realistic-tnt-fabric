@@ -306,28 +306,63 @@ object BlastMath {
 		return max(min(to, most), from)
 	}
 
-	fun ringColumns(center: DoubleArray, from: Double, to: Double): List<Int2> {
-		val out = mutableListOf<Int2>()
-		if (to <= from) return out
+	inline fun forEachRingColumn(
+		center: DoubleArray,
+		from: Double,
+		to: Double,
+		action: (Int, Int) -> Unit,
+	) {
+		if (to <= from) return
 		val cx = center[0]
 		val cz = center[2]
+		val from2 = from * from
+		val to2 = to * to
 		val x0 = floor(cx - to).toInt()
 		val x1 = ceil(cx + to).toInt()
 		for (x in x0..x1) {
 			val dx = x.toDouble() + 0.5 - cx
-			val outer = to * to - dx * dx
+			val dx2 = dx * dx
+			val outer = to2 - dx2
 			if (outer < 0.0) continue
 			val root = sqrt(outer)
 			val z0 = floor(cz - root - 1.0).toInt()
 			val z1 = ceil(cz + root + 1.0).toInt()
+			if (from > 0.0) {
+				val inner = from2 - dx2
+				if (inner > 4.0) {
+					val iRoot = sqrt(inner)
+					val skipLo = floor(cz - 0.5 - iRoot).toInt() + 2
+					val skipHi = ceil(cz - 0.5 + iRoot).toInt() - 2
+					if (skipLo <= skipHi) {
+						val endFirst = min(z1, skipLo - 1)
+						for (z in z0..endFirst) {
+							val dz = z.toDouble() + 0.5 - cz
+							val r2 = dx2 + dz * dz
+							if (r2 <= to2 && r2 > from2) action(x, z)
+						}
+						val startSecond = max(z0, skipHi + 1)
+						for (z in startSecond..z1) {
+							val dz = z.toDouble() + 0.5 - cz
+							val r2 = dx2 + dz * dz
+							if (r2 <= to2 && r2 > from2) action(x, z)
+						}
+						continue
+					}
+				}
+			}
 			for (z in z0..z1) {
 				val dz = z.toDouble() + 0.5 - cz
-				val r2 = dx * dx + dz * dz
-				if (r2 <= to * to && (r2 > from * from || (from == 0.0 && r2 == 0.0))) {
-					out.add(Int2(x, z))
+				val r2 = dx2 + dz * dz
+				if (r2 <= to2 && (r2 > from2 || (from == 0.0 && r2 == 0.0))) {
+					action(x, z)
 				}
 			}
 		}
+	}
+
+	fun ringColumns(center: DoubleArray, from: Double, to: Double): List<Int2> {
+		val out = mutableListOf<Int2>()
+		forEachRingColumn(center, from, to) { x, z -> out.add(Int2(x, z)) }
 		return out
 	}
 

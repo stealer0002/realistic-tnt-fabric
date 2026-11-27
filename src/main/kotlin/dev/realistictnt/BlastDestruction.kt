@@ -38,6 +38,20 @@ import kotlin.math.sin
 import kotlin.math.sqrt
 
 object BlastDestruction {
+	private class ColBuf(initialCap: Int = 32) {
+		var coords = IntArray(initialCap * 2)
+		var count = 0
+		fun add(x: Int, z: Int) {
+			val idx = count shl 1
+			if (idx >= coords.size) coords = coords.copyOf(coords.size shl 1)
+			coords[idx] = x
+			coords[idx + 1] = z
+			count++
+		}
+		fun x(i: Int) = coords[i shl 1]
+		fun z(i: Int) = coords[(i shl 1) + 1]
+	}
+
 	/**
 	 * Missed-chunk bookkeeping only makes sense when a deferred record will finish the chunk later.
 	 * Without one (DEFERRED_CHUNKS=false) a chunk that was unloaded for one ring step must keep
@@ -252,40 +266,52 @@ object BlastDestruction {
 		x: Int,
 		z: Int,
 		buried: Boolean = false,
-	): TornColumn? {
+	): Int {
 		val r = BlastMath.columnDistance(center, x, z)
-		val (_, basePush) = BlastMath.shockEffect(r, yieldTnt, size) ?: return null
+		val (_, basePush) = BlastMath.shockEffect(r, yieldTnt, size) ?: return 0
 		val seed = BlastMath.mix(Int3(x, 13, z), blastId)
 		val push = basePush * (0.75 + 0.5 * BlastMath.unit(seed, 0uL))
-		if (push < BlastConstants.LIFT_PUSH) return null
+		if (push < BlastConstants.LIFT_PUSH) return 0
 
-		val top = WorldOps.surfaceHeight(level, Heightmap.Types.WORLD_SURFACE, x, z) ?: return null
+		val chunk = level.chunkSource.getChunkNow(x shr 4, z shr 4) ?: return 0
+		val lx = x and 15
+		val lz = z and 15
+		val top = chunk.getHeight(Heightmap.Types.WORLD_SURFACE, lx, lz) + 1
 		val bottom = top - BlastConstants.LIFT_DEPTH
-		val covers = ArrayList<Cover>(BlastConstants.LIFT_DEPTH)
-		val states = ArrayList<BlockState?>(BlastConstants.LIFT_DEPTH)
-		val names = ArrayList<String>(BlastConstants.LIFT_DEPTH)
-		// Claude M18: one chunk lookup and one mutable pos per column instead of per block.
-		val chunk = level.chunkSource.getChunkNow(x shr 4, z shr 4) ?: return null
-		val mpos = BlockPos.MutableBlockPos()
-		for (y in bottom until top) {
-			mpos.set(x, y, z)
-			val st = if (level.isInWorldBounds(mpos)) chunk.getBlockState(mpos) else null
-			states.add(st)
-			if (st == null) {
-				names.add("")
-				covers.add(Cover.HARD)
-			} else {
-				val nm = WorldOps.blockName(st)
-				names.add(nm)
-				covers.add(BlastMath.coverOf(nm))
+		val minY = chunk.minY
+		val maxY = chunk.maxY
+		val highestSec = chunk.highestFilledSectionIndex
+		val highestFilledY = if (highestSec < 0) minY - 1 else (chunk.getSectionYFromSectionIndex(highestSec) shl 4) + 15
+		val sections = chunk.sections
+
+		var tornLow = 0
+		var tornHigh = Int.MIN_VALUE
+		for (y in (top - 1) downTo bottom) {
+			if (y !in minY..maxY) break
+			if (y > highestFilledY) continue
+			val st = sections[chunk.getSectionIndex(y)].getBlockState(lx, y and 15, lz)
+			val cover = WorldOps.coverOf(st)
+			when (cover.kind) {
+				CoverKind.AIR -> {}
+				CoverKind.FLUID, CoverKind.HARD -> break
+				CoverKind.BREAKS -> {
+					if (cover.breakTier == BlastConstants.SOIL && !buried) break
+					if (push >= tuning.breaksAt[cover.breakTier]) {
+						if (tornHigh == Int.MIN_VALUE) tornHigh = y
+						tornLow = y
+						if (cover.breakTier == BlastConstants.SOIL) break
+					} else {
+						break
+					}
+				}
 			}
 		}
-		val (low, high) = BlastMath.tornOff(covers, top, push, tuning, buried) ?: return null
+		if (tornHigh == Int.MIN_VALUE) return 0
 		val air = Blocks.AIR.defaultBlockState()
-		for (y in low..high) {
+		for (y in tornLow..tornHigh) {
 			WorldOps.setBlockNoNotify(level, x, y, z, air)
 		}
-		return TornColumn(top, low, high, push, seed, covers, states, names)
+		return tornHigh - tornLow + 1
 	}
 
 	private fun igniteColumn(
@@ -318,17 +344,17 @@ object BlastDestruction {
 		val blastId = blast.id.toULong()
 		val fused = blast.yieldTnt >= BlastConstants.GLASS_YIELD
 		val center = blast.center
-		val byChunk = LinkedHashMap<Long, MutableList<Int2>>()
-		for (col in BlastMath.ringColumns(center, from, to)) {
-			val cx = col.x shr 4
-			val cz = col.z shr 4
+		val byChunk = LinkedHashMap<Long, ColBuf>()
+		val chunkSource = level.chunkSource
+		BlastMath.forEachRingColumn(center, from, to) { x, z ->
+			val cx = x shr 4
+			val cz = z shr 4
 			val chunkKey = ChunkPos.pack(cx, cz)
-			if (level.chunkSource.getChunkNow(cx, cz) == null) {
+			if (chunkSource.getChunkNow(cx, cz) == null) {
 				noteMissed(level, blast, chunkKey, DeferredBlastMath.PASS_CARVE, from)
-				continue
+			} else if (!skipsMissed(blast, chunkKey, DeferredBlastMath.PASS_CARVE)) {
+				byChunk.getOrPut(chunkKey) { ColBuf() }.add(x, z)
 			}
-			if (skipsMissed(blast, chunkKey, DeferredBlastMath.PASS_CARVE)) continue
-			byChunk.getOrPut(chunkKey) { ArrayList() }.add(col)
 		}
 		var dugBlocks = 0
 		var bakedBlocks = 0
@@ -336,10 +362,8 @@ object BlastDestruction {
 		val magma = Blocks.MAGMA_BLOCK.defaultBlockState()
 		val obsidian = Blocks.OBSIDIAN.defaultBlockState()
 		val mutablePos = BlockPos.MutableBlockPos()
-		val chunkSource = level.chunkSource
-		for ((_, cols) in byChunk) {
-			val first = cols[0]
-			val chunk = chunkSource.getChunkNow(first.x shr 4, first.z shr 4) ?: continue
+		for ((chunkKey, cols) in byChunk) {
+			val chunk = chunkSource.getChunkNow(ChunkPos.getX(chunkKey), ChunkPos.getZ(chunkKey)) ?: continue
 			val sections = chunk.sections
 			val wasEmpty = BooleanArray(sections.size) { sections[it].hasOnlyAir() }
 			val minY = chunk.minY
@@ -348,26 +372,17 @@ object BlastDestruction {
 			val highestFilledY = if (highestSec < 0) minY - 1 else (chunk.getSectionYFromSectionIndex(highestSec) shl 4) + 15
 			var changedHere = 0
 
-			fun write(x: Int, y: Int, z: Int, secIdx: Int, state: BlockState, old: BlockState) {
-				val lx = x and 15
-				val lz = z and 15
-				mutablePos.set(x, y, z)
-				if (old.hasBlockEntity()) chunk.removeBlockEntity(mutablePos)
-				sections[secIdx].setBlockState(lx, y and 15, lz, state, false)
-				WorldOps.updateChunkHeightmaps(chunk, lx, y, lz, state)
-				chunkSource.blockChanged(mutablePos)
-				changedHere++
-			}
-
-			for (col in cols) {
-				val x = col.x
-				val z = col.z
+			for (ci in 0 until cols.count) {
+				val x = cols.x(ci)
+				val z = cols.z(ci)
 				val lx = x and 15
 				val lz = z and 15
 				val r = BlastMath.columnDistance(center, x, z)
 				val rough = BlastMath.unit(BlastMath.mix(Int3(x, 7, z), blastId), 0uL)
 				val (low, high) = BlastMath.craterSpan(r, radius, center[1], rough, floorY) ?: continue
 
+				var colClearedLo = Int.MAX_VALUE
+				var colClearedHi = Int.MIN_VALUE
 				val carveLow = max(low, minY)
 				val carveHigh = min(high, highestFilledY)
 				if (carveLow <= carveHigh) {
@@ -378,8 +393,11 @@ object BlastDestruction {
 						for (y in max(carveLow, secMinY)..min(carveHigh, secMinY + 15)) {
 							val old = sec.getBlockState(lx, y and 15, lz)
 							if (old.isAir) continue
-							write(x, y, z, secIdx, air, old)
+							WorldOps.writeSectionBlockRaw(level, chunk, x, y, z, air, old, mutablePos)
+							changedHere++
 							dugBlocks++
+							if (y < colClearedLo) colClearedLo = y
+							if (y > colClearedHi) colClearedHi = y
 						}
 					}
 				}
@@ -395,7 +413,8 @@ object BlastDestruction {
 					val secIdx = chunk.getSectionIndex(low - 1)
 					val belowState = sections[secIdx].getBlockState(lx, (low - 1) and 15, lz)
 					if (belowState.`is`(BlockTags.BASE_STONE_OVERWORLD)) {
-						write(x, low - 1, z, secIdx, core, belowState)
+						WorldOps.writeSectionBlockRaw(level, chunk, x, low - 1, z, core, belowState, mutablePos)
+						changedHere++
 					}
 				}
 				for (y in max(low - 2, minY)..min(low - 1, maxY)) {
@@ -404,9 +423,17 @@ object BlastDestruction {
 					if (st.isAir) continue
 					val turned = WorldOps.heatResult(st) ?: continue
 					if (turned != st) {
-						write(x, y, z, secIdx, turned, st)
+						WorldOps.writeSectionBlockRaw(level, chunk, x, y, z, turned, st, mutablePos)
+						changedHere++
 						bakedBlocks++
+						if (turned.isAir) {
+							if (y < colClearedLo) colClearedLo = y
+							if (y > colClearedHi) colClearedHi = y
+						}
 					}
+				}
+				if (colClearedLo <= colClearedHi) {
+					WorldOps.refreshColumnHeightmapsCleared(chunk, lx, lz, colClearedLo, colClearedHi)
 				}
 			}
 			if (changedHere > 0) WorldOps.finishChunkSectionBatch(level, chunk, wasEmpty)
@@ -419,36 +446,34 @@ object BlastDestruction {
 	fun scorchRing(level: ServerLevel, blast: BlastState, from: Double, to: Double) {
 		val radius = BlastMath.craterRadius(blast.yieldTnt)
 		val blastId = blast.id.toULong()
-		val byChunk = LinkedHashMap<Long, MutableList<Int2>>()
+		val byChunk = LinkedHashMap<Long, ColBuf>()
 		val chunkSource = level.chunkSource
-		for (col in BlastMath.ringColumns(blast.center, from, to)) {
-			val cx = col.x shr 4
-			val cz = col.z shr 4
+		BlastMath.forEachRingColumn(blast.center, from, to) { x, z ->
+			val cx = x shr 4
+			val cz = z shr 4
 			val chunkKey = ChunkPos.pack(cx, cz)
 			if (chunkSource.getChunkNow(cx, cz) == null) {
 				noteMissed(level, blast, chunkKey, DeferredBlastMath.PASS_SCORCH, from)
-				continue
+			} else if (!skipsMissed(blast, chunkKey, DeferredBlastMath.PASS_SCORCH)) {
+				byChunk.getOrPut(chunkKey) { ColBuf() }.add(x, z)
 			}
-			if (skipsMissed(blast, chunkKey, DeferredBlastMath.PASS_SCORCH)) continue
-			byChunk.getOrPut(chunkKey) { ArrayList() }.add(col)
 		}
 		if (byChunk.isEmpty()) return
 
 		val air = Blocks.AIR.defaultBlockState()
 		val coarseDirt = Blocks.COARSE_DIRT.defaultBlockState()
 		val mutablePos = BlockPos.MutableBlockPos()
-		for ((_, cols) in byChunk) {
-			val first = cols[0]
-			val chunk = chunkSource.getChunkNow(first.x shr 4, first.z shr 4) ?: continue
+		for ((chunkKey, cols) in byChunk) {
+			val chunk = chunkSource.getChunkNow(ChunkPos.getX(chunkKey), ChunkPos.getZ(chunkKey)) ?: continue
 			val sections = chunk.sections
 			val wasEmpty = BooleanArray(sections.size) { sections[it].hasOnlyAir() }
 			val minY = chunk.minY
 			val maxY = chunk.maxY
 			var changedHere = 0
 
-			for (col in cols) {
-				val x = col.x
-				val z = col.z
+			for (ci in 0 until cols.count) {
+				val x = cols.x(ci)
+				val z = cols.z(ci)
 				val r = BlastMath.columnDistance(blast.center, x, z)
 				val chance = (1.0 - (r - radius) / (radius * 0.8)).coerceIn(0.0, 1.0)
 				if (BlastMath.unit(BlastMath.mix(Int3(x, 9, z), blastId), 0uL) >= chance) continue
@@ -480,35 +505,33 @@ object BlastDestruction {
 		val radius = BlastMath.craterRadius(blast.yieldTnt)
 		if (BlastMath.rimPeak(radius) <= 0.0) return
 		val blastId = blast.id.toULong()
-		val byChunk = LinkedHashMap<Long, MutableList<Int2>>()
+		val byChunk = LinkedHashMap<Long, ColBuf>()
 		val chunkSource = level.chunkSource
-		for (col in BlastMath.ringColumns(blast.center, from, to)) {
-			val cx = col.x shr 4
-			val cz = col.z shr 4
+		BlastMath.forEachRingColumn(blast.center, from, to) { x, z ->
+			val cx = x shr 4
+			val cz = z shr 4
 			val chunkKey = ChunkPos.pack(cx, cz)
 			if (chunkSource.getChunkNow(cx, cz) == null) {
 				noteMissed(level, blast, chunkKey, DeferredBlastMath.PASS_RIM, from)
-				continue
+			} else if (!skipsMissed(blast, chunkKey, DeferredBlastMath.PASS_RIM)) {
+				byChunk.getOrPut(chunkKey) { ColBuf() }.add(x, z)
 			}
-			if (skipsMissed(blast, chunkKey, DeferredBlastMath.PASS_RIM)) continue
-			byChunk.getOrPut(chunkKey) { ArrayList() }.add(col)
 		}
 		if (byChunk.isEmpty()) return
 
 		var piled = 0
 		val mutablePos = BlockPos.MutableBlockPos()
-		for ((_, cols) in byChunk) {
-			val first = cols[0]
-			val chunk = chunkSource.getChunkNow(first.x shr 4, first.z shr 4) ?: continue
+		for ((chunkKey, cols) in byChunk) {
+			val chunk = chunkSource.getChunkNow(ChunkPos.getX(chunkKey), ChunkPos.getZ(chunkKey)) ?: continue
 			val sections = chunk.sections
 			val wasEmpty = BooleanArray(sections.size) { sections[it].hasOnlyAir() }
 			val minY = chunk.minY
 			val maxY = chunk.maxY
 			var changedHere = 0
 
-			for (col in cols) {
-				val x = col.x
-				val z = col.z
+			for (ci in 0 until cols.count) {
+				val x = cols.x(ci)
+				val z = cols.z(ci)
 				val dx = x.toDouble() + 0.5 - blast.center[0]
 				val dz = z.toDouble() + 0.5 - blast.center[2]
 				val seed = BlastMath.mix(Int3(x, 21, z), blastId)
@@ -541,6 +564,8 @@ object BlastDestruction {
 				val rFill = BlastMath.unit(seed, 1uL)
 				val fill = RIM_PALETTE[if (rFill < 0.40) 1 else if (rFill < 0.70) 0 else if (rFill < 0.90) 2 else 3]
 
+				var topPlacedY = Int.MIN_VALUE
+				var topPlacedState: BlockState? = null
 				for (dy in 1..height) {
 					val y = ground + dy
 					if (y !in minY..maxY) continue
@@ -551,10 +576,15 @@ object BlastDestruction {
 						existing.`is`(BlockTags.REPLACEABLE)
 					if (canOverwrite) {
 						val target = if (dy == height) cap else fill
-						WorldOps.writeSectionBlock(level, chunk, x, y, z, target, existing, mutablePos)
+						WorldOps.writeSectionBlockRaw(level, chunk, x, y, z, target, existing, mutablePos)
 						changedHere++
 						piled++
+						topPlacedY = y
+						topPlacedState = target
 					}
+				}
+				if (topPlacedState != null) {
+					WorldOps.updateChunkHeightmaps(chunk, lx, topPlacedY, lz, topPlacedState)
 				}
 			}
 			if (changedHere > 0) WorldOps.finishChunkSectionBatch(level, chunk, wasEmpty)
@@ -632,20 +662,17 @@ object BlastDestruction {
 		to: Double,
 	): List<Impact> {
 		val impacts = mutableListOf<Impact>()
-		val columns = BlastMath.ringColumns(blast.center, from, to)
-		if (columns.isEmpty()) return impacts
 		val chunkSource = level.chunkSource
-		val byChunk = LinkedHashMap<Long, MutableList<Int2>>()
-		for (col in columns) {
-			val cx = col.x shr 4
-			val cz = col.z shr 4
+		val byChunk = LinkedHashMap<Long, ColBuf>()
+		BlastMath.forEachRingColumn(blast.center, from, to) { x, z ->
+			val cx = x shr 4
+			val cz = z shr 4
 			val chunkKey = ChunkPos.pack(cx, cz)
 			if (chunkSource.getChunkNow(cx, cz) == null) {
 				noteMissed(level, blast, chunkKey, DeferredBlastMath.PASS_LIFT, from)
-				continue
+			} else if (!skipsMissed(blast, chunkKey, DeferredBlastMath.PASS_LIFT)) {
+				byChunk.getOrPut(chunkKey) { ColBuf() }.add(x, z)
 			}
-			if (skipsMissed(blast, chunkKey, DeferredBlastMath.PASS_LIFT)) continue
-			byChunk.getOrPut(chunkKey) { ArrayList() }.add(col)
 		}
 		if (byChunk.isEmpty()) return impacts
 
@@ -656,8 +683,6 @@ object BlastDestruction {
 		val air = Blocks.AIR.defaultBlockState()
 		val covers = Array(BlastConstants.LIFT_DEPTH) { Cover.HARD }
 		val states = arrayOfNulls<BlockState>(BlastConstants.LIFT_DEPTH)
-		val names = Array(BlastConstants.LIFT_DEPTH) { "" }
-		val coversList = covers.asList()
 		val mutablePos = BlockPos.MutableBlockPos()
 
 		fun nearestDist(x: Double, z: Double): Double {
@@ -672,9 +697,8 @@ object BlastDestruction {
 		}
 
 		var dustPuffs = 0
-		for ((_, cols) in byChunk) {
-			val first = cols[0]
-			val chunk = chunkSource.getChunkNow(first.x shr 4, first.z shr 4) ?: continue
+		for ((chunkKey, cols) in byChunk) {
+			val chunk = chunkSource.getChunkNow(ChunkPos.getX(chunkKey), ChunkPos.getZ(chunkKey)) ?: continue
 			val sections = chunk.sections
 			val wasEmpty = BooleanArray(sections.size) { sections[it].hasOnlyAir() }
 			val minY = chunk.minY
@@ -683,9 +707,9 @@ object BlastDestruction {
 			val highestFilledY = if (highestSec < 0) minY - 1 else (chunk.getSectionYFromSectionIndex(highestSec) shl 4) + 15
 			var changedHere = 0
 
-			for (col in cols) {
-				val x = col.x
-				val z = col.z
+			for (ci in 0 until cols.count) {
+				val x = cols.x(ci)
+				val z = cols.z(ci)
 				val lx = x and 15
 				val lz = z and 15
 				val r = BlastMath.columnDistance(blast.center, x, z)
@@ -712,26 +736,37 @@ object BlastDestruction {
 
 				val top = chunk.getHeight(Heightmap.Types.WORLD_SURFACE, lx, lz) + 1
 				val bottom = top - BlastConstants.LIFT_DEPTH
-				for (idx in 0 until BlastConstants.LIFT_DEPTH) {
+				// Top-down early-stop: halt immediately at the first resisting block instead of scanning 40 blocks.
+				var low = 0
+				var high = Int.MIN_VALUE
+				for (idx in (BlastConstants.LIFT_DEPTH - 1) downTo 0) {
 					val y = bottom + idx
-					if (y !in minY..maxY) {
-						states[idx] = null
-						names[idx] = ""
-						covers[idx] = Cover.HARD
-					} else if (y > highestFilledY) {
+					if (y !in minY..maxY) break
+					if (y > highestFilledY) {
 						states[idx] = air
-						names[idx] = "minecraft:air"
 						covers[idx] = Cover.AIR
-					} else {
-						val st = sections[chunk.getSectionIndex(y)].getBlockState(lx, y and 15, lz)
-						states[idx] = st
-						val nm = WorldOps.blockName(st)
-						names[idx] = nm
-						covers[idx] = BlastMath.coverOf(nm)
+						continue
+					}
+					val st = sections[chunk.getSectionIndex(y)].getBlockState(lx, y and 15, lz)
+					val cover = WorldOps.coverOf(st)
+					states[idx] = st
+					covers[idx] = cover
+					when (cover.kind) {
+						CoverKind.AIR -> {}
+						CoverKind.FLUID, CoverKind.HARD -> break
+						CoverKind.BREAKS -> {
+							if (cover.breakTier == BlastConstants.SOIL && !blast.buried) break
+							if (push >= tuning.breaksAt[cover.breakTier]) {
+								if (high == Int.MIN_VALUE) high = y
+								low = y
+								if (cover.breakTier == BlastConstants.SOIL) break
+							} else {
+								break
+							}
+						}
 					}
 				}
-				val span = BlastMath.tornOff(coversList, top, push, tuning, blast.buried)
-				if (span == null) {
+				if (high == Int.MIN_VALUE) {
 					if (near <= 96.0 && dustPuffs < BlastConstants.LIFT_PUFFS &&
 						((x * 73856093 xor z * 19349663 xor blast.ticks) and 7) == 0
 					) {
@@ -748,15 +783,15 @@ object BlastDestruction {
 					continue
 				}
 
-				val (low, high) = span
 				for (y in low..high) {
 					if (y !in minY..maxY) continue
 					val idx = y - bottom
 					val old = states[idx] ?: continue
 					if (old.isAir) continue
-					WorldOps.writeSectionBlock(level, chunk, x, y, z, air, old, mutablePos)
+					WorldOps.writeSectionBlockRaw(level, chunk, x, y, z, air, old, mutablePos)
 					changedHere++
 				}
+				WorldOps.refreshColumnHeightmapsCleared(chunk, lx, lz, low, high)
 
 				if (near > BlastConstants.SEEN_FLYING) continue
 
@@ -768,7 +803,7 @@ object BlastDestruction {
 					if (idx !in covers.indices) continue
 					if (covers[idx].kind == CoverKind.AIR) continue
 					val st = states[idx] ?: continue
-					val name = names[idx]
+					val name = WorldOps.blockName(st)
 					val allowFly = if (blast.buried) {
 						BlastMath.mayFly(name) &&
 							(BlastMath.isLightBlock(name) || covers[idx].breakTier == BlastConstants.SOIL)
@@ -843,18 +878,18 @@ object BlastDestruction {
 		val blastId = blast.id.toULong()
 		var tried = 0
 		var lit = 0
-		for (col in BlastMath.ringColumns(blast.center, from, to)) {
-			val cx = col.x shr 4
-			val cz = col.z shr 4
+		val chunkSource = level.chunkSource
+		BlastMath.forEachRingColumn(blast.center, from, to) { x, z ->
+			val cx = x shr 4
+			val cz = z shr 4
 			val chunkKey = ChunkPos.pack(cx, cz)
-			if (level.chunkSource.getChunkNow(cx, cz) == null) {
+			if (chunkSource.getChunkNow(cx, cz) == null) {
 				noteMissed(level, blast, chunkKey, DeferredBlastMath.PASS_IGNITE, from)
-				continue
+			} else if (!skipsMissed(blast, chunkKey, DeferredBlastMath.PASS_IGNITE)) {
+				val (t, l) = igniteColumn(level, blast.center, blastId, reach, x, z)
+				tried += t
+				lit += l
 			}
-			if (skipsMissed(blast, chunkKey, DeferredBlastMath.PASS_IGNITE)) continue
-			val (t, l) = igniteColumn(level, blast.center, blastId, reach, col.x, col.z)
-			tried += t
-			lit += l
 		}
 		if (tried > 0) {
 			WorldOps.debug { "ignite ${from.toInt()}..${to.toInt()}: $tried tried, $lit lit" }
@@ -1048,7 +1083,7 @@ object BlastDestruction {
 				val r = BlastMath.columnDistance(center, x, z)
 				if (r < minR || r > maxR) continue
 				if (done > 0.0 && r <= done) continue
-				val torn = liftClearColumn(
+				cleared += liftClearColumn(
 					level,
 					center,
 					blastId,
@@ -1058,9 +1093,6 @@ object BlastDestruction {
 					x,
 					z,
 				)
-				if (torn != null) {
-					cleared += torn.high - torn.low + 1
-				}
 			}
 		}
 		return cleared

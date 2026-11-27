@@ -1,6 +1,8 @@
 package dev.realistictnt
 
 import dev.realistictnt.core.BlastConfig
+import dev.realistictnt.core.BlastMath
+import dev.realistictnt.core.Cover
 import dev.realistictnt.core.Int3
 import dev.realistictnt.mixin.FallingBlockEntityInvoker
 import net.minecraft.core.BlockPos
@@ -64,7 +66,18 @@ object WorldOps {
 		}
 	}
 
-	fun writeSectionBlock(
+	fun refreshColumnHeightmapsCleared(chunk: LevelChunk, lx: Int, lz: Int, lowY: Int, highY: Int) {
+		val air = Blocks.AIR.defaultBlockState()
+		for (type in HEIGHTMAP_TYPES) {
+			val hm = chunk.getOrCreateHeightmapUnprimed(type)
+			val topTaken = hm.getHighestTaken(lx, lz)
+			if (topTaken in lowY..highY) {
+				hm.update(lx, topTaken, lz, air)
+			}
+		}
+	}
+
+	fun writeSectionBlockRaw(
 		level: ServerLevel,
 		chunk: LevelChunk,
 		x: Int,
@@ -83,8 +96,21 @@ object WorldOps {
 		}
 		val secIdx = chunk.getSectionIndex(y)
 		chunk.sections[secIdx].setBlockState(lx, ly, lz, state, false)
-		updateChunkHeightmaps(chunk, lx, y, lz, state)
 		level.chunkSource.blockChanged(mutablePos)
+	}
+
+	fun writeSectionBlock(
+		level: ServerLevel,
+		chunk: LevelChunk,
+		x: Int,
+		y: Int,
+		z: Int,
+		state: BlockState,
+		old: BlockState,
+		mutablePos: BlockPos.MutableBlockPos,
+	) {
+		writeSectionBlockRaw(level, chunk, x, y, z, state, old, mutablePos)
+		updateChunkHeightmaps(chunk, x and 15, y, z and 15, state)
 	}
 
 	fun finishChunkSectionBatch(level: ServerLevel, chunk: LevelChunk, wasEmpty: BooleanArray) {
@@ -108,10 +134,16 @@ object WorldOps {
 	}
 
 	/** Claude M18: registry id strings cached per Block (was a fresh toString() on every block read). */
-	private val blockNames = java.util.concurrent.ConcurrentHashMap<Block, String>()
+	private val blockNames = ConcurrentHashMap<Block, String>()
 
 	fun blockName(state: BlockState): String =
 		blockNames.getOrPut(state.block) { BuiltInRegistries.BLOCK.getKey(state.block).toString() }
+
+	/** Direct Block -> Cover cache avoiding String->Cover lookups on every scanned block. */
+	private val blockCovers = ConcurrentHashMap<Block, Cover>()
+
+	fun coverOf(state: BlockState): Cover =
+		blockCovers.getOrPut(state.block) { BlastMath.coverOf(blockName(state)) }
 
 	fun blockState(level: ServerLevel, x: Int, y: Int, z: Int): BlockState? {
 		val chunk = level.chunkSource.getChunkNow(x shr 4, z shr 4) ?: return null
