@@ -12,6 +12,10 @@ object BlastConstants {
 	const val SHOCK_DAMAGE: Float = 32.0f
 	const val SHOCK_PUSH: Double = 1.3
 	const val CARVE_PER_TICK: Double = 6000.0
+
+	/** Claude M18: milliseconds per tick all live big blasts together aim to spend on their ring passes. */
+	const val BLAST_TICK_BUDGET_MS: Double = 25.0
+	const val MIN_WORK_SCALE: Double = 0.02
 	const val EJECTA_PER_TICK: Int = 5
 	const val LIFT_YIELD: Float = 4.0f
 	const val LIFT_PUSH: Double = 0.5
@@ -22,11 +26,9 @@ object BlastConstants {
 	const val DEFAULT_MAX_THROW_SPEED: Double = 1.6
 	const val MUSHROOM_MIN_YIELD: Float = 1000.0f
 	const val MUSHROOM_FULL_YIELD: Float = 5000.0f
-	const val CLOUD_PUSH_MIN_YIELD: Float = 1000.0f
 	const val DEFAULT_TSUNAMI: Boolean = true
 	const val DEFAULT_TSUNAMI_FLOOD: Boolean = true
 	const val DEFAULT_TSUNAMI_SHADER: Boolean = true
-	const val DEFAULT_VOLUMETRIC_CLOUDS: Boolean = true
 	const val TSUNAMI_MIN_YIELD: Float = 10.0f
 	const val TSUNAMI_MAX_HEIGHT: Int = 18
 	const val TSUNAMI_SECTORS: Int = 72

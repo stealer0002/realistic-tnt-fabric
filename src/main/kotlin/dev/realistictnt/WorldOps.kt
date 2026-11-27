@@ -49,11 +49,14 @@ object WorldOps {
 		val chunk = level.chunkSource.getChunkNow(x shr 4, z shr 4) ?: return ""
 		val pos = BlockPos(x, y, z)
 		if (!level.isInWorldBounds(pos)) return ""
-		return BuiltInRegistries.BLOCK.getKey(chunk.getBlockState(pos).block).toString()
+		return blockName(chunk.getBlockState(pos))
 	}
 
+	/** Claude M18: registry id strings cached per Block (was a fresh toString() on every block read). */
+	private val blockNames = java.util.concurrent.ConcurrentHashMap<Block, String>()
+
 	fun blockName(state: BlockState): String =
-		BuiltInRegistries.BLOCK.getKey(state.block).toString()
+		blockNames.getOrPut(state.block) { BuiltInRegistries.BLOCK.getKey(state.block).toString() }
 
 	fun blockState(level: ServerLevel, x: Int, y: Int, z: Int): BlockState? {
 		val chunk = level.chunkSource.getChunkNow(x shr 4, z shr 4) ?: return null
@@ -96,6 +99,21 @@ object WorldOps {
 			chunk.removeBlockEntity(pos)
 		}
 		return level.setBlock(pos, state, flags)
+	}
+
+	/**
+	 * Claude M18: like [setBlockStandard], but only notifies neighbours when every neighbouring column is
+	 * in a loaded chunk. A neighbour/shape update that reaches an unloaded chunk makes the server load
+	 * (or generate) it synchronously inside the tick: the fire ring of a 100k blast froze one tick for
+	 * 3.4 s that way. onPlace still runs, so fire and water still schedule their own ticks.
+	 */
+	fun setBlockLoadSafe(level: ServerLevel, x: Int, y: Int, z: Int, state: BlockState): Boolean {
+		val cs = level.chunkSource
+		val edgesLoaded = cs.getChunkNow((x - 1) shr 4, z shr 4) != null &&
+			cs.getChunkNow((x + 1) shr 4, z shr 4) != null &&
+			cs.getChunkNow(x shr 4, (z - 1) shr 4) != null &&
+			cs.getChunkNow(x shr 4, (z + 1) shr 4) != null
+		return if (edgesLoaded) setBlockStandard(level, x, y, z, state) else setBlockNoNotify(level, x, y, z, state)
 	}
 
 	fun setBlockStandard(level: ServerLevel, x: Int, y: Int, z: Int, state: BlockState): Boolean {

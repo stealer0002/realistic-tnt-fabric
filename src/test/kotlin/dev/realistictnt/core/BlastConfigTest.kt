@@ -14,9 +14,8 @@ class BlastConfigTest {
 				"KNOCKBACK = 0\nMAX_FALLING = 512\nTNT_FLASH = 0\nTNT_DISTORTION = 1.5\nTNT_DETAIL = 2\n" +
 				"DEFERRED_CHUNKS = false\nDEBRIS_PERCENT = 25\nLIFT_THROWS = 48\n" +
 				"MAX_THROW_SPEED = 1.25\nMUSHROOM_MIN_YIELD = 500\nMUSHROOM_FULL_YIELD = 2000\n" +
-				"CLOUD_PUSH_MIN_YIELD = 1500\n" +
 				"TSUNAMI = false\nTSUNAMI_MIN_YIELD = 25\nTSUNAMI_MAX_HEIGHT = 12\nTSUNAMI_FLOOD = false\n" +
-				"TSUNAMI_SHADER = false\nVOLUMETRIC_CLOUDS = false"
+				"TSUNAMI_SHADER = false\nVOLUMETRIC_CLOUDS = false\nCLOUD_PUSH_MIN_YIELD = 1500"
 		)
 		assertEquals(20.0f, config.escapeSpeed)
 		assertEquals(900, config.maxFold)
@@ -36,13 +35,11 @@ class BlastConfigTest {
 		assertEquals(1.25, config.maxThrowSpeed)
 		assertEquals(500.0f, config.mushroomMinYield)
 		assertEquals(2000.0f, config.mushroomFullYield)
-		assertEquals(1500.0f, config.cloudPushMinYield)
 		assertFalse(config.tsunami)
 		assertEquals(25.0f, config.tsunamiMinYield)
 		assertEquals(12, config.tsunamiMaxHeight)
 		assertFalse(config.tsunamiFlood)
 		assertFalse(config.tsunamiShader)
-		assertFalse(config.volumetricClouds)
 	}
 
 	@Test
@@ -73,13 +70,11 @@ class BlastConfigTest {
 		assertEquals(1.6, config.maxThrowSpeed)
 		assertEquals(1000.0f, config.mushroomMinYield)
 		assertEquals(5000.0f, config.mushroomFullYield)
-		assertEquals(1000.0f, config.cloudPushMinYield)
 		assertTrue(config.tsunami)
 		assertEquals(10.0f, config.tsunamiMinYield)
 		assertEquals(18, config.tsunamiMaxHeight)
 		assertTrue(config.tsunamiFlood)
 		assertTrue(config.tsunamiShader)
-		assertTrue(config.volumetricClouds)
 		assertTrue(BlastConfig.DEFAULTS.fire)
 	}
 }

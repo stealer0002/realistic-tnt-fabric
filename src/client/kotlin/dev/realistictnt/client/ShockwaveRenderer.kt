@@ -46,17 +46,15 @@ object ShockwaveRenderer {
 		)
 		.build()
 
-	// 4x mat4 (256 B) + 43x vec4 (688 B) = 944 bytes. The vec4 count, the write order in renderInternal
+	// 4x mat4 (256 B) + 35x vec4 (560 B) = 816 bytes. The vec4 count, the write order in renderInternal
 	// and the ShockwaveUniforms block in shockwave.fsh must change together (a mismatch fails silently:
 	// the pipeline just falls back to the Layer 1 effects).
-	private const val UBO_VEC4S: Int = 43
+	private const val UBO_VEC4S: Int = 35
 	private val UBO_SIZE: Int = Std140SizeCalculator().apply {
 		repeat(4) { putMat4f() }
 		repeat(UBO_VEC4S) { putVec4() }
 	}.get()
 
-	/** Weather-deck noise: 18 cells per 4096 blocks, its x/z period (see TNT_DECK_PERIOD in the shader). */
-	private const val DECK_PERIOD_CELLS: Double = 18.0
 	private var frameIndex: Int = 0
 
 	private var scratchTex: GpuTexture? = null
@@ -77,16 +75,6 @@ object ShockwaveRenderer {
 
 	private val invViewRot = Matrix4f()
 	private val invProj = Matrix4f()
-
-	@JvmStatic
-	fun shouldHideVanillaClouds(): Boolean {
-		if (!compiledReady || !BlastConfig.get().volumetricClouds) return false
-		val client = Minecraft.getInstance()
-		val level = client.level ?: return false
-		if (client.options.getCloudStatus() == CloudStatus.OFF) return false
-		if (!lastSkyboxOverworld && level.dimension().identifier().path != "overworld") return false
-		return lastSkyboxOverworld
-	}
 
 	@JvmStatic
 	fun onShadersReloaded() {
@@ -123,13 +111,11 @@ object ShockwaveRenderer {
 		val skyState = levelState.skyRenderState
 		val isOverworldSky = skyState.skybox == DimensionType.Skybox.OVERWORLD
 		lastSkyboxOverworld = isOverworldSky
-		val cloudsEnabled = tuning.volumetricClouds &&
-			isOverworldSky &&
-			client.options.getCloudStatus() != CloudStatus.OFF
-
+		// Claude M18: the volumetric weather clouds are gone, so with no blast and no tsunami the pass
+		// (and its full-screen colour copy) is skipped entirely and vanilla clouds draw as usual.
 		val hasBlasts = ClientBlastManager.hasActiveBlasts(dimension)
 		val hasTsunamis = tuning.tsunamiShader && ClientBlastManager.hasActiveTsunamis(dimension)
-		if (!hasBlasts && !hasTsunamis && !cloudsEnabled) return
+		if (!hasBlasts && !hasTsunamis) return
 
 		val compiled: CompiledRenderPipeline = try {
 			RenderSystem.getCompiledPipelineNullable(PIPELINE)
@@ -156,7 +142,7 @@ object ShockwaveRenderer {
 		}
 
 		try {
-			renderInternal(gameRenderer, levelState, effectiveProj, dimension, compiled, cloudsEnabled)
+			renderInternal(gameRenderer, levelState, effectiveProj, dimension, compiled)
 		} catch (t: Throwable) {
 			if (!failedLogged) {
 				failedLogged = true
@@ -176,7 +162,6 @@ object ShockwaveRenderer {
 		effectiveProj: Matrix4f,
 		dimension: String,
 		compiled: CompiledRenderPipeline,
-		cloudsEnabled: Boolean,
 	) {
 		val target = gameRenderer.mainRenderTarget()
 		val colorTex = target.getColorTexture() ?: return
@@ -224,16 +209,6 @@ object ShockwaveRenderer {
 			emptyList()
 		}
 
-		val worldTimeSecs = (((levelState.gameTime % 720000L).toFloat() + levelState.worldPartialTicks) / 20.0f)
-		val cloudStrength = if (cloudsEnabled) 1.0f else 0.0f
-		val rainLevel = (1.0f - skyState.rainBrightness).coerceIn(0.0f, 1.0f)
-		val rawCloudY = levelState.cloudHeight
-		val cloudBaseY = if (rawCloudY.isFinite() && rawCloudY > 0.0f) rawCloudY else 192.0f
-		val activeCloudWaves = if (cloudsEnabled) {
-			ClientBlastManager.activeCloudWaves(dimension, maxSlots = 4)
-		} else {
-			emptyList()
-		}
 
 		val ubo = ring.currentBuffer()
 		ubo.map(false, true).use { mapped ->
@@ -263,8 +238,8 @@ object ShockwaveRenderer {
 					builder.putVec4(v[0], v[1], v[2], v[3])
 				}
 			}
-			// CloudParams (vec4 #12)
-			builder.putVec4(worldTimeSecs, cloudStrength, rainLevel, cloudBaseY)
+			// CloudParams (vec4 #12): reserved, the volumetric weather clouds were removed (Claude M18)
+			builder.putVec4(0.0f, 0.0f, 0.0f, 0.0f)
 			// Tsunami slots (vec4 #13..#34, 11 vec4 per slot)
 			for (slot in 0 until 2) {
 				val entry = activeWaves.getOrNull(slot)
@@ -310,30 +285,9 @@ object ShockwaveRenderer {
 					}
 				}
 			}
-			// Persistent cloud waves (vec4 #35..#42, 2 vec4 per slot)
-			for (slot in 0 until 4) {
-				val entry = activeCloudWaves.getOrNull(slot)
-				if (entry == null) {
-					builder.putVec4(0.0f, 0.0f, 0.0f, 0.0f)
-					builder.putVec4(0.0f, 0.0f, 0.0f, 0.0f)
-				} else {
-					val (cw, ageSecs) = entry
-					builder.putVec4(
-						(cw.origin[0] - camPos.x).toFloat(),
-						(cw.origin[1] - camPos.y).toFloat(),
-						(cw.origin[2] - camPos.z).toFloat(),
-						ageSecs,
-					)
-					builder.putVec4(cw.size, cw.seed, cw.holdSecs, cw.totalSecs)
-				}
-			}
-			// CloudDrift (vec4 #43): drift of the weather deck in noise cells, wrapped here in double
-			// precision on the noise period so the deck never jumps; w = frame index for the jitter.
-			val gameSecs = (levelState.gameTime.toDouble() + levelState.worldPartialTicks.toDouble()) / 20.0
-			val driftX = (gameSecs * 0.0085) % DECK_PERIOD_CELLS
-			val driftZ = (gameSecs * 0.0022) % DECK_PERIOD_CELLS
+			// CloudDrift (vec4 #35): w = frame index for the per-frame jitter of the marches.
 			frameIndex = (frameIndex + 1) and 1023
-			builder.putVec4(driftX.toFloat(), driftZ.toFloat(), 0.0f, frameIndex.toFloat())
+			builder.putVec4(0.0f, 0.0f, 0.0f, frameIndex.toFloat())
 			builder.get()
 		}
 

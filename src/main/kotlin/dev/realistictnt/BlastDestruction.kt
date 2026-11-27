@@ -151,95 +151,6 @@ object BlastDestruction {
 		Blocks.COBBLESTONE.defaultBlockState(),
 	)
 
-	private fun carveColumn(
-		level: ServerLevel,
-		chunk: LevelChunk,
-		mutablePos: BlockPos.MutableBlockPos,
-		highestFilledY: Int,
-		center: DoubleArray,
-		blastId: ULong,
-		yieldTnt: Float,
-		radius: Double,
-		floorY: Int,
-		x: Int,
-		z: Int,
-	): Pair<Int, Int> {
-		val air = Blocks.AIR.defaultBlockState()
-		val magma = Blocks.MAGMA_BLOCK.defaultBlockState()
-		val obsidian = Blocks.OBSIDIAN.defaultBlockState()
-		val fused = yieldTnt >= BlastConstants.GLASS_YIELD
-		val r = BlastMath.columnDistance(center, x, z)
-		val rough = BlastMath.unit(BlastMath.mix(Int3(x, 7, z), blastId), 0uL)
-		val (low, high) = BlastMath.craterSpan(r, radius, center[1], rough, floorY) ?: return 0 to 0
-
-		val minY = chunk.minY
-		val maxY = chunk.maxY
-		val lx = x and 15
-		val lz = z and 15
-		var dugBlocks = 0
-		var bakedBlocks = 0
-
-		val carveLow = max(low, minY)
-		val carveHigh = min(high, highestFilledY)
-		if (carveLow <= carveHigh) {
-			val startSec = chunk.getSectionIndex(carveLow)
-			val endSec = chunk.getSectionIndex(carveHigh)
-			for (secIdx in startSec..endSec) {
-				val sec = chunk.getSection(secIdx)
-				if (sec.hasOnlyAir()) continue
-				val secMinY = chunk.getSectionYFromSectionIndex(secIdx) shl 4
-				val y0 = max(carveLow, secMinY)
-				val y1 = min(carveHigh, secMinY + 15)
-				for (y in y0..y1) {
-					val cur = sec.getBlockState(lx, y and 15, lz)
-					if (cur.isAir) continue
-					mutablePos.set(x, y, z)
-					if (cur.hasBlockEntity()) {
-						chunk.removeBlockEntity(mutablePos)
-					}
-					if (level.setBlock(mutablePos, air, WorldOps.NO_NOTIFY_FLAGS)) {
-						dugBlocks++
-					}
-				}
-			}
-		}
-
-		val melt = BlastMath.unit(BlastMath.mix(Int3(x, 8, z), blastId), 0uL)
-		val core = when {
-			r >= radius * 0.3 -> null
-			melt < 0.3 -> magma
-			fused && melt < 0.5 -> obsidian
-			else -> null
-		}
-		if (core != null && (low - 1) in minY..maxY) {
-			mutablePos.set(x, low - 1, z)
-			val belowState = chunk.getBlockState(mutablePos)
-			if (belowState.`is`(BlockTags.BASE_STONE_OVERWORLD)) {
-				if (belowState.hasBlockEntity()) {
-					chunk.removeBlockEntity(mutablePos)
-				}
-				level.setBlock(mutablePos, core, WorldOps.NO_NOTIFY_FLAGS)
-			}
-		}
-		val bakeStart = max(low - 2, minY)
-		val bakeEnd = min(low - 1, maxY)
-		for (y in bakeStart..bakeEnd) {
-			mutablePos.set(x, y, z)
-			val st = chunk.getBlockState(mutablePos)
-			if (st.isAir) continue
-			val turned = WorldOps.heatResult(st) ?: continue
-			if (turned != st) {
-				if (st.hasBlockEntity()) {
-					chunk.removeBlockEntity(mutablePos)
-				}
-				if (level.setBlock(mutablePos, turned, WorldOps.NO_NOTIFY_FLAGS)) {
-					bakedBlocks++
-				}
-			}
-		}
-		return dugBlocks to bakedBlocks
-	}
-
 	private fun scorchRingColumn(
 		level: ServerLevel,
 		center: DoubleArray,
@@ -353,8 +264,12 @@ object BlastDestruction {
 		val covers = ArrayList<Cover>(BlastConstants.LIFT_DEPTH)
 		val states = ArrayList<BlockState?>(BlastConstants.LIFT_DEPTH)
 		val names = ArrayList<String>(BlastConstants.LIFT_DEPTH)
+		// Claude M18: one chunk lookup and one mutable pos per column instead of per block.
+		val chunk = level.chunkSource.getChunkNow(x shr 4, z shr 4) ?: return null
+		val mpos = BlockPos.MutableBlockPos()
 		for (y in bottom until top) {
-			val st = WorldOps.blockState(level, x, y, z)
+			mpos.set(x, y, z)
+			val st = if (level.isInWorldBounds(mpos)) chunk.getBlockState(mpos) else null
 			states.add(st)
 			if (st == null) {
 				names.add("")
@@ -387,38 +302,148 @@ object BlastDestruction {
 		}
 		val top = WorldOps.surfaceHeight(level, Heightmap.Types.WORLD_SURFACE, x, z) ?: return 1 to 0
 		val st = WorldOps.blockState(level, x, top, z) ?: return 1 to 0
-		val lit = if (st.isAir && WorldOps.setBlockStandard(level, x, top, z, Blocks.FIRE.defaultBlockState())) 1 else 0
+		val lit = if (st.isAir && WorldOps.setBlockLoadSafe(level, x, top, z, Blocks.FIRE.defaultBlockState())) 1 else 0
 		return 1 to lit
 	}
 
+	/**
+	 * Live crater ring. Claude M18: columns are grouped per chunk and written straight into the chunk
+	 * sections (as the deferred carveChunk does), with one heightmap/light refresh per chunk and a
+	 * per-block client notification. level.setBlock per block (light check, heightmaps, block-entity and
+	 * POI bookkeeping for every one of ~160k blocks a tick) cost 100-370 ms a tick on a 100k blast.
+	 */
 	fun carve(level: ServerLevel, dimension: String, blast: BlastState, from: Double, to: Double) {
 		val radius = BlastMath.craterRadius(blast.yieldTnt)
 		val floorY = BlastMath.craterFloor(dimension)
 		val blastId = blast.id.toULong()
-		val mutablePos = BlockPos.MutableBlockPos()
-		var dugBlocks = 0
-		var bakedBlocks = 0
-		for (col in BlastMath.ringColumns(blast.center, from, to)) {
+		val fused = blast.yieldTnt >= BlastConstants.GLASS_YIELD
+		val center = blast.center
+		val byChunk = LinkedHashMap<Long, MutableList<Int2>>()
+		for (col in BlastMath.ringColumns(center, from, to)) {
 			val cx = col.x shr 4
 			val cz = col.z shr 4
 			val chunkKey = ChunkPos.pack(cx, cz)
-			val chunk = level.chunkSource.getChunkNow(cx, cz)
-			if (chunk == null) {
+			if (level.chunkSource.getChunkNow(cx, cz) == null) {
 				noteMissed(level, blast, chunkKey, DeferredBlastMath.PASS_CARVE, from)
 				continue
 			}
 			if (skipsMissed(blast, chunkKey, DeferredBlastMath.PASS_CARVE)) continue
+			byChunk.getOrPut(chunkKey) { ArrayList() }.add(col)
+		}
+		var dugBlocks = 0
+		var bakedBlocks = 0
+		val air = Blocks.AIR.defaultBlockState()
+		val magma = Blocks.MAGMA_BLOCK.defaultBlockState()
+		val obsidian = Blocks.OBSIDIAN.defaultBlockState()
+		val mutablePos = BlockPos.MutableBlockPos()
+		val chunkSource = level.chunkSource
+		for ((_, cols) in byChunk) {
+			val first = cols[0]
+			val chunk = chunkSource.getChunkNow(first.x shr 4, first.z shr 4) ?: continue
+			val sections = chunk.sections
+			val wasEmpty = BooleanArray(sections.size) { sections[it].hasOnlyAir() }
+			val minY = chunk.minY
+			val maxY = chunk.maxY
 			val highestSec = chunk.highestFilledSectionIndex
-			val highestFilledY = if (highestSec < 0) chunk.minY - 1 else (chunk.getSectionYFromSectionIndex(highestSec) shl 4) + 15
-			val (dug, baked) = carveColumn(
-				level, chunk, mutablePos, highestFilledY, blast.center, blastId, blast.yieldTnt, radius, floorY, col.x, col.z
-			)
-			dugBlocks += dug
-			bakedBlocks += baked
+			val highestFilledY = if (highestSec < 0) minY - 1 else (chunk.getSectionYFromSectionIndex(highestSec) shl 4) + 15
+			var changedHere = 0
+
+			fun write(x: Int, y: Int, z: Int, secIdx: Int, state: BlockState, old: BlockState) {
+				mutablePos.set(x, y, z)
+				if (old.hasBlockEntity()) chunk.removeBlockEntity(mutablePos)
+				sections[secIdx].setBlockState(x and 15, y and 15, z and 15, state, false)
+				chunkSource.blockChanged(mutablePos)
+				changedHere++
+			}
+
+			for (col in cols) {
+				val x = col.x
+				val z = col.z
+				val lx = x and 15
+				val lz = z and 15
+				val r = BlastMath.columnDistance(center, x, z)
+				val rough = BlastMath.unit(BlastMath.mix(Int3(x, 7, z), blastId), 0uL)
+				val (low, high) = BlastMath.craterSpan(r, radius, center[1], rough, floorY) ?: continue
+
+				val carveLow = max(low, minY)
+				val carveHigh = min(high, highestFilledY)
+				if (carveLow <= carveHigh) {
+					for (secIdx in chunk.getSectionIndex(carveLow)..chunk.getSectionIndex(carveHigh)) {
+						val sec = sections[secIdx]
+						if (sec.hasOnlyAir()) continue
+						val secMinY = chunk.getSectionYFromSectionIndex(secIdx) shl 4
+						for (y in max(carveLow, secMinY)..min(carveHigh, secMinY + 15)) {
+							val old = sec.getBlockState(lx, y and 15, lz)
+							if (old.isAir) continue
+							write(x, y, z, secIdx, air, old)
+							dugBlocks++
+						}
+					}
+				}
+
+				val melt = BlastMath.unit(BlastMath.mix(Int3(x, 8, z), blastId), 0uL)
+				val core = when {
+					r >= radius * 0.3 -> null
+					melt < 0.3 -> magma
+					fused && melt < 0.5 -> obsidian
+					else -> null
+				}
+				if (core != null && (low - 1) in minY..maxY) {
+					val secIdx = chunk.getSectionIndex(low - 1)
+					val belowState = sections[secIdx].getBlockState(lx, (low - 1) and 15, lz)
+					if (belowState.`is`(BlockTags.BASE_STONE_OVERWORLD)) {
+						write(x, low - 1, z, secIdx, core, belowState)
+					}
+				}
+				for (y in max(low - 2, minY)..min(low - 1, maxY)) {
+					val secIdx = chunk.getSectionIndex(y)
+					val st = sections[secIdx].getBlockState(lx, y and 15, lz)
+					if (st.isAir) continue
+					val turned = WorldOps.heatResult(st) ?: continue
+					if (turned != st) {
+						write(x, y, z, secIdx, turned, st)
+						bakedBlocks++
+					}
+				}
+			}
+			if (changedHere > 0) refreshChunk(level, chunk, wasEmpty, sendLight = true)
 		}
 		if (dugBlocks > 0 || bakedBlocks > 0) {
-			WorldOps.debug { "carve ${from.toInt()}..${to.toInt()}: dug=$dugBlocks baked=$bakedBlocks" }
+			WorldOps.debug { "carve ${from.toInt()}..${to.toInt()}: dug=$dugBlocks baked=$bakedBlocks chunks=${byChunk.size}" }
 		}
+	}
+
+	/** Heightmaps, section light status and a relight after direct section writes (one chunk). */
+	private fun refreshChunk(level: ServerLevel, chunk: LevelChunk, wasEmpty: BooleanArray, sendLight: Boolean) {
+		val sections = chunk.sections
+		Heightmap.primeHeightmaps(
+			chunk,
+			EnumSet.of(
+				Heightmap.Types.WORLD_SURFACE,
+				Heightmap.Types.OCEAN_FLOOR,
+				Heightmap.Types.MOTION_BLOCKING,
+				Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,
+			)
+		)
+		val lightEngine = level.chunkSource.lightEngine
+		for (i in sections.indices) {
+			val nowEmpty = sections[i].hasOnlyAir()
+			if (wasEmpty[i] != nowEmpty) {
+				lightEngine.updateSectionStatus(SectionPos.of(chunk.pos, chunk.getSectionYFromSectionIndex(i)), nowEmpty)
+			}
+		}
+		val pos = chunk.pos
+		lightEngine.lightChunk(chunk, false).thenRun {
+			if (!sendLight) return@thenRun
+			level.server.execute {
+				val players = level.chunkSource.chunkMap.getPlayers(pos, false)
+				if (players.isNotEmpty()) {
+					val lightPkt = ClientboundLightUpdatePacket(pos, lightEngine, null, null)
+					for (p in players) p.connection.send(lightPkt)
+				}
+			}
+		}
+		chunk.markUnsaved()
 	}
 
 	fun scorchRing(level: ServerLevel, blast: BlastState, from: Double, to: Double) {
@@ -483,7 +508,7 @@ object BlastDestruction {
 				val name = WorldOps.blockName(origState)
 				if (!BlastMath.isDebris(name)) break
 				val bakedState = BlastMath.baked(name)?.let { WorldOps.stateOf(it) } ?: break
-				if (!WorldOps.setBlockStandard(level, x, y, z, air)) break
+				if (!WorldOps.setBlockLoadSafe(level, x, y, z, air)) break
 				val bSeed = BlastMath.mix(Int3(x, y, z), blast.id.toULong() xor 0x51uL)
 				val push = 0.12 + 0.15 * BlastMath.unit(bSeed, 0uL)
 				val spawned = WorldOps.spawnFallingBlock(
@@ -499,7 +524,7 @@ object BlastDestruction {
 					hurts = true
 				)
 				if (!spawned) {
-					WorldOps.setBlockStandard(level, x, y, z, origState)
+					WorldOps.setBlockLoadSafe(level, x, y, z, origState)
 					break
 				}
 				slid++

@@ -139,35 +139,4 @@ class ClientEffectMathTest {
 		val fullAsh = fullPlume.first { it.kind == PuffKind.WHITE_ASH }.count
 		assertTrue(midAsh in 1 until fullAsh, "Expected ash count to scale ($midAsh < $fullAsh)")
 	}
-
-	@Test
-	fun cloudClearingHoldAndRecoveryScaleMonotonically() {
-		val smallHold = ClientEffectMath.cloudHoldSecs(6.0f)
-		val bigHold = ClientEffectMath.cloudHoldSecs(48.0f)
-		val megaHold = ClientEffectMath.cloudHoldSecs(200.0f)
-		val smallLife = ClientEffectMath.cloudLifeSecs(6.0f)
-		val bigLife = ClientEffectMath.cloudLifeSecs(48.0f)
-		val megaLife = ClientEffectMath.cloudLifeSecs(200.0f)
-
-		assertTrue(smallHold >= 25.0f && smallHold < bigHold)
-		assertTrue(bigHold < megaHold && megaHold <= 75.0f)
-		assertTrue(smallLife >= 95.0f && smallLife < bigLife)
-		assertTrue(bigLife < megaLife && megaLife <= 220.0f)
-		assertTrue(smallLife > smallHold + 50.0f)
-		assertTrue(bigLife > bigHold + 50.0f)
-	}
-
-	@Test
-	fun onlyAtomicBlastsPushVolumetricClouds() {
-		assertFalse(ClientEffectMath.canPushClouds(1.0f))
-		assertFalse(ClientEffectMath.canPushClouds(10.0f))
-		assertFalse(ClientEffectMath.canPushClouds(100.0f))
-		assertFalse(ClientEffectMath.canPushClouds(500.0f))
-		assertTrue(ClientEffectMath.canPushClouds(1000.0f))
-		assertTrue(ClientEffectMath.canPushClouds(10_000.0f))
-
-		val custom = Tuning(cloudPushMinYield = 2500.0f)
-		assertFalse(ClientEffectMath.canPushClouds(1000.0f, custom))
-		assertTrue(ClientEffectMath.canPushClouds(2500.0f, custom))
-	}
 }

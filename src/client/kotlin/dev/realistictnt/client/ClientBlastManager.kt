@@ -60,8 +60,13 @@ object ClientBlastManager {
 		var reportedFront: Double? = null,
 		var lastSyncNanos: Long = bornNanos,
 	) {
-		/** No sync for [STALE_NANOS]: the server is done with it, or we left its dimension or reach. */
-		fun isStale(nowNanos: Long): Boolean = nowNanos - lastSyncNanos > STALE_NANOS
+		/**
+		 * The server stopped reporting this blast (evicted, or out of reach) while it still reports others.
+		 * A server that is simply stalled (a huge blast can hold one tick for seconds) sends nothing at all:
+		 * then the blast waits on its synced clock instead of vanishing (Claude M18: the 100k mushroom and
+		 * ring used to disappear after 3 s of server stall and jump straight to the result).
+		 */
+		fun isStale(nowNanos: Long): Boolean = syncLost(lastSyncNanos, nowNanos)
 
 		fun ageSecs(nowNanos: Long): Float =
 			if (isStale(nowNanos)) BlastMath.lifeSecs(size) else clock.secondsAt(nowNanos)
@@ -133,18 +138,22 @@ object ClientBlastManager {
 			(travelDist + thickness * 0.9f) / max(speedBlocksPerSec, 1.0f) + 1.0f
 	}
 
-	data class ClientCloudWave(
-		val id: Long,
-		val dimension: String,
-		val origin: DoubleArray,
-		var size: Float,
-		val seed: Float,
-		var bornNanos: Long,
-		var holdSecs: Float,
-		var totalSecs: Float,
-	)
 	/** Without a sync report for this long a blast or wave is gone (out of range, or lost by the server). */
 	private const val STALE_NANOS: Long = 3_000_000_000L
+
+	/** Even a stalled server is given up on after this long without any sync (e.g. we left its reach). */
+	private const val LOST_NANOS: Long = 60_000_000_000L
+
+	/** Last time any blast or tsunami sync arrived: tells "server stalled" from "this one is gone". */
+	@Volatile
+	private var lastAnySyncNanos: Long = 0L
+
+	private fun syncLost(lastSyncNanos: Long, nowNanos: Long): Boolean {
+		val quiet = nowNanos - lastSyncNanos
+		if (quiet > LOST_NANOS) return true
+		val serverTalking = nowNanos - lastAnySyncNanos < 1_000_000_000L
+		return quiet > STALE_NANOS && serverTalking
+	}
 	private const val FINISH_FADE_SECS: Float = 1.2f
 
 	private data class MuffleState(
@@ -156,7 +165,6 @@ object ClientBlastManager {
 	private val debugEnabled: Boolean = System.getenv("REALISTIC_TNT_DEBUG") != null
 	private val blasts = CopyOnWriteArrayList<ClientBlast>()
 	private val tsunamis = CopyOnWriteArrayList<ClientTsunami>()
-	private val cloudWaves = CopyOnWriteArrayList<ClientCloudWave>()
 
 	@Volatile
 	private var muffle: MuffleState? = null
@@ -170,7 +178,6 @@ object ClientBlastManager {
 	fun clear() {
 		blasts.clear()
 		tsunamis.clear()
-		cloudWaves.clear()
 		muffle = null
 		pauseStartNanos = null
 		effectiveNowNanos = System.nanoTime()
@@ -200,9 +207,7 @@ object ClientBlastManager {
 				b.clock.shift(delta)
 				b.lastSyncNanos += delta
 			}
-			for (c in cloudWaves) {
-				c.bornNanos += delta
-			}
+			lastAnySyncNanos += delta
 			muffle?.let { it.fromNanos += delta }
 			pauseStartNanos = null
 		}
@@ -217,9 +222,6 @@ object ClientBlastManager {
 			existing.power = payload.power
 			existing.yieldTnt = payload.yieldTnt
 			existing.size = payload.size
-			if (ClientEffectMath.canPushClouds(payload.yieldTnt)) {
-				recordCloudWave(payload.blastId, payload.dimension, existing.origin(), payload.size, payload.seed, now)
-			}
 			existing.clock.onServerTicks(payload.ageTicks, now)
 			existing.lastSyncNanos = now
 			return
@@ -245,9 +247,6 @@ object ClientBlastManager {
 			lateTicks = payload.ageTicks,
 		)
 		blasts.add(blast)
-		if (ClientEffectMath.canPushClouds(payload.yieldTnt)) {
-			recordCloudWave(payload.blastId, payload.dimension, blast.origin(), payload.size, payload.seed, now)
-		}
 		if (!payload.isUpdate) AutoShot.onBlastSpawn(payload.blastId)
 
 		val level = client.level ?: return
@@ -289,6 +288,7 @@ object ClientBlastManager {
 			b.reportedFront = max(b.reportedFront ?: 0.0, e.destructionFront.toDouble())
 			b.lastSyncNanos = now
 		}
+		lastAnySyncNanos = now
 	}
 
 	/** Claude M17: crest radius, live sector energies and end of wave of a tsunami. */
@@ -312,6 +312,7 @@ object ClientBlastManager {
 			w.finishedNanos = now
 		}
 		w.lastSyncNanos = now
+		lastAnySyncNanos = now
 	}
 
 	fun onBlastTrails(payload: BlastTrailsPayload) {
@@ -341,40 +342,6 @@ object ClientBlastManager {
 				speed = payload.speed.toDouble(),
 				count = payload.count,
 				blockId = payload.blockId.ifEmpty { null },
-			)
-		)
-	}
-
-	private fun recordCloudWave(
-		blastId: Long,
-		dimension: String,
-		origin: DoubleArray,
-		size: Float,
-		seed: Float,
-		nowNanos: Long,
-	) {
-		val hold = ClientEffectMath.cloudHoldSecs(size)
-		val total = ClientEffectMath.cloudLifeSecs(size)
-		val existing = cloudWaves.firstOrNull { it.id == blastId && it.dimension == dimension }
-		if (existing != null) {
-			existing.size = size
-			existing.holdSecs = hold
-			existing.totalSecs = total
-			return
-		}
-		if (cloudWaves.size >= ClientEffectMath.CLOUD_WAVE_SLOTS) {
-			cloudWaves.removeAt(0)
-		}
-		cloudWaves.add(
-			ClientCloudWave(
-				id = blastId,
-				dimension = dimension,
-				origin = origin.copyOf(),
-				size = size,
-				seed = seed,
-				bornNanos = nowNanos,
-				holdSecs = hold,
-				totalSecs = total,
 			)
 		)
 	}
@@ -449,13 +416,7 @@ object ClientBlastManager {
 		}
 		if (tsunamis.isNotEmpty()) {
 			tsunamis.removeIf { w ->
-				(w.finished && w.fadeAt(now) <= 0.0f) || now - w.lastSyncNanos > STALE_NANOS
-			}
-		}
-		if (cloudWaves.isNotEmpty()) {
-			cloudWaves.removeIf { c ->
-				val age = (now - c.bornNanos).toFloat() / 1_000_000_000.0f
-				age > c.totalSecs + 2.0f
+				(w.finished && w.fadeAt(now) <= 0.0f) || syncLost(w.lastSyncNanos, now)
 			}
 		}
 	}
@@ -756,31 +717,6 @@ object ClientBlastManager {
 				if (fade > 0.0f) Triple(w, w.shaderAgeSecs(now), fade) else null
 			}
 			.sortedBy { it.first.bornNanos }
-			.take(maxSlots)
-			.toList()
-	}
-
-	fun activeCloudWaves(
-		dimension: String,
-		maxSlots: Int = ClientEffectMath.CLOUD_WAVE_SLOTS,
-	): List<Pair<ClientCloudWave, Float>> {
-		if (cloudWaves.isEmpty()) return emptyList()
-		val now = currentNanos(Minecraft.getInstance().isPaused)
-		// Claude M17: while its blast is live, a cloud wave ages on the blast's server-synced clock, so the
-		// push and the rim in the cloud deck move with the shock ring; afterwards it runs on from there.
-		for (c in cloudWaves) {
-			val b = blasts.firstOrNull { it.id == c.id && it.dimension == c.dimension } ?: continue
-			if (b.isStale(now)) continue
-			c.bornNanos = now - (b.ageSecs(now).toDouble() * 1_000_000_000.0).toLong()
-		}
-		return cloudWaves
-			.asSequence()
-			.filter { it.dimension == dimension }
-			.mapNotNull { c ->
-				val age = (now - c.bornNanos).toFloat() / 1_000_000_000.0f
-				if (age in 0.0f..(c.totalSecs + 1.0f)) c to age else null
-			}
-			.sortedBy { it.second }
 			.take(maxSlots)
 			.toList()
 	}

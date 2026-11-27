@@ -22,13 +22,11 @@ data class Tuning(
 	val maxThrowSpeed: Double = BlastConstants.DEFAULT_MAX_THROW_SPEED,
 	val mushroomMinYield: Float = BlastConstants.MUSHROOM_MIN_YIELD,
 	val mushroomFullYield: Float = BlastConstants.MUSHROOM_FULL_YIELD,
-	val cloudPushMinYield: Float = BlastConstants.CLOUD_PUSH_MIN_YIELD,
 	val tsunami: Boolean = BlastConstants.DEFAULT_TSUNAMI,
 	val tsunamiMinYield: Float = BlastConstants.TSUNAMI_MIN_YIELD,
 	val tsunamiMaxHeight: Int = BlastConstants.TSUNAMI_MAX_HEIGHT,
 	val tsunamiFlood: Boolean = BlastConstants.DEFAULT_TSUNAMI_FLOOD,
 	val tsunamiShader: Boolean = BlastConstants.DEFAULT_TSUNAMI_SHADER,
-	val volumetricClouds: Boolean = BlastConstants.DEFAULT_VOLUMETRIC_CLOUDS,
 )
 
 object BlastConfig {
@@ -108,13 +106,13 @@ object BlastConfig {
 		"MAX_THROW_SPEED" -> value.toDoubleOrNull()?.takeIf { it.isFinite() && it > 0.0 && it <= 3.9 }?.let { config.copy(maxThrowSpeed = it) }
 		"MUSHROOM_MIN_YIELD" -> value.toFloatOrNull()?.takeIf { it.isFinite() && it > 0.0f }?.let { config.copy(mushroomMinYield = it) }
 		"MUSHROOM_FULL_YIELD" -> value.toFloatOrNull()?.takeIf { it.isFinite() && it > 0.0f }?.let { config.copy(mushroomFullYield = it) }
-		"CLOUD_PUSH_MIN_YIELD" -> value.toFloatOrNull()?.takeIf { it.isFinite() && it > 0.0f }?.let { config.copy(cloudPushMinYield = it) }
 		"TSUNAMI" -> value.toBooleanStrictOrNull()?.let { config.copy(tsunami = it) }
 		"TSUNAMI_MIN_YIELD" -> value.toFloatOrNull()?.takeIf { it.isFinite() && it > 0.0f }?.let { config.copy(tsunamiMinYield = it) }
 		"TSUNAMI_MAX_HEIGHT" -> value.toIntOrNull()?.takeIf { it in 2..64 }?.let { config.copy(tsunamiMaxHeight = it) }
 		"TSUNAMI_FLOOD" -> value.toBooleanStrictOrNull()?.let { config.copy(tsunamiFlood = it) }
 		"TSUNAMI_SHADER" -> value.toBooleanStrictOrNull()?.let { config.copy(tsunamiShader = it) }
-		"VOLUMETRIC_CLOUDS" -> value.toBooleanStrictOrNull()?.let { config.copy(volumetricClouds = it) }
+		// Claude M18: the volumetric weather clouds were removed; old config files keep loading quietly.
+		"VOLUMETRIC_CLOUDS", "CLOUD_PUSH_MIN_YIELD" -> config
 		else -> null
 	}
 }

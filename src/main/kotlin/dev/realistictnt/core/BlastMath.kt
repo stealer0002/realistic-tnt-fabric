@@ -96,6 +96,14 @@ data class BlastState(
 	val buried: Boolean = false,
 	/** Claude M17: radius the destruction has really reached this tick (shock front held back by lagging passes). */
 	var destructionFront: Double = 0.0,
+	/**
+	 * Claude M18: share of the per-tick ring caps this blast may use (0.02..1). It adapts to the measured
+	 * cost of its passes so a huge blast spreads its work over more ticks instead of freezing the server
+	 * for seconds; the synced shock ring waits for the destruction meanwhile.
+	 */
+	var workScale: Double = 1.0,
+	/** Every ring pass has reached its end (the blast is kept alive past its life until then). */
+	var passesDone: Boolean = false,
 ) {
 	fun origin(): DoubleArray {
 		val y = ground ?: (center[1] - size.toDouble() * 0.45)
@@ -764,7 +772,15 @@ object BlastMath {
 		"chiseled_bookshelf", "decorated_pot", "crafter", "_head", "_skull",
 	)
 
-	fun coverOf(fullName: String): Cover {
+	/**
+	 * Claude M18: memoized. coverOf is a pure function of the block name, but it builds strings for every
+	 * wood type on each call, and the lift pass calls it for 40 blocks of every column it tears up.
+	 */
+	private val coverCache = java.util.concurrent.ConcurrentHashMap<String, Cover>()
+
+	fun coverOf(fullName: String): Cover = coverCache.getOrPut(fullName) { coverOfUncached(fullName) }
+
+	private fun coverOfUncached(fullName: String): Cover {
 		if (!fullName.startsWith("minecraft:")) return Cover.HARD
 		val name = fullName.removePrefix("minecraft:")
 		if (HOLDING.any { name.endsWith(it) }) return Cover.HARD

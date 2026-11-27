@@ -16,7 +16,7 @@ object AutoShot {
 	private val enabled: Boolean = System.getenv("REALISTIC_TNT_AUTOSHOT") != null ||
 		java.io.File("realistic_tnt_autoshot").exists()
 
-	private val BLAST_SHOTS = intArrayOf(4, 10, 18, 30, 50, 80)
+	private val BLAST_SHOTS = intArrayOf(4, 10, 18, 30, 50, 80, 140, 220, 340, 520, 800)
 	private val WAVE_SHOTS = intArrayOf(10, 25, 40, 60, 90, 130, 180, 260)
 
 	private val queue = ArrayList<Pair<Int, String>>()

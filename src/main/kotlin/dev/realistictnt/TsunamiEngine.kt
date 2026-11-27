@@ -992,7 +992,7 @@ object TsunamiEngine {
 				val state = WorldOps.blockState(level, x, y, z) ?: return
 				if (state.isAir) {
 					val runoff = Blocks.WATER.defaultBlockState().setValue(LiquidBlock.LEVEL, 3)
-					if (WorldOps.setBlockStandard(level, x, y, z, runoff)) wave.writes++
+					if (WorldOps.setBlockLoadSafe(level, x, y, z, runoff)) wave.writes++
 				}
 			}
 			TsunamiMath.Settle.DRY -> {}

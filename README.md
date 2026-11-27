@@ -24,13 +24,12 @@ Além dos parâmetros de destruição e fusível (`ESCAPE_SPEED`, `MAX_FOLD`, `H
 - `MAX_THROW_SPEED` (`> 0` até `3.9`, padrão `1.6`) — teto de velocidade em blocos/tick para blocos arremessados pela explosão e pelo `lift`.
 - `MUSHROOM_MIN_YIELD` (`> 0`, padrão `1000.0`) — rendimento mínimo em TNT a partir do qual o cogumelo e o anel de condensação começam a surgir.
 - `MUSHROOM_FULL_YIELD` (`> 0`, padrão `5000.0`) — rendimento em TNT no qual o cogumelo e o anel de condensação atingem 100% da força.
-- `CLOUD_PUSH_MIN_YIELD` (`> 0`, padrão `1000.0`) — rendimento mínimo em TNT (escala atômica) para que a onda de choque empurre e abra clareira nas nuvens volumétricas do céu.
 - `TSUNAMI` (`true` ou `false`, padrão `true`) — gera tsunamis direcionais quando explosões ocorrem dentro ou perto de corpos d'água profundos (com arrebentação na costa, espuma, dano e erosão costeira).
 - `TSUNAMI_MIN_YIELD` (`> 0`, padrão `10.0`) — rendimento mínimo em TNT necessário para formar tsunami.
 - `TSUNAMI_MAX_HEIGHT` (`2` a `64`, padrão `18`) — altura máxima da crista do tsunami acima do nível da água.
 - `TSUNAMI_FLOOD` (`true` ou `false`, padrão `true`) — deixa alagamentos reais na zona costeira onde o tsunami passa (bacias alagadas, poças e enxurrada recuando).
 - `TSUNAMI_SHADER` (`true` ou `false`, padrão `true`) — renderiza o tsunami volumetricamente com crista enrolando, espuma branca, brilho turquesa subsuperficial e névoa de spray.
-- `VOLUMETRIC_CLOUDS` (`true` ou `false`, padrão `true`) — substitui as nuvens quadradas do Overworld por nuvens 3D volumétricas Worley/FBM com sombras solares; a onda de choque empurra e abre clareiras duradouras que acompanham o vento e só reformam lentamente com novas nuvens após uma longa espera.
+- `VOLUMETRIC_CLOUDS` e `CLOUD_PUSH_MIN_YIELD`: **removidas no Claude M18.** As nuvens volumétricas do céu saíram do mod a pedido do usuário. Arquivos de configuração antigos com essas chaves continuam carregando, e as chaves são ignoradas.
 - `DEFERRED_CHUNKS` (`true` ou `false`, padrão `true`) — aplica automaticamente a cratera, borda, chamuscado, remoção de superfície e fogo quando chunks anteriormente descarregados de explosões gigantes são carregados pela primeira vez (inclusive após reiniciar o servidor/mundo).
 - `TNT_FLASH` (`0.0` a `2.0`, padrão `1.0`) — `0` desliga totalmente o clarão na tela e a pós-imagem (fotossensibilidade).
 - `TNT_DISTORTION` (`0.0` a `2.0`, padrão `1.0`) — intensidade da refração da onda de choque e distorção de calor.
@@ -84,6 +83,8 @@ Todos estes reproduzem exatamente o original em Rust ou são escolha de design:
 - TNT **não fundida** (a mais de 2 blocos da carga) que fica dentro da cratera de uma explosão `big` é apagada pela escavação **sem detonar em cadeia**. O original em Rust faz o mesmo (a escavação não acende TNT). Mudar isso seria uma mudança de comportamento, não uma correção.
 
 ## Onda de choque sincronizada, tsunami real e nuvens (Claude M17b, 2026-11-27)
+
+> **Atualização M18:** as nuvens volumétricas do céu (o deck Worley do Antigravity M14–M16 e as "cloud waves") **foram removidas a pedido do usuário**. O céu voltou a usar as nuvens vanilla. Tudo o que esta seção diz sobre o deck de nuvens é histórico. O cogumelo e a nuvem da explosão continuam.
 
 > **Para o Antigravity:** nesta rodada o usuário pediu **melhorias**, não só correções. As reclamações foram três:
 > 1. "a onda de choque visual tá chegando bem antes que a destruição real no mapa";
@@ -186,6 +187,41 @@ O cenário é um mar de 7 blocos de profundidade, com uma praia que sobe 1 bloco
 - A forma do cogumelo continua sendo a união de bolhas da M13. Ficaram como próximos passos: SDF com toro de verdade, rolagem poloidal e "saia" do caule.
 - O custo das passadas de destruição (lift: até 235 ms por tick com 1000 TNT) não foi otimizado. A sincronia faz o visual esperar, mas o servidor continua lento nesses ticks. Um próximo passo seguro é um cache de `coverOf` por `BlockState`.
 - Os logs de performance (`perf …`) e o censo do tsunami só rodam com `REALISTIC_TNT_DEBUG`.
+
+## Explosões grandes lisas e sem nuvens volumétricas (Claude M18, 2026-11-27)
+
+> **Para o Antigravity:** o usuário relatou que uma explosão de 100k "não consegue completar a animação, pula pro resultado do nada, some o cogumelo e a onda de choque" e pediu para otimizar. Também pediu para **tirar as nuvens volumétricas** do céu.
+
+### Medição (servidor de dev, mundo plano, `tnt_x100000`)
+| | Antes | Depois |
+|---|---|---|
+| Custo da explosão por tick | 70–370 ms, com picos de 809 ms e **3,4–5,1 s** num único tick | mediana **15,6 ms**, p95 35 ms, máximo 164 ms (um pico no arrancamento) |
+| Ritmo do servidor | cerca de 1/4 do tempo real, "Can't keep up" | **20 ticks/s do começo ao fim** (400 ticks de explosão) |
+| Cliente | cogumelo e onda sumiam e pulavam para o resultado | cogumelo e anel continuam até o fim (captura 40 s depois mostra o cogumelo subindo) |
+
+Medição por passada antes da correção: escavação de 100–370 ms por tick, arrancamento ("lift") de 115–475 ms por tick, e a passada de fogo levou **3.428 ms** num tick.
+
+### O que foi feito
+| Problema | Correção | Arquivos |
+|---|---|---|
+| O cliente apagava a explosão depois de 3 s sem sync. Um tick travado de 3–5 s fazia o cogumelo e o anel sumirem (bug da M17b). | Uma explosão só é dada como perdida quando o servidor continua mandando sync de outras coisas e não dela (`lastAnySyncNanos`), ou depois de 60 s sem nada. Com o servidor travado, o cliente espera no relógio sincronizado. Vale também para o tsunami. | `client/ClientBlastManager.kt` |
+| A passada de fogo usava `setBlockStandard`. A atualização de vizinho na borda da área carregada fazia o servidor **carregar ou gerar chunks de forma síncrona** dentro do tick (3,4 s). | `WorldOps.setBlockLoadSafe`: só notifica vizinhos quando os chunks vizinhos estão carregados. O `onPlace` continua rodando, então o fogo e a água ainda agendam seus ticks. Usado também no fogo, no deslizamento ("slump") e na enxurrada do tsunami. | `WorldOps.kt`, `BlastDestruction.kt`, `TsunamiEngine.kt` |
+| Os tetos por tick (`CARVE_PER_TICK`/`LIFT_PER_TICK`) são de **área** e não de tempo. Com 100k cada tick custava centenas de ms. | **Orçamento de tempo adaptativo:** cada explosão grande tem um `workScale` (0,02–1) que multiplica os tetos. Ele cai na hora quando o tick estoura e sobe no máximo 25% por tick quando sobra tempo (`BLAST_TICK_BUDGET_MS = 25`, dividido entre as explosões ativas). A explosão vive além do `lifeTicks` até as passadas terminarem (no máximo 3 vidas). O anel sincronizado da M17b espera pela destruição real. | `BlastEngine.kt`, `core/BlastMath.kt` (`BlastState.workScale`/`passesDone`), `core/BlastConstants.kt` |
+| A escavação ao vivo chamava `level.setBlock` em cada bloco (cerca de 160 mil por tick). | Colunas agrupadas por chunk, escrita direta na seção (como o `carveChunk` diferido já fazia), notificação ao cliente por bloco com `chunkSource.blockChanged`, e heightmap e luz recalculados uma vez por chunk (`refreshChunk`). | `BlastDestruction.kt` |
+| `coverOf` montava strings a cada chamada e `blockName` fazia `toString()` a cada leitura (o lift lê 40 blocos por coluna). | Cache por nome (`coverOf`) e por `Block` (`blockName`), e um chunk por coluna no lift. O resultado é idêntico (`GoldenTest` continua passando). | `core/BlastMath.kt`, `WorldOps.kt`, `BlastDestruction.kt` |
+
+**Efeito colateral:** numa explosão enorme, a cratera agora leva vários segundos para se completar (cerca de 10 s em 100k). Antes a explosão inteira parava o servidor. O anel visual acompanha a destruição real.
+
+### Nuvens volumétricas removidas
+- Saíram o deck Worley/FBM do céu, as "cloud waves", o `CloudRendererMixin` (as nuvens vanilla voltaram), os helpers de nuvem do `ClientEffectMath` e seus testes, e as chaves `VOLUMETRIC_CLOUDS`/`CLOUD_PUSH_MIN_YIELD`. Arquivos de configuração antigos com essas chaves são aceitos e ignorados.
+- O UBO voltou a ter **35 vec4**. O `CloudParams` ficou reservado (zerado) e o `CloudDrift.w` continua levando o índice do frame para o jitter.
+- Sem explosão nem tsunami ativos, o passe de pós-processamento **não roda** (antes rodava em todo frame por causa das nuvens).
+- O cogumelo, o anel de condensação, a poeira e o vapor da explosão continuam.
+
+### Verificação
+- `gradlew build`: **49/49 testes**, incluindo `GoldenTest`. Os 2 testes removidos eram das nuvens.
+- O shader compila no cliente de dev.
+- Teste visual automático da explosão de 100k: cliente a 380 blocos, capturas até 40 s depois.
 
 ## Pendente (Fases 4 e 5)
 - Benchmark sistemático de performance / perfis e suíte de testes de integração (`GameTest`).
