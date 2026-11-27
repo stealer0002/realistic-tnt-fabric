@@ -75,6 +75,17 @@ object ClientBlastManager {
 			(travelDist + thickness * 0.9f) / max(speedBlocksPerSec, 1.0f) + 1.0f
 	}
 
+	data class ClientCloudWave(
+		val id: Long,
+		val dimension: String,
+		val origin: DoubleArray,
+		var size: Float,
+		val seed: Float,
+		var bornNanos: Long,
+		var holdSecs: Float,
+		var totalSecs: Float,
+	)
+
 	private data class MuffleState(
 		var fromNanos: Long,
 		val secs: Float,
@@ -84,6 +95,7 @@ object ClientBlastManager {
 	private val debugEnabled: Boolean = System.getenv("REALISTIC_TNT_DEBUG") != null
 	private val blasts = CopyOnWriteArrayList<ClientBlast>()
 	private val tsunamis = CopyOnWriteArrayList<ClientTsunami>()
+	private val cloudWaves = CopyOnWriteArrayList<ClientCloudWave>()
 
 	@Volatile
 	private var muffle: MuffleState? = null
@@ -97,6 +109,7 @@ object ClientBlastManager {
 	fun clear() {
 		blasts.clear()
 		tsunamis.clear()
+		cloudWaves.clear()
 		muffle = null
 		pauseStartNanos = null
 		effectiveNowNanos = System.nanoTime()
@@ -119,6 +132,9 @@ object ClientBlastManager {
 			for (w in tsunamis) {
 				w.bornNanos += delta
 			}
+			for (c in cloudWaves) {
+				c.bornNanos += delta
+			}
 			muffle?.let { it.fromNanos += delta }
 			pauseStartNanos = null
 		}
@@ -133,6 +149,9 @@ object ClientBlastManager {
 			existing.power = payload.power
 			existing.yieldTnt = payload.yieldTnt
 			existing.size = payload.size
+			if (payload.size >= 6.0f) {
+				recordCloudWave(payload.blastId, payload.dimension, existing.origin(), payload.size, payload.seed, now)
+			}
 			return
 		}
 		if (blasts.size >= BlastConstants.MAX_BLASTS) {
@@ -152,6 +171,9 @@ object ClientBlastManager {
 			bornNanos = now,
 		)
 		blasts.add(blast)
+		if (payload.size >= 6.0f) {
+			recordCloudWave(payload.blastId, payload.dimension, blast.origin(), payload.size, payload.seed, now)
+		}
 
 		val level = client.level ?: return
 		if (level.dimension().identifier().toString() != payload.dimension) return
@@ -208,6 +230,40 @@ object ClientBlastManager {
 				speed = payload.speed.toDouble(),
 				count = payload.count,
 				blockId = payload.blockId.ifEmpty { null },
+			)
+		)
+	}
+
+	private fun recordCloudWave(
+		blastId: Long,
+		dimension: String,
+		origin: DoubleArray,
+		size: Float,
+		seed: Float,
+		nowNanos: Long,
+	) {
+		val hold = ClientEffectMath.cloudHoldSecs(size)
+		val total = ClientEffectMath.cloudLifeSecs(size)
+		val existing = cloudWaves.firstOrNull { it.id == blastId && it.dimension == dimension }
+		if (existing != null) {
+			existing.size = size
+			existing.holdSecs = hold
+			existing.totalSecs = total
+			return
+		}
+		if (cloudWaves.size >= ClientEffectMath.CLOUD_WAVE_SLOTS) {
+			cloudWaves.removeAt(0)
+		}
+		cloudWaves.add(
+			ClientCloudWave(
+				id = blastId,
+				dimension = dimension,
+				origin = origin.copyOf(),
+				size = size,
+				seed = seed,
+				bornNanos = nowNanos,
+				holdSecs = hold,
+				totalSecs = total,
 			)
 		)
 	}
@@ -279,6 +335,12 @@ object ClientBlastManager {
 			tsunamis.removeIf { w ->
 				val age = (now - w.bornNanos).toFloat() / 1_000_000_000.0f
 				age > w.lifeSecs()
+			}
+		}
+		if (cloudWaves.isNotEmpty()) {
+			cloudWaves.removeIf { c ->
+				val age = (now - c.bornNanos).toFloat() / 1_000_000_000.0f
+				age > c.totalSecs + 2.0f
 			}
 		}
 	}
@@ -577,6 +639,24 @@ object ClientBlastManager {
 			.mapNotNull { w ->
 				val age = (now - w.bornNanos).toFloat() / 1_000_000_000.0f
 				if (age in 0.0f..w.lifeSecs()) w to age else null
+			}
+			.sortedBy { it.second }
+			.take(maxSlots)
+			.toList()
+	}
+
+	fun activeCloudWaves(
+		dimension: String,
+		maxSlots: Int = ClientEffectMath.CLOUD_WAVE_SLOTS,
+	): List<Pair<ClientCloudWave, Float>> {
+		if (cloudWaves.isEmpty()) return emptyList()
+		val now = currentNanos(Minecraft.getInstance().isPaused)
+		return cloudWaves
+			.asSequence()
+			.filter { it.dimension == dimension }
+			.mapNotNull { c ->
+				val age = (now - c.bornNanos).toFloat() / 1_000_000_000.0f
+				if (age in 0.0f..(c.totalSecs + 1.0f)) c to age else null
 			}
 			.sortedBy { it.second }
 			.take(maxSlots)

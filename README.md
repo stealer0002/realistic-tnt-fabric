@@ -29,7 +29,7 @@ Além dos parâmetros de destruição e fusível (`ESCAPE_SPEED`, `MAX_FOLD`, `H
 - `TSUNAMI_MAX_HEIGHT` (`2` a `64`, padrão `18`) — altura máxima da crista do tsunami acima do nível da água.
 - `TSUNAMI_FLOOD` (`true` ou `false`, padrão `true`) — deixa alagamentos reais na zona costeira onde o tsunami passa (bacias alagadas, poças e enxurrada recuando).
 - `TSUNAMI_SHADER` (`true` ou `false`, padrão `true`) — renderiza o tsunami volumetricamente com crista enrolando, espuma branca, brilho turquesa subsuperficial e névoa de spray.
-- `VOLUMETRIC_CLOUDS` (`true` ou `false`, padrão `true`) — substitui as nuvens quadradas do Overworld por nuvens 3D volumétricas que são empurradas e rasgadas pela onda de choque das explosões.
+- `VOLUMETRIC_CLOUDS` (`true` ou `false`, padrão `true`) — substitui as nuvens quadradas do Overworld por nuvens 3D volumétricas Worley/FBM com sombras solares; a onda de choque empurra e abre clareiras duradouras que acompanham o vento e só reformam lentamente com novas nuvens após uma longa espera.
 - `DEFERRED_CHUNKS` (`true` ou `false`, padrão `true`) — aplica automaticamente a cratera, borda, chamuscado, remoção de superfície e fogo quando chunks anteriormente descarregados de explosões gigantes são carregados pela primeira vez (inclusive após reiniciar o servidor/mundo).
 - `TNT_FLASH` (`0.0` a `2.0`, padrão `1.0`) — `0` desliga totalmente o clarão na tela e a pós-imagem (fotossensibilidade).
 - `TNT_DISTORTION` (`0.0` a `2.0`, padrão `1.0`) — intensidade da refração da onda de choque e distorção de calor.

@@ -309,4 +309,12 @@ object ClientEffectMath {
 		val scaled = max(secs, 0.0) / BlastMath.timeScale(size).toDouble()
 		return size.toDouble() * (0.5 + 2.2 * (1.0 - exp(-scaled / 0.7)))
 	}
+
+	const val CLOUD_WAVE_SLOTS: Int = 4
+
+	fun cloudHoldSecs(size: Float): Float =
+		(22.0f + size * 0.9f).coerceIn(25.0f, 75.0f)
+
+	fun cloudLifeSecs(size: Float): Float =
+		(85.0f + size * 2.4f).coerceIn(95.0f, 220.0f)
 }

@@ -46,10 +46,10 @@ object ShockwaveRenderer {
 		)
 		.build()
 
-	// 4x mat4 (256 B) + 34x vec4 (544 B) = 800 bytes
+	// 4x mat4 (256 B) + 42x vec4 (672 B) = 928 bytes
 	private val UBO_SIZE: Int = Std140SizeCalculator().apply {
 		repeat(4) { putMat4f() }
-		repeat(34) { putVec4() }
+		repeat(42) { putVec4() }
 	}.get()
 
 	private var scratchTex: GpuTexture? = null
@@ -217,11 +217,16 @@ object ShockwaveRenderer {
 			emptyList()
 		}
 
-		val worldTimeSecs = (((levelState.gameTime % 81920L).toFloat() + levelState.worldPartialTicks) / 20.0f)
+		val worldTimeSecs = (((levelState.gameTime % 720000L).toFloat() + levelState.worldPartialTicks) / 20.0f)
 		val cloudStrength = if (cloudsEnabled) 1.0f else 0.0f
 		val rainLevel = (1.0f - skyState.rainBrightness).coerceIn(0.0f, 1.0f)
 		val rawCloudY = levelState.cloudHeight
 		val cloudBaseY = if (rawCloudY.isFinite() && rawCloudY > 0.0f) rawCloudY else 192.0f
+		val activeCloudWaves = if (cloudsEnabled) {
+			ClientBlastManager.activeCloudWaves(dimension, maxSlots = 4)
+		} else {
+			emptyList()
+		}
 
 		val ubo = ring.currentBuffer()
 		ubo.map(false, true).use { mapped ->
@@ -296,6 +301,23 @@ object ShockwaveRenderer {
 							wave.sectorStartR.getOrElse(o + 3) { 0.0f },
 						)
 					}
+				}
+			}
+			// Persistent cloud waves (vec4 #35..#42, 2 vec4 per slot)
+			for (slot in 0 until 4) {
+				val entry = activeCloudWaves.getOrNull(slot)
+				if (entry == null) {
+					builder.putVec4(0.0f, 0.0f, 0.0f, 0.0f)
+					builder.putVec4(0.0f, 0.0f, 0.0f, 0.0f)
+				} else {
+					val (cw, ageSecs) = entry
+					builder.putVec4(
+						(cw.origin[0] - camPos.x).toFloat(),
+						(cw.origin[1] - camPos.y).toFloat(),
+						(cw.origin[2] - camPos.z).toFloat(),
+						ageSecs,
+					)
+					builder.putVec4(cw.size, cw.seed, cw.holdSecs, cw.totalSecs)
 				}
 			}
 			builder.get()

@@ -45,6 +45,14 @@ layout(std140) uniform ShockwaveUniforms {
     vec4 Tsunami1Start1;
     vec4 Tsunami1Start2;
     vec4 Tsunami1Start3;
+    vec4 CloudWave0PosAge;    // xyz = origin - cameraPos, w = ageSecs
+    vec4 CloudWave0Meta;      // x = size, y = seed, z = holdSecs, w = totalSecs
+    vec4 CloudWave1PosAge;
+    vec4 CloudWave1Meta;
+    vec4 CloudWave2PosAge;
+    vec4 CloudWave2Meta;
+    vec4 CloudWave3PosAge;
+    vec4 CloudWave3Meta;
 };
 
 layout(location = 0) in vec2 texCoord;
@@ -575,20 +583,99 @@ float tnt_sample16(vec4 c0, vec4 c1, vec4 c2, vec4 c3, float theta) {
     return mix(va, vb, f);
 }
 
-float tnt_cloud_density(vec3 worldPos, float rain, float cloudBaseY, float timeSecs, int octaves) {
-    float h = worldPos.y - cloudBaseY;
-    float yn = h / 48.0;
+const vec2 CLOUD_WIND = vec2(2.6, 0.7);
+const float CLOUD_THICK = 68.0;
+
+void tnt_cloud_wave_slot(int k, out vec4 posAge, out vec4 meta) {
+    if (k == 0) {
+        posAge = CloudWave0PosAge;
+        meta = CloudWave0Meta;
+    } else if (k == 1) {
+        posAge = CloudWave1PosAge;
+        meta = CloudWave1Meta;
+    } else if (k == 2) {
+        posAge = CloudWave2PosAge;
+        meta = CloudWave2Meta;
+    } else {
+        posAge = CloudWave3PosAge;
+        meta = CloudWave3Meta;
+    }
+}
+
+vec3 tnt_hash3(vec3 p) {
+    vec3 q = vec3(
+        dot(p, vec3(127.1, 311.7, 74.7)),
+        dot(p, vec3(269.5, 183.3, 246.1)),
+        dot(p, vec3(113.5, 271.9, 124.6))
+    );
+    return fract(sin(q) * 43758.5453);
+}
+
+// Fast 2x2x2 jittered Worley billow field for cauliflower cumulus lobes
+float tnt_worley_billow(vec3 p) {
+    vec3 n = floor(p);
+    vec3 f = fract(p);
+    float md = 4.0;
+    for (int z = 0; z <= 1; z++) {
+        for (int y = 0; y <= 1; y++) {
+            for (int x = 0; x <= 1; x++) {
+                vec3 g = vec3(float(x), float(y), float(z));
+                vec3 o = 0.15 + 0.70 * tnt_hash3(n + g);
+                vec3 r = g - 0.5 + o - f;
+                md = min(md, dot(r, r));
+            }
+        }
+    }
+    return clamp(1.0 - sqrt(md) * 1.12, 0.0, 1.0);
+}
+
+float tnt_cloud_weather(vec2 xz, float rain, float timeSecs) {
+    vec2 adv = xz - CLOUD_WIND * timeSecs;
+    float macro = tnt_fbm(vec3(adv * 0.00115, 4.2 + timeSecs * 0.00025), 3);
+    float clusters = tnt_noise(vec3(adv * 0.0034, 11.7));
+    float w = macro * 0.72 + clusters * 0.28;
+    float lo = mix(0.45, 0.27, rain);
+    float hi = mix(0.74, 0.60, rain);
+    return smoothstep(lo, hi, w);
+}
+
+float tnt_cloud_density_core(vec3 sampleWorld, float rain, float cloudBaseY, float timeSecs, bool highDetail) {
+    float h = sampleWorld.y - cloudBaseY;
+    float yn = h / CLOUD_THICK;
     if (yn <= 0.0 || yn >= 1.0) {
         return 0.0;
     }
-    float vShape = smoothstep(0.0, 0.22, yn) * (1.0 - smoothstep(0.42, 1.0, yn));
-    vec3 drift = worldPos * vec3(0.0042, 0.0085, 0.0042)
-        + vec3(timeSecs * 0.0085, 0.0, timeSecs * 0.0022);
-    float baseN = tnt_fbm(drift, octaves);
-    float billow = tnt_noise(drift * 2.3 + vec3(3.1, -0.4 * yn, 7.4));
-    float coverage = mix(0.51, 0.36, rain);
-    float raw = (baseN * 0.78 + billow * 0.22) - coverage;
-    return max(0.0, raw * vShape * 3.1);
+    float weather = tnt_cloud_weather(sampleWorld.xz, rain, timeSecs);
+    if (weather <= 0.01) {
+        return 0.0;
+    }
+    float topFade = mix(0.48, 0.92, weather);
+    float vShape = smoothstep(0.0, 0.14, yn) * (1.0 - smoothstep(topFade * 0.42, topFade, yn));
+    if (vShape <= 0.005) {
+        return 0.0;
+    }
+
+    vec3 advPos = vec3(sampleWorld.x - CLOUD_WIND.x * timeSecs, h, sampleWorld.z - CLOUD_WIND.y * timeSecs);
+    float baseShape = weather * vShape;
+    float wf = tnt_worley_billow(advPos * vec3(0.022, 0.028, 0.022));
+    float d = baseShape - (1.0 - wf) * mix(0.42, 0.26, weather) * smoothstep(0.15, 0.85, yn);
+    if (highDetail && d > 0.01) {
+        float erode = tnt_fbm(advPos * vec3(0.052, 0.068, 0.052) + vec3(0.0, -yn * 0.6, 0.0), 3);
+        d -= (1.0 - erode) * 0.28 * smoothstep(0.05, 0.9, yn);
+    }
+    return max(0.0, d * 2.65);
+}
+
+float tnt_cloud_shadow_depth(vec3 startWorld, vec3 sunDir, float rain, float baseY, float timeSecs) {
+    float depth = 0.0;
+    float steps[4] = float[4](8.0, 22.0, 46.0, 84.0);
+    float weights[4] = float[4](0.22, 0.30, 0.28, 0.20);
+    for (int i = 0; i < 4; i++) {
+        vec3 sp = startWorld + sunDir * steps[i];
+        float d = tnt_cloud_density_core(sp, rain, baseY, timeSecs, false);
+        depth += d * weights[i] * 28.0;
+    }
+    return depth;
 }
 
 vec4 tnt_volumetric_clouds(vec3 dir, float scene_dist, vec3 eye, float jitter) {
@@ -600,89 +687,158 @@ vec4 tnt_volumetric_clouds(vec3 dir, float scene_dist, vec3 eye, float jitter) {
     }
     float baseY = CloudParams.w;
     float yLo = baseY - CameraPosAndZMode.y - eye.y;
-    float yHi = yLo + 48.0;
+    float yHi = yLo + CLOUD_THICK;
     float ta = yLo / dir.y;
     float tb = yHi / dir.y;
     float t0 = max(min(ta, tb), 0.0);
-    float t1 = min(max(ta, tb), min(scene_dist, 1650.0));
+    float t1 = min(max(ta, tb), min(scene_dist, 1950.0));
     if (t1 <= t0 + 0.5) {
         return vec4(0.0);
     }
 
     int detail = int(round(SunDirAndDetail.w));
-    int count = 12 + 6 * detail;
-    int octaves = (detail > 0) ? 4 : 3;
+    int count = (detail <= 0) ? 28 : ((detail == 1) ? 40 : 56);
     float dt = (t1 - t0) / float(count);
     float timeSecs = CloudParams.x;
     float rain = CloudParams.z;
     float day = tnt_daylight();
     vec3 sunDir = normalize(SunDirAndDetail.xyz + vec3(0.0, 0.001, 0.0));
     float cosTheta = dot(dir, sunDir);
-    float hg = 0.22 / pow(max(1.0 + 0.3025 - 1.1 * cosTheta, 0.15), 1.5);
+    // Dual-lobe Henyey-Greenstein phase: intense silver-lining forward + soft backscatter
+    float g1 = 0.72;
+    float g2 = -0.22;
+    float hgFwd = (1.0 - g1 * g1) / (4.0 * 3.14159265 * pow(max(1.0 + g1 * g1 - 2.0 * g1 * cosTheta, 0.08), 1.5));
+    float hgBck = (1.0 - g2 * g2) / (4.0 * 3.14159265 * pow(max(1.0 + g2 * g2 - 2.0 * g2 * cosTheta, 0.08), 1.5));
+    float phase = mix(hgFwd, hgBck, 0.25) * 3.2;
+
+    float sunsetMix = smoothstep(-0.08, 0.14, sunDir.y) * (1.0 - smoothstep(0.14, 0.42, sunDir.y));
+    vec3 sunTint = mix(vec3(0.95, 0.97, 1.0), vec3(1.0, 0.54, 0.26), sunsetMix);
+    sunTint = mix(sunTint, vec3(0.65, 0.70, 0.78), rain * 0.7);
+    vec3 ambientTop = mix(vec3(0.54, 0.66, 0.84), vec3(0.32, 0.37, 0.44), rain) * (0.18 + 0.82 * day)
+        + SkyColorAndPad.rgb * 0.34;
+    vec3 ambientBot = mix(vec3(0.20, 0.25, 0.34), vec3(0.13, 0.15, 0.20), rain) * (0.16 + 0.84 * day)
+        + SkyColorAndPad.rgb * 0.16;
 
     float trans = 1.0;
     vec3 colour = vec3(0.0);
-    vec3 sunTint = mix(vec3(1.0, 0.52, 0.28), vec3(1.0, 0.96, 0.88), smoothstep(-0.02, 0.25, sunDir.y));
-    vec3 cloudLit = sunTint * (0.85 * day + 0.06) + SkyColorAndPad.rgb * (0.28 + 0.12 * day);
-    vec3 cloudShadow = mix(vec3(0.24, 0.29, 0.38), vec3(0.11, 0.13, 0.18), rain) * (0.35 + 0.65 * day)
-        + SkyColorAndPad.rgb * 0.18;
 
     for (int i = 0; i < count; i++) {
         float t = t0 + (float(i) + jitter) * dt;
         vec3 pRel = dir * t;
-        vec3 pushOffset = vec3(0.0);
+        // Virtual planetary curvature lowers distant clouds cleanly toward the horizon
+        float horizDist = length(pRel.xz);
+        float curveDrop = (horizDist * horizDist) / 130000.0;
+
+        vec2 pushXZ = vec2(0.0);
         float compBoost = 0.0;
-        float clearHole = 0.0;
+        float holeClear = 0.0;
+        float holeMaskMax = 0.0;
+        float condStrength = 0.0;
+        float rNormBest = 1.0;
         vec3 blastGlow = vec3(0.0);
 
+        for (int cw = 0; cw < 4; cw++) {
+            vec4 cPosAge;
+            vec4 cMeta;
+            tnt_cloud_wave_slot(cw, cPosAge, cMeta);
+            if (cMeta.w > 1.0 && cPosAge.w >= 0.0 && cPosAge.w < cMeta.w) {
+                float age = cPosAge.w;
+                float sz = cMeta.x;
+                float seed = cMeta.y;
+                float hold = cMeta.z;
+                float total = cMeta.w;
+                vec3 wc = cPosAge.xyz - eye;
+
+                float shockSpeed = TNT_SHOCK_SPEED * tnt_scale(sz);
+                float front = age * shockSpeed;
+                float rShock = length(pRel - wc);
+
+                vec3 holeCenter = wc + vec3(CLOUD_WIND.x * age * 0.85, 0.0, CLOUD_WIND.y * age * 0.85);
+                vec2 qHoleXZ = pRel.xz - holeCenter.xz;
+                float rHoleXZ = length(qHoleXZ);
+                float baseHoleR = clamp(sz * 6.5 + 48.0, 68.0, 320.0);
+                vec2 dirHoleXZ = qHoleXZ / max(rHoleXZ, 0.1);
+                float edgeWarp = 0.84 + 0.34 * tnt_noise(vec3(dirHoleXZ * 2.4, seed * 9.0));
+                float holeR = baseHoleR * edgeWarp;
+
+                float sinceHit = max(0.0, age - rShock / max(shockSpeed, 1.0));
+                float recovery = smoothstep(hold, total, age);
+                float persist = 1.0 - smoothstep(0.72, 1.0, recovery);
+
+                // Strictly monotonic outward push that stays displaced while hole is open
+                float pushGrow = 1.0 - exp(-sinceHit * 1.6);
+                float pushZone = smoothstep(holeR * 1.9, holeR * 0.45, rHoleXZ);
+                float pushAmt = pushGrow * pushZone * min(holeR * 0.42, 68.0) * (1.0 - smoothstep(0.75, 1.0, recovery));
+                pushXZ -= dirHoleXZ * pushAmt;
+
+                // Expanding white shock-condensation rim wall ahead of the pushed void
+                float g = (rShock - front) / max(15.0, front * 0.16);
+                float ringFade = exp(-age / max(5.0, sz * 0.18)) * smoothstep(0.0, 0.2, age)
+                    * (1.0 - smoothstep(holeR * 2.2, holeR * 3.0, rShock));
+                compBoost += exp(-g * g) * ringFade * 1.15;
+
+                // Persistent cleared cavity that holds steady, then gradually nucleates fresh clouds
+                float inHole = smoothstep(holeR * 1.15, holeR * 0.65, rHoleXZ) * smoothstep(0.0, 0.45, sinceHit);
+                holeClear = max(holeClear, inHole * persist);
+                if (inHole > holeMaskMax) {
+                    holeMaskMax = inHole;
+                    condStrength = max(condStrength, recovery);
+                    rNormBest = min(rHoleXZ / max(holeR, 1.0), 1.0);
+                }
+            }
+        }
+
+        // Warm fireball under-lighting from currently active blasts
         for (int k = 0; k < 3; k++) {
             if (tnt_live(k)) {
                 TntBlast b = tnt_blast(k, eye);
-                vec3 q = pRel - b.c;
-                float r = length(q);
-                float front = b.age * TNT_SHOCK_SPEED * tnt_scale(b.s);
-                float reach = max(b.s * 24.0, 220.0);
-                if (front > 0.5 && r < reach) {
-                    float bandW = max(14.0, front * 0.22);
-                    float g = (r - front) / bandW;
-                    float ring = exp(-g * g);
-                    float wake = smoothstep(front + 6.0, max(0.0, front - bandW * 1.6), r)
-                        * smoothstep(0.0, 0.12, b.age);
-                    float att = (1.0 - smoothstep(reach * 0.45, reach, r)) * exp(-b.age * 0.14);
-                    vec3 away = q / max(r, 0.1);
-                    pushOffset -= away * ((ring * 26.0 + wake * 38.0) * att);
-                    compBoost += ring * 1.25 * att;
-                    clearHole = max(clearHole, wake * (1.0 - ring * 0.85) * 0.88 * att);
-                }
-                float glow = exp(-b.t / 0.85);
+                float glow = exp(-b.t / 0.9);
                 if (glow > 0.01) {
-                    float fall = (b.s * b.s * 2.6) / (b.s * b.s + dot(q, q));
-                    blastGlow += vec3(1.0, 0.50, 0.15) * (glow * fall);
+                    vec3 q = pRel - b.c;
+                    float fall = (b.s * b.s * 2.8) / (b.s * b.s + dot(q, q));
+                    blastGlow += vec3(1.0, 0.48, 0.14) * (glow * fall);
                 }
             }
         }
 
         vec3 sampleWorld = vec3(
-            CameraPosAndZMode.x + eye.x + pRel.x + pushOffset.x,
-            CameraPosAndZMode.y + eye.y + pRel.y + pushOffset.y * 0.45,
-            CameraPosAndZMode.z + eye.z + pRel.z + pushOffset.z
+            CameraPosAndZMode.x + eye.x + pRel.x + pushXZ.x,
+            CameraPosAndZMode.y + eye.y + pRel.y + curveDrop,
+            CameraPosAndZMode.z + eye.z + pRel.z + pushXZ.y
         );
-        float d = tnt_cloud_density(sampleWorld, rain, baseY, timeSecs, octaves);
-        d = max(0.0, (d + compBoost * 0.42 * smoothstep(0.0, 0.15, d + compBoost * 0.15)) * (1.0 - clearHole));
+
+        float d = tnt_cloud_density_core(sampleWorld, rain, baseY, timeSecs, detail > 0);
+        d = max(0.0, d + compBoost * 0.48 * smoothstep(0.0, 0.18, d + compBoost * 0.18));
+        d *= (1.0 - holeClear);
+
+        // Slow real-world nucleation of brand new cumulus wisps after the hold window
+        if (holeMaskMax > 0.01 && condStrength > 0.005) {
+            float condSeed = tnt_fbm(vec3(sampleWorld.xz * 0.009 - CLOUD_WIND * timeSecs * 0.003, 19.3), 2);
+            float thresh = 1.0 - condStrength * 1.15;
+            float condMask = smoothstep(thresh, thresh + 0.28, condSeed + rNormBest * 0.35);
+            if (condMask > 0.01) {
+                float newD = tnt_cloud_density_core(sampleWorld + vec3(137.0, 0.0, -89.0), rain, baseY, timeSecs, false);
+                d = max(d, newD * holeMaskMax * condMask * smoothstep(0.0, 0.35, condStrength));
+            }
+        }
+
         if (d > 0.008) {
-            float shadowD = tnt_cloud_density(sampleWorld + sunDir * 16.0, rain, baseY, timeSecs, 2);
-            float lightT = exp(-shadowD * 1.9);
-            float yn = clamp((sampleWorld.y - baseY) / 48.0, 0.0, 1.0);
-            float selfShade = mix(0.45, 1.0, lightT) * (0.65 + 0.35 * smoothstep(0.0, 0.55, yn));
-            vec3 c = mix(cloudShadow, cloudLit, selfShade)
-                + sunTint * (hg * lightT * 0.45 * day)
-                + blastGlow * (0.75 + 0.5 * (1.0 - yn));
-            float haze = 1.0 - exp(-t / 1150.0);
-            c = mix(c, SkyColorAndPad.rgb, haze * 0.72);
-            float a = 1.0 - exp(-d * 0.075 * dt);
+            float sunDepth = tnt_cloud_shadow_depth(sampleWorld, sunDir, rain, baseY, timeSecs);
+            float beer = max(exp(-sunDepth * 0.95), exp(-sunDepth * 0.25) * 0.65);
+            float powder = 1.0 - exp(-d * 2.4);
+            float multiScatter = beer * (0.55 + 0.45 * powder);
+            float yn = clamp((sampleWorld.y - baseY) / CLOUD_THICK, 0.0, 1.0);
+
+            vec3 amb = mix(ambientBot, ambientTop, smoothstep(0.05, 0.85, yn));
+            vec3 direct = sunTint * (multiScatter * (0.75 + 0.35 * phase) * (0.06 + 0.94 * day));
+            vec3 c = amb + direct + blastGlow * (0.7 + 0.6 * (1.0 - yn));
+
+            float haze = 1.0 - exp(-t / 1350.0);
+            c = mix(c, SkyColorAndPad.rgb, haze * 0.78);
+            float a = 1.0 - exp(-d * 0.058 * dt);
             colour += trans * a * c;
             trans *= (1.0 - a);
-            if (trans < 0.03) {
+            if (trans < 0.025) {
                 break;
             }
         }
