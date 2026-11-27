@@ -1,5 +1,6 @@
 package dev.realistictnt
 
+import dev.realistictnt.core.BlastConfig
 import dev.realistictnt.core.BlastConstants
 import dev.realistictnt.core.BlastMath
 import dev.realistictnt.core.DetonatorLinks
@@ -49,9 +50,11 @@ class DetonatorItem(properties: Properties) : Item(properties) {
 					.withStyle { it.withColor(0xFFAA00) }
 			)
 			val entries = links.entries()
-			for ((_, pos) in entries.take(3)) {
+			for ((dim, pos) in entries.take(3)) {
+				val worth = links.worthOf(dim, pos)
+				val suffix = if (worth > 1L) " (${BlastMath.grouped(worth)} TNT)" else ""
 				tooltipAdder.accept(
-					Component.literal("GPS Target: ${pos.x}, ${pos.y}, ${pos.z}")
+					Component.literal("GPS Target: ${pos.x}, ${pos.y}, ${pos.z}$suffix")
 						.withStyle { it.withColor(0x55FF55) }
 				)
 			}
@@ -75,15 +78,19 @@ class DetonatorItem(properties: Properties) : Item(properties) {
 		}
 
 		val name = WorldOps.blockName(level, pos.x, pos.y, pos.z)
-		if (BlastMath.tntWorth(name) == null) {
-			return InteractionResult.FAIL
+		val blockWorth = BlastMath.tntWorth(name) ?: return InteractionResult.FAIL
+		val cell = Int3(pos.x, pos.y, pos.z)
+		val (cluster, clusterWorth) = BlastMath.tntCluster(cell, BlastConfig.get().maxFold) { p ->
+			WorldOps.blockName(level, p.x, p.y, p.z)
 		}
+		val effectiveYield = BlastMath.massOf(cluster, clusterWorth, cell, blockWorth)
+			.coerceAtMost(BlastConstants.MAX_YIELD.toLong())
 		val dimension = WorldOps.dimensionId(level)
 		val stack = context.itemInHand
 		val links = readLinks(stack)
 		val sp = player as? ServerPlayer
 
-		return when (val result = links.toggle(dimension, Int3(pos.x, pos.y, pos.z))) {
+		return when (val result = links.toggle(dimension, cell, effectiveYield)) {
 			is ToggleResult.Linked -> {
 				writeLinks(stack, links)
 				sp?.sendOverlayMessage(Component.literal("Linked TNT at ${pos.x}, ${pos.y}, ${pos.z} (${result.total}/${BlastConstants.MAX_LINKS})"))
@@ -199,13 +206,25 @@ class DetonatorItem(properties: Properties) : Item(properties) {
 				val arr = dimsTag.getIntArray(dimKey).orElse(null) ?: continue
 				raw[dimKey] = arr
 			}
-			return DetonatorLinks.fromRawMap(raw)
+			val worthsTag = root.getCompound(BlastConstants.LINKS_WORTH_KEY).orElse(null)
+			val rawWorths = if (worthsTag != null) {
+				LinkedHashMap<String, LongArray>().apply {
+					for (dimKey in worthsTag.keySet()) {
+						val arr = worthsTag.getLongArray(dimKey).orElse(null) ?: continue
+						put(dimKey, arr)
+					}
+				}
+			} else {
+				null
+			}
+			return DetonatorLinks.fromRawMap(raw, rawWorths)
 		}
 
 		fun writeLinks(stack: ItemStack, links: DetonatorLinks) {
 			val existing = stack.get(DataComponents.CUSTOM_DATA)?.copyTag() ?: CompoundTag()
 			if (links.isEmpty()) {
 				existing.remove(BlastConstants.LINKS_KEY)
+				existing.remove(BlastConstants.LINKS_WORTH_KEY)
 				if (existing.isEmpty) {
 					stack.remove(DataComponents.CUSTOM_DATA)
 				} else {
@@ -217,7 +236,12 @@ class DetonatorItem(properties: Properties) : Item(properties) {
 			for ((dim, flat) in links.byDimension()) {
 				dimsTag.putIntArray(dim, flat)
 			}
+			val worthsTag = CompoundTag()
+			for ((dim, arr) in links.worthsByDimension()) {
+				worthsTag.putLongArray(dim, arr)
+			}
 			existing.put(BlastConstants.LINKS_KEY, dimsTag)
+			existing.put(BlastConstants.LINKS_WORTH_KEY, worthsTag)
 			stack.set(DataComponents.CUSTOM_DATA, CustomData.of(existing))
 		}
 	}

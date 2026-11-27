@@ -11,6 +11,8 @@ sealed interface ToggleResult {
 data class DetonatorLinks(
 	private val byDim: TreeMap<String, MutableList<Int3>> = TreeMap()
 ) {
+	private val worthByPos: MutableMap<Pair<String, Int3>, Long> = HashMap()
+
 	fun total(): Int = byDim.values.sumOf { it.size }
 
 	fun isEmpty(): Boolean = total() == 0
@@ -18,12 +20,16 @@ data class DetonatorLinks(
 	fun contains(dimension: String, pos: Int3): Boolean =
 		byDim[dimension]?.contains(pos) == true
 
-	fun toggle(dimension: String, pos: Int3): ToggleResult {
+	fun worthOf(dimension: String, pos: Int3): Long =
+		worthByPos[dimension to pos] ?: 1L
+
+	fun toggle(dimension: String, pos: Int3, worth: Long = 1L): ToggleResult {
 		val list = byDim[dimension]
 		if (list != null) {
 			val idx = list.indexOf(pos)
 			if (idx >= 0) {
 				list.removeAt(idx)
+				worthByPos.remove(dimension to pos)
 				if (list.isEmpty()) {
 					byDim.remove(dimension)
 				}
@@ -34,6 +40,7 @@ data class DetonatorLinks(
 			return ToggleResult.Full(BlastConstants.MAX_LINKS)
 		}
 		byDim.getOrPut(dimension) { mutableListOf() }.add(pos)
+		worthByPos[dimension to pos] = worth.coerceAtLeast(1L)
 		return ToggleResult.Linked(total())
 	}
 
@@ -59,8 +66,13 @@ data class DetonatorLinks(
 		flat
 	}
 
+	fun worthsByDimension(): Map<String, LongArray> = byDim.mapValues { (dim, list) ->
+		LongArray(list.size) { i -> worthByPos[dim to list[i]] ?: 1L }
+	}
+
 	fun clear() {
 		byDim.clear()
+		worthByPos.clear()
 	}
 
 	fun copy(): DetonatorLinks {
@@ -68,16 +80,22 @@ data class DetonatorLinks(
 		for ((dim, list) in byDim) {
 			cloned[dim] = list.toMutableList()
 		}
-		return DetonatorLinks(cloned)
+		val out = DetonatorLinks(cloned)
+		out.worthByPos.putAll(worthByPos)
+		return out
 	}
 
 	companion object {
-		fun fromRawMap(raw: Map<String, IntArray>?): DetonatorLinks {
+		fun fromRawMap(
+			raw: Map<String, IntArray>?,
+			rawWorths: Map<String, LongArray>? = null,
+		): DetonatorLinks {
 			val out = DetonatorLinks()
 			if (raw == null) return out
 			var count = 0
 			for ((dim, coords) in raw) {
 				if (count >= BlastConstants.MAX_LINKS) break
+				val worths = rawWorths?.get(dim)
 				val triples = coords.size / 3
 				for (i in 0 until triples) {
 					if (count >= BlastConstants.MAX_LINKS) break
@@ -85,6 +103,8 @@ data class DetonatorLinks(
 					val list = out.byDim.getOrPut(dim) { mutableListOf() }
 					if (!list.contains(pos)) {
 						list.add(pos)
+						val w = worths?.getOrNull(i)?.coerceAtLeast(1L) ?: 1L
+						out.worthByPos[dim to pos] = w
 						count++
 					}
 				}

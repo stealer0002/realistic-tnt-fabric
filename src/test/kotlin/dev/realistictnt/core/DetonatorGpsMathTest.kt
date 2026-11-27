@@ -79,4 +79,74 @@ class DetonatorGpsMathTest {
 		// Facing South (yaw=0°), nearest target is straight ahead (+Z) -> sector 0
 		assertEquals(DetonatorGpsMath.STATE_DIR_BASE + 0f, DetonatorGpsMath.gpsStateValue(links, "minecraft:overworld", 0.5, 0.5, 0f))
 	}
+
+	@Test
+	fun dangerTiersMatchLethalCautionAndSeismicZones() {
+		val links = DetonatorLinks()
+		assertEquals(
+			DetonatorGpsMath.DANGER_IDLE,
+			DetonatorGpsMath.dangerStateValue(links, "minecraft:overworld", 0.5, 64.5, 0.5)
+		)
+
+		links.toggle("minecraft:the_nether", Int3(0, 64, 0), 1_000_000L)
+		assertEquals(
+			DetonatorGpsMath.DANGER_NO_SIGNAL,
+			DetonatorGpsMath.dangerStateValue(links, "minecraft:overworld", 0.5, 64.5, 0.5)
+		)
+
+		// 1,000,000 TNT: size = 480.0, shockRange = 1800.0, crater*1.1 = 495.0, shockDamage >= 20 up to ~1646m
+		links.toggle("minecraft:overworld", Int3(0, 64, 0), 1_000_000L)
+		assertEquals(
+			DetonatorGpsMath.DANGER_LETHAL,
+			DetonatorGpsMath.dangerStateValue(links, "minecraft:overworld", 1000.5, 64.5, 0.5)
+		)
+		assertEquals(
+			DetonatorGpsMath.DANGER_CAUTION,
+			DetonatorGpsMath.dangerStateValue(links, "minecraft:overworld", 1700.5, 64.5, 0.5)
+		)
+		assertEquals(
+			DetonatorGpsMath.DANGER_SAFE_SEISMIC,
+			DetonatorGpsMath.dangerStateValue(links, "minecraft:overworld", 1850.5, 64.5, 0.5)
+		)
+		// 3D vertical distance also shifts into safe seismic zone
+		assertEquals(
+			DetonatorGpsMath.DANGER_SAFE_SEISMIC,
+			DetonatorGpsMath.dangerStateValue(links, "minecraft:overworld", 0.5, 1950.5, 0.5)
+		)
+
+		// 1,000 TNT (size = 48.0, shockRange = 180.0): crater/lethal -> caution -> safe
+		assertEquals(DetonatorGpsMath.DANGER_LETHAL, DetonatorGpsMath.dangerForTarget(80.0, 1_000L))
+		assertEquals(DetonatorGpsMath.DANGER_CAUTION, DetonatorGpsMath.dangerForTarget(155.0, 1_000L))
+		assertEquals(DetonatorGpsMath.DANGER_SAFE_SEISMIC, DetonatorGpsMath.dangerForTarget(185.0, 1_000L))
+
+		// Vanilla TNT (yield = 1)
+		assertEquals(DetonatorGpsMath.DANGER_LETHAL, DetonatorGpsMath.dangerForTarget(3.0, 1L))
+		assertEquals(DetonatorGpsMath.DANGER_CAUTION, DetonatorGpsMath.dangerForTarget(7.0, 1L))
+		assertEquals(DetonatorGpsMath.DANGER_SAFE_SEISMIC, DetonatorGpsMath.dangerForTarget(20.0, 1L))
+	}
+
+	@Test
+	fun dangerPicksWorstTierAcrossMultipleLinkedTntsAndRoundTripsWorth() {
+		val links = DetonatorLinks()
+		links.toggle("minecraft:overworld", Int3(0, 64, 0), 10L)
+		links.toggle("minecraft:overworld", Int3(1680, 64, 0), 1_000_000L)
+
+		// At (0, 64, 0): 10 TNT is near -> LETHAL even though 1M TNT is 1680m away -> CAUTION
+		assertEquals(
+			DetonatorGpsMath.DANGER_LETHAL,
+			DetonatorGpsMath.dangerStateValue(links, "minecraft:overworld", 0.5, 64.5, 0.5)
+		)
+		// At (500, 64, 0): 10 TNT is 500m away (SAFE), 1M TNT is 1180m away -> LETHAL
+		assertEquals(
+			DetonatorGpsMath.DANGER_LETHAL,
+			DetonatorGpsMath.dangerStateValue(links, "minecraft:overworld", 500.5, 64.5, 0.5)
+		)
+		// Round-trip via raw maps preserves yields
+		val decoded = DetonatorLinks.fromRawMap(links.byDimension(), links.worthsByDimension())
+		assertEquals(10L, decoded.worthOf("minecraft:overworld", Int3(0, 64, 0)))
+		assertEquals(1_000_000L, decoded.worthOf("minecraft:overworld", Int3(1680, 64, 0)))
+		// Missing worths defaults cleanly to 1L
+		val fallbackDecoded = DetonatorLinks.fromRawMap(links.byDimension(), null)
+		assertEquals(1L, fallbackDecoded.worthOf("minecraft:overworld", Int3(1680, 64, 0)))
+	}
 }

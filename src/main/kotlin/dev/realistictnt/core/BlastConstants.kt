@@ -103,6 +103,7 @@ object BlastConstants {
 	const val MAX_LINKS: Int = 64
 	const val DETONATOR_FUSE_TICKS: Int = 100
 	const val LINKS_KEY: String = "realistic_tnt_links"
+	const val LINKS_WORTH_KEY: String = "realistic_tnt_worths"
 
 	val VALUED_TNT: List<Pair<String, Long>> = listOf(
 		"realistic_tnt:tnt_x2" to 2L,

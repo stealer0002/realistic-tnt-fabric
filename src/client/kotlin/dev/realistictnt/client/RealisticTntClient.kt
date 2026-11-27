@@ -16,6 +16,7 @@ import net.minecraft.client.renderer.item.properties.numeric.RangeSelectItemMode
 object RealisticTntClient : ClientModInitializer {
 	override fun onInitializeClient() {
 		RangeSelectItemModelProperties.ID_MAPPER.put(DetonatorGpsProperty.ID, DetonatorGpsProperty.MAP_CODEC)
+		RangeSelectItemModelProperties.ID_MAPPER.put(DetonatorDangerProperty.ID, DetonatorDangerProperty.MAP_CODEC)
 		ClientPlayNetworking.registerGlobalReceiver(BlastSpawnPayload.TYPE) { payload, context ->
 			context.client().execute {
 				ClientBlastManager.onBlastSpawn(context.client(), payload)
