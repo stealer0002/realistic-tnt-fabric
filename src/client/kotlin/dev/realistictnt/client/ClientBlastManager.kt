@@ -16,6 +16,8 @@ import dev.realistictnt.core.ParticlePuff
 import dev.realistictnt.core.PuffKind
 import dev.realistictnt.core.ShockSync
 import dev.realistictnt.core.ShownBlast
+import dev.realistictnt.core.SoundCue
+import dev.realistictnt.core.SoundPhase
 import dev.realistictnt.core.SyncClock
 import dev.realistictnt.core.Trail
 import net.minecraft.client.Camera
@@ -52,6 +54,8 @@ object ClientBlastManager {
 		var bornNanos: Long,
 		var ticks: Int = 0,
 		var heard: Boolean = false,
+		var groundHeard: Boolean = false,
+		var shockHeard: Boolean = false,
 		/** Ticks the blast was already old on the server when this client first learned of it. */
 		val lateTicks: Int = 0,
 		val trails: MutableList<Trail> = mutableListOf(),
@@ -398,13 +402,50 @@ object ClientBlastManager {
 			}
 			if (b.dimension != dimension) continue
 
+			val base = b.origin()
+			val dist = BlastMath.distance(playerPos, base).toFloat()
+			val front = b.visibleFront(now + 25_000_000L)
+			val shockSpeed = BlastMath.shockSpeed(b.size).toDouble()
+
 			if (!b.heard) {
 				b.heard = true
-				triggerSounds(client, b, playerPos, now)
+				if (b.lateTicks == 0) {
+					val flashCues = ClientEffectMath.boom(dist, b.size)
+						.filter { ClientEffectMath.soundPhaseOf(it.sound) == SoundPhase.FLASH }
+						.map { it.copy(delay = 0) }
+					playCues(client, b, flashCues)
+				}
+			}
+			if (!b.groundHeard && front * BlastConstants.GROUND_SPEEDUP >= dist.toDouble()) {
+				b.groundHeard = true
+				val pastSecs = (front - dist.toDouble() / BlastConstants.GROUND_SPEEDUP) / shockSpeed
+				if (b.lateTicks == 0 || pastSecs < 1.5) {
+					val groundCues = ClientEffectMath.boom(dist, b.size)
+						.filter { ClientEffectMath.soundPhaseOf(it.sound) == SoundPhase.GROUND }
+						.map { it.copy(delay = 0) }
+					playCues(client, b, groundCues)
+				}
+			}
+			if (!b.shockHeard && front >= dist.toDouble()) {
+				b.shockHeard = true
+				val pastSecs = (front - dist.toDouble()) / shockSpeed
+				if (b.lateTicks == 0 || pastSecs < 1.5) {
+					val arrivalCues = ClientEffectMath.shockArrivalCues(dist, b.size)
+					playCues(client, b, arrivalCues)
+					applyMuffle(dist, b.size, now)
+					if (debugEnabled) {
+						RealisticTnt.LOGGER.info(
+							"[realistic_tnt] shock sound arrived at {}m (front={}m, size {}): {}",
+							"%.1f".format(dist),
+							"%.1f".format(front),
+							"%.1f".format(b.size),
+							arrivalCues.map { "${it.sound}@+${it.delay}t" },
+						)
+					}
+				}
 			}
 
 			b.ticks += 1
-			val base = b.origin()
 			val gpuShader = ShockwaveRenderer.isShaderActive()
 			val plumePuffs = ClientEffectMath.plume(b.ticks, base, b.power, b.size)
 			for (puff in plumePuffs) {
@@ -430,18 +471,8 @@ object ClientBlastManager {
 		}
 	}
 
-	private fun triggerSounds(client: Minecraft, blast: ClientBlast, playerPos: DoubleArray, nowNanos: Long) {
-		val dist = BlastMath.distance(playerPos, blast.center).toFloat()
-		val cues = ClientEffectMath.boom(dist, blast.size)
-		if (debugEnabled) {
-			RealisticTnt.LOGGER.info(
-				"[realistic_tnt] heard {} blocks off (size {}, reach {}): {}",
-				"%.1f".format(dist),
-				"%.1f".format(blast.size),
-				"%.0f".format(BlastMath.shockRange(blast.size)),
-				cues.map { "${it.sound}@${it.delay}t" },
-			)
-		}
+	private fun playCues(client: Minecraft, blast: ClientBlast, cues: List<SoundCue>) {
+		if (cues.isEmpty()) return
 		val soundManager = client.soundManager
 		val random = SoundInstance.createUnseededRandom()
 		for (cue in cues) {
@@ -460,30 +491,28 @@ object ClientBlastManager {
 				if (cue.inside) 0.0 else blast.center[2],
 				cue.inside,
 			)
-			val delay = max(0, cue.delay - blast.lateTicks)
-			if (delay <= 0) {
+			if (cue.delay <= 0) {
 				soundManager.play(instance)
 			} else {
-				soundManager.playDelayed(instance, delay)
+				soundManager.playDelayed(instance, cue.delay)
 			}
 		}
+	}
 
-		val loud = ClientEffectMath.ringing(dist, blast.size)
-		if (loud != null) {
-			val arrivesSecs = max(0, ClientEffectMath.soundDelay(dist, blast.size) - blast.lateTicks).toDouble() / 20.0
-			val next = MuffleState(
-				fromNanos = nowNanos + (arrivesSecs * 1_000_000_000.0).toLong(),
-				secs = 3.0f + 5.0f * loud,
-				depth = min(loud * 0.9f, 0.75f),
-			)
-			val existing = muffle
-			val keep = existing != null && run {
-				val since = max(0L, nowNanos - existing.fromNanos).toFloat() / 1_000_000_000.0f
-				ClientEffectMath.muffled(existing.secs, existing.depth, since) < 1.0f - next.depth
-			}
-			if (!keep) {
-				muffle = next
-			}
+	private fun applyMuffle(dist: Float, size: Float, nowNanos: Long) {
+		val loud = ClientEffectMath.ringing(dist, size) ?: return
+		val next = MuffleState(
+			fromNanos = nowNanos,
+			secs = 3.0f + 5.0f * loud,
+			depth = min(loud * 0.9f, 0.75f),
+		)
+		val existing = muffle
+		val keep = existing != null && run {
+			val since = max(0L, nowNanos - existing.fromNanos).toFloat() / 1_000_000_000.0f
+			ClientEffectMath.muffled(existing.secs, existing.depth, since) < 1.0f - next.depth
+		}
+		if (!keep) {
+			muffle = next
 		}
 	}
 
@@ -622,7 +651,7 @@ object ClientBlastManager {
 		for (b in blasts) {
 			if (b.dimension != dimension) continue
 			val age = b.ageSecs(now)
-			val dist = BlastMath.distance(camAt, b.center).toFloat()
+			val dist = BlastMath.distance(camAt, b.origin()).toFloat()
 			val k = ClientEffectMath.shakeStrength(b.size, dist, age, b.visibleFront(now).toFloat())
 			if (k < 0.002f) continue
 			any = true

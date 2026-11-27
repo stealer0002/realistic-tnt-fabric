@@ -53,6 +53,25 @@ class ClientEffectMathTest {
 	}
 
 	@Test
+	fun shockArrivalCuesStripTravelDelayAndPartitionAllCues() {
+		val hugeSize = BlastMath.visualSize(10_000.0f)
+		val all = ClientEffectMath.boom(100.0f, hugeSize)
+		val flashCount = all.count { ClientEffectMath.soundPhaseOf(it.sound) == SoundPhase.FLASH }
+		val groundCount = all.count { ClientEffectMath.soundPhaseOf(it.sound) == SoundPhase.GROUND }
+		val shockCount = all.count { ClientEffectMath.soundPhaseOf(it.sound) == SoundPhase.SHOCK }
+		assertEquals(all.size, flashCount + groundCount + shockCount)
+
+		val arrival = ClientEffectMath.shockArrivalCues(100.0f, hugeSize)
+		assertEquals(shockCount, arrival.size)
+		assertEquals(0, arrival.first { it.sound == "realistic_tnt:blast.crack" }.delay)
+		assertEquals(0, arrival.first { it.sound.contains("boom") }.delay)
+		assertEquals(2, arrival.first { it.sound == "realistic_tnt:blast.ringing" }.delay)
+		assertEquals(8, arrival.first { it.sound == "realistic_tnt:blast.rumble_huge" }.delay)
+		assertEquals(18, arrival.first { it.sound == "realistic_tnt:blast.debris" }.delay)
+		assertEquals(20, arrival.first { it.sound == "realistic_tnt:blast.wind" }.delay)
+	}
+
+	@Test
 	fun everyCueExistsInSoundsJson() {
 		val candidates = listOf(
 			Path.of("src/main/resources/assets/realistic_tnt/sounds.json"),

@@ -28,6 +28,12 @@ data class SoundCue(
 	val inside: Boolean,
 )
 
+enum class SoundPhase {
+	FLASH,
+	GROUND,
+	SHOCK,
+}
+
 enum class SoundTier(val depthFactor: Float) {
 	SMALL(1.25f),
 	MEDIUM(1.05f),
@@ -139,6 +145,19 @@ object ClientEffectMath {
 		((max(dist, 0.0f) / BlastMath.shockSpeed(size)) * 20.0f)
 			.roundToInt()
 			.coerceAtMost(1200)
+
+	fun soundPhaseOf(sound: String): SoundPhase = when {
+		sound.startsWith("realistic_tnt:blast.flash") -> SoundPhase.FLASH
+		sound == "realistic_tnt:blast.ground" -> SoundPhase.GROUND
+		else -> SoundPhase.SHOCK
+	}
+
+	fun shockArrivalCues(dist: Float, size: Float): List<SoundCue> {
+		val air = soundDelay(dist, size)
+		return boom(dist, size)
+			.filter { soundPhaseOf(it.sound) == SoundPhase.SHOCK }
+			.map { it.copy(delay = max(0, it.delay - air)) }
+	}
 
 	fun ringing(dist: Float, size: Float): Float? {
 		val near = 1.0f - dist / (BlastMath.shockRange(size) * BlastConstants.RINGING)
