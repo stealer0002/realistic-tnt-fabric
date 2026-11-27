@@ -109,6 +109,7 @@ object DeferredBlastEngine {
 	) {
 		if (!BlastConfig.get().deferredChunks || blast.deferredUid <= 0L) return
 		if (newProgress <= prevProgress) return
+		DeferredBlastData.get(level).noteLiveProgress(blast.deferredUid, passBit, newProgress)
 
 		val centerX = blast.center[0]
 		val centerZ = blast.center[2]
@@ -284,6 +285,7 @@ object DeferredBlastEngine {
 				}
 
 				if (ranMask != 0) {
+					data.clearMissed(record.uid, chunkKey, ranMask)
 					entries = DeferredBlastMath.mergeAppliedEntries(entries, record.uid, ranMask)
 					chunkTouched = true
 					WorldOps.debug {

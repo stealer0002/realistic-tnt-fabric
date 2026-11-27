@@ -2,6 +2,8 @@ package dev.realistictnt.client
 
 import dev.realistictnt.BlastPuffPayload
 import dev.realistictnt.BlastSpawnPayload
+import dev.realistictnt.BlastSyncPayload
+import dev.realistictnt.TsunamiSyncPayload
 import dev.realistictnt.BlastTrailsPayload
 import dev.realistictnt.RealisticTnt
 import dev.realistictnt.TsunamiSpawnPayload
@@ -11,7 +13,9 @@ import dev.realistictnt.core.ClientEffectMath
 import dev.realistictnt.core.Int3
 import dev.realistictnt.core.ParticlePuff
 import dev.realistictnt.core.PuffKind
+import dev.realistictnt.core.ShockSync
 import dev.realistictnt.core.ShownBlast
+import dev.realistictnt.core.SyncClock
 import dev.realistictnt.core.Trail
 import net.minecraft.client.Camera
 import net.minecraft.client.Minecraft
@@ -47,8 +51,25 @@ object ClientBlastManager {
 		var bornNanos: Long,
 		var ticks: Int = 0,
 		var heard: Boolean = false,
+		/** Ticks the blast was already old on the server when this client first learned of it. */
+		val lateTicks: Int = 0,
 		val trails: MutableList<Trail> = mutableListOf(),
+		/** Claude M17: age clocked on server ticks (see SyncClock), not on this client's wall clock. */
+		val clock: SyncClock = SyncClock(lateTicks, bornNanos),
+		/** Claude M17: radius the server's destruction has really reached (null until the first sync). */
+		var reportedFront: Double? = null,
+		var lastSyncNanos: Long = bornNanos,
 	) {
+		/** No sync for [STALE_NANOS]: the server is done with it, or we left its dimension or reach. */
+		fun isStale(nowNanos: Long): Boolean = nowNanos - lastSyncNanos > STALE_NANOS
+
+		fun ageSecs(nowNanos: Long): Float =
+			if (isStale(nowNanos)) BlastMath.lifeSecs(size) else clock.secondsAt(nowNanos)
+
+		/** Radius of the visible shock ring: server-clocked, delivery-lagged, held at the real destruction. */
+		fun visibleFront(nowNanos: Long): Double =
+			ShockSync.visibleFront(BlastMath.shockSpeed(size).toDouble(), clock.ticksAt(nowNanos), reportedFront)
+
 		fun origin(): DoubleArray {
 			val y = ground ?: (center[1] - size.toDouble() * 0.45)
 			return doubleArrayOf(center[0], y, center[2])
@@ -70,7 +91,44 @@ object ClientBlastManager {
 		val sectorScales: FloatArray,
 		val sectorStartR: FloatArray,
 		var bornNanos: Long,
+		/** Claude M17: crest radius the server's water has reached, from TsunamiSyncPayload. */
+		var crestRadius: Float = startRadius,
+		var prevCrestRadius: Float = startRadius,
+		var crestNanos: Long = bornNanos,
+		var finished: Boolean = false,
+		var finishedNanos: Long = 0L,
+		var lastSyncNanos: Long = bornNanos,
+		var shownCrest: Float = startRadius,
+		var shownNanos: Long = bornNanos,
 	) {
+		/**
+		 * Crest radius to draw at [nowNanos]. It eases toward the last server report (time constant
+		 * ~0.12 s) and never past it, so the shader wall cannot outrun the real water, and the server
+		 * crest's stop-and-go (it holds while its write budget catches up) shows as smooth motion.
+		 */
+		fun crestAt(nowNanos: Long): Float {
+			val dt = max(0L, nowNanos - shownNanos).toFloat() / 1_000_000_000.0f
+			shownNanos = nowNanos
+			if (crestRadius < shownCrest) {
+				shownCrest = crestRadius
+			} else {
+				val k = 1.0f - kotlin.math.exp(-dt / 0.12f)
+				shownCrest += (crestRadius - shownCrest) * k
+			}
+			return shownCrest
+		}
+
+		/** Seconds the shader should see so its crest formula lands on [crestAt]. */
+		fun shaderAgeSecs(nowNanos: Long): Float =
+			(crestAt(nowNanos) - startRadius) / max(speedBlocksPerSec, 1.0f) + 0.2f
+
+		/** 1 while the wave runs; fades to 0 once the server says the wave is over. */
+		fun fadeAt(nowNanos: Long): Float {
+			if (!finished) return 1.0f
+			val since = max(0L, nowNanos - finishedNanos).toFloat() / 1_000_000_000.0f
+			return (1.0f - since / FINISH_FADE_SECS).coerceIn(0.0f, 1.0f)
+		}
+
 		fun lifeSecs(): Float =
 			(travelDist + thickness * 0.9f) / max(speedBlocksPerSec, 1.0f) + 1.0f
 	}
@@ -85,6 +143,9 @@ object ClientBlastManager {
 		var holdSecs: Float,
 		var totalSecs: Float,
 	)
+	/** Without a sync report for this long a blast or wave is gone (out of range, or lost by the server). */
+	private const val STALE_NANOS: Long = 3_000_000_000L
+	private const val FINISH_FADE_SECS: Float = 1.2f
 
 	private data class MuffleState(
 		var fromNanos: Long,
@@ -131,6 +192,13 @@ object ClientBlastManager {
 			}
 			for (w in tsunamis) {
 				w.bornNanos += delta
+				w.crestNanos += delta
+				w.lastSyncNanos += delta
+				if (w.finished) w.finishedNanos += delta
+			}
+			for (b in blasts) {
+				b.clock.shift(delta)
+				b.lastSyncNanos += delta
 			}
 			for (c in cloudWaves) {
 				c.bornNanos += delta
@@ -152,6 +220,8 @@ object ClientBlastManager {
 			if (ClientEffectMath.canPushClouds(payload.yieldTnt)) {
 				recordCloudWave(payload.blastId, payload.dimension, existing.origin(), payload.size, payload.seed, now)
 			}
+			existing.clock.onServerTicks(payload.ageTicks, now)
+			existing.lastSyncNanos = now
 			return
 		}
 		if (blasts.size >= BlastConstants.MAX_BLASTS) {
@@ -168,12 +238,17 @@ object ClientBlastManager {
 			yieldTnt = payload.yieldTnt,
 			size = payload.size,
 			seed = payload.seed,
-			bornNanos = now,
+			// An update packet can be the first one this client gets (it was out of range of the spawn):
+			// date the blast back so ring, shake and sounds stay in step with the server's shock front.
+			bornNanos = now - payload.ageTicks.toLong() * 50_000_000L,
+			ticks = payload.ageTicks,
+			lateTicks = payload.ageTicks,
 		)
 		blasts.add(blast)
 		if (ClientEffectMath.canPushClouds(payload.yieldTnt)) {
 			recordCloudWave(payload.blastId, payload.dimension, blast.origin(), payload.size, payload.seed, now)
 		}
+		if (!payload.isUpdate) AutoShot.onBlastSpawn(payload.blastId)
 
 		val level = client.level ?: return
 		if (level.dimension().identifier().toString() != payload.dimension) return
@@ -201,6 +276,42 @@ object ClientBlastManager {
 				)
 			}
 		}
+	}
+
+	/** Claude M17: server tick count and real destruction radius of every live blast in reach. */
+	fun onBlastSync(client: Minecraft, payload: BlastSyncPayload) {
+		val now = currentNanos(client.isPaused)
+		for (e in payload.entries) {
+			val b = blasts.firstOrNull { it.id == e.blastId && it.dimension == payload.dimension } ?: continue
+			b.clock.onServerTicks(e.ticks, now)
+			// Monotone: a merge can briefly pull the server's destruction front back (a finished pass
+			// re-opens on the bigger crater); the ring must not jump backwards.
+			b.reportedFront = max(b.reportedFront ?: 0.0, e.destructionFront.toDouble())
+			b.lastSyncNanos = now
+		}
+	}
+
+	/** Claude M17: crest radius, live sector energies and end of wave of a tsunami. */
+	fun onTsunamiSync(client: Minecraft, payload: TsunamiSyncPayload) {
+		val now = currentNanos(client.isPaused)
+		val w = tsunamis.firstOrNull { it.id == payload.waveId && it.dimension == payload.dimension } ?: return
+		if (payload.crestRadius >= w.crestRadius) {
+			w.crestRadius = payload.crestRadius
+			w.crestNanos = now
+		} else if (payload.crestRadius < w.startRadius + 0.5f) {
+			// A merge restarted the wave from a bigger crater.
+			w.crestRadius = payload.crestRadius
+			w.shownCrest = payload.crestRadius
+			w.crestNanos = now
+		}
+		for (i in 0 until 16) {
+			w.sectorScales[i] = payload.sectorScales.getOrElse(i) { 0.0f }
+		}
+		if (payload.finished && !w.finished) {
+			w.finished = true
+			w.finishedNanos = now
+		}
+		w.lastSyncNanos = now
 	}
 
 	fun onBlastTrails(payload: BlastTrailsPayload) {
@@ -270,6 +381,9 @@ object ClientBlastManager {
 
 	fun onTsunamiSpawn(client: Minecraft, payload: TsunamiSpawnPayload) {
 		val now = currentNanos(client.isPaused)
+		if (tsunamis.none { it.id == payload.waveId && it.dimension == payload.dimension }) {
+			AutoShot.onTsunamiSpawn(payload.waveId)
+		}
 		tsunamis.removeIf { it.id == payload.waveId && it.dimension == payload.dimension }
 		if (tsunamis.size >= BlastConstants.TSUNAMI_MAX_ACTIVE) {
 			tsunamis.removeAt(0)
@@ -306,8 +420,10 @@ object ClientBlastManager {
 
 		val toRemove = mutableListOf<ClientBlast>()
 		for (b in blasts) {
-			val ageSecs = (now - b.bornNanos).toDouble() / 1_000_000_000.0
-			if (ageSecs > BlastMath.lifeSecs(b.size).toDouble() + 1.0 && b.ticks > BlastMath.lifeTicks(b.size)) {
+			// Syncs come every tick: a blast the server finished, evicted, or that we no longer get syncs
+			// for (other dimension, out of reach) is dropped, whatever its local tick count.
+			val serverDone = b.clock.serverTicks > BlastMath.lifeTicks(b.size).toDouble()
+			if (b.isStale(now) || (serverDone && b.ticks > BlastMath.lifeTicks(b.size))) {
 				toRemove.add(b)
 				continue
 			}
@@ -333,8 +449,7 @@ object ClientBlastManager {
 		}
 		if (tsunamis.isNotEmpty()) {
 			tsunamis.removeIf { w ->
-				val age = (now - w.bornNanos).toFloat() / 1_000_000_000.0f
-				age > w.lifeSecs()
+				(w.finished && w.fadeAt(now) <= 0.0f) || now - w.lastSyncNanos > STALE_NANOS
 			}
 		}
 		if (cloudWaves.isNotEmpty()) {
@@ -375,16 +490,17 @@ object ClientBlastManager {
 				if (cue.inside) 0.0 else blast.center[2],
 				cue.inside,
 			)
-			if (cue.delay <= 0) {
+			val delay = max(0, cue.delay - blast.lateTicks)
+			if (delay <= 0) {
 				soundManager.play(instance)
 			} else {
-				soundManager.playDelayed(instance, cue.delay)
+				soundManager.playDelayed(instance, delay)
 			}
 		}
 
 		val loud = ClientEffectMath.ringing(dist, blast.size)
 		if (loud != null) {
-			val arrivesSecs = ClientEffectMath.soundDelay(dist, blast.size).toDouble() / 20.0
+			val arrivesSecs = max(0, ClientEffectMath.soundDelay(dist, blast.size) - blast.lateTicks).toDouble() / 20.0
 			val next = MuffleState(
 				fromNanos = nowNanos + (arrivesSecs * 1_000_000_000.0).toLong(),
 				secs = 3.0f + 5.0f * loud,
@@ -525,9 +641,9 @@ object ClientBlastManager {
 
 		for (b in blasts) {
 			if (b.dimension != dimension) continue
-			val age = (now - b.bornNanos).toFloat() / 1_000_000_000.0f
+			val age = b.ageSecs(now)
 			val dist = BlastMath.distance(camAt, b.center).toFloat()
-			val k = ClientEffectMath.shakeStrength(b.size, dist, age)
+			val k = ClientEffectMath.shakeStrength(b.size, dist, age, b.visibleFront(now).toFloat())
 			if (k < 0.002f) continue
 			any = true
 			val phase = b.seed * 40.0f
@@ -570,7 +686,7 @@ object ClientBlastManager {
 		val now = currentNanos(Minecraft.getInstance().isPaused)
 		val at = doubleArrayOf(sound.x, sound.y, sound.z)
 		return blasts.any { b ->
-			val age = (now - b.bornNanos).toFloat() / 1_000_000_000.0f
+			val age = b.ageSecs(now)
 			ClientEffectMath.vanillaBoomOf(
 				pitch,
 				BlastMath.distance(at, b.center),
@@ -601,7 +717,7 @@ object ClientBlastManager {
 		return blasts.any { b ->
 			b.dimension == dimension &&
 				b.size > 0.0f &&
-				((now - b.bornNanos).toFloat() / 1_000_000_000.0f) in 0.0f..BlastMath.lifeSecs(b.size)
+				b.ageSecs(now) in 0.0f..BlastMath.lifeSecs(b.size)
 		}
 	}
 
@@ -612,10 +728,11 @@ object ClientBlastManager {
 			.map { b ->
 				ShownBlast(
 					origin = b.origin(),
-					age = (now - b.bornNanos).toFloat() / 1_000_000_000.0f,
+					age = b.ageSecs(now),
 					size = b.size,
 					seed = b.seed,
 					grounded = b.ground != null,
+					front = b.visibleFront(now).toFloat(),
 				)
 			}
 		return ClientEffectMath.slots(shown)
@@ -624,23 +741,21 @@ object ClientBlastManager {
 	fun hasActiveTsunamis(dimension: String): Boolean {
 		if (tsunamis.isEmpty()) return false
 		val now = currentNanos(Minecraft.getInstance().isPaused)
-		return tsunamis.any { w ->
-			w.dimension == dimension &&
-				((now - w.bornNanos).toFloat() / 1_000_000_000.0f) in 0.0f..w.lifeSecs()
-		}
+		return tsunamis.any { w -> w.dimension == dimension && w.fadeAt(now) > 0.0f }
 	}
 
-	fun activeTsunamis(dimension: String, maxSlots: Int = 2): List<Pair<ClientTsunami, Float>> {
+	/** (wave, shader age in seconds, fade 0..1) for the waves to draw, oldest first. */
+	fun activeTsunamis(dimension: String, maxSlots: Int = 2): List<Triple<ClientTsunami, Float, Float>> {
 		if (tsunamis.isEmpty()) return emptyList()
 		val now = currentNanos(Minecraft.getInstance().isPaused)
 		return tsunamis
 			.asSequence()
 			.filter { it.dimension == dimension }
 			.mapNotNull { w ->
-				val age = (now - w.bornNanos).toFloat() / 1_000_000_000.0f
-				if (age in 0.0f..w.lifeSecs()) w to age else null
+				val fade = w.fadeAt(now)
+				if (fade > 0.0f) Triple(w, w.shaderAgeSecs(now), fade) else null
 			}
-			.sortedBy { it.second }
+			.sortedBy { it.first.bornNanos }
 			.take(maxSlots)
 			.toList()
 	}
@@ -651,6 +766,13 @@ object ClientBlastManager {
 	): List<Pair<ClientCloudWave, Float>> {
 		if (cloudWaves.isEmpty()) return emptyList()
 		val now = currentNanos(Minecraft.getInstance().isPaused)
+		// Claude M17: while its blast is live, a cloud wave ages on the blast's server-synced clock, so the
+		// push and the rim in the cloud deck move with the shock ring; afterwards it runs on from there.
+		for (c in cloudWaves) {
+			val b = blasts.firstOrNull { it.id == c.id && it.dimension == c.dimension } ?: continue
+			if (b.isStale(now)) continue
+			c.bornNanos = now - (b.ageSecs(now).toDouble() * 1_000_000_000.0).toLong()
+		}
 		return cloudWaves
 			.asSequence()
 			.filter { it.dimension == dimension }

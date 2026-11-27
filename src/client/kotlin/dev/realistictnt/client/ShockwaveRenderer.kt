@@ -46,11 +46,18 @@ object ShockwaveRenderer {
 		)
 		.build()
 
-	// 4x mat4 (256 B) + 42x vec4 (672 B) = 928 bytes
+	// 4x mat4 (256 B) + 43x vec4 (688 B) = 944 bytes. The vec4 count, the write order in renderInternal
+	// and the ShockwaveUniforms block in shockwave.fsh must change together (a mismatch fails silently:
+	// the pipeline just falls back to the Layer 1 effects).
+	private const val UBO_VEC4S: Int = 43
 	private val UBO_SIZE: Int = Std140SizeCalculator().apply {
 		repeat(4) { putMat4f() }
-		repeat(42) { putVec4() }
+		repeat(UBO_VEC4S) { putVec4() }
 	}.get()
+
+	/** Weather-deck noise: 18 cells per 4096 blocks, its x/z period (see TNT_DECK_PERIOD in the shader). */
+	private const val DECK_PERIOD_CELLS: Double = 18.0
+	private var frameIndex: Int = 0
 
 	private var scratchTex: GpuTexture? = null
 	private var scratchView: GpuTextureView? = null
@@ -264,7 +271,7 @@ object ShockwaveRenderer {
 				if (entry == null) {
 					repeat(11) { builder.putVec4(0.0f, 0.0f, 0.0f, 0.0f) }
 				} else {
-					val (wave, ageSecs) = entry
+					val (wave, ageSecs, fade) = entry
 					builder.putVec4(
 						(wave.cx - camPos.x).toFloat(),
 						(wave.seaLevel - camPos.y).toFloat(),
@@ -281,7 +288,7 @@ object ShockwaveRenderer {
 						wave.thickness,
 						wave.seed,
 						if (tuning.tsunamiShader) 1.0f else 0.0f,
-						1.0f,
+						fade,
 					)
 					for (chunk in 0 until 4) {
 						val o = chunk * 4
@@ -320,6 +327,13 @@ object ShockwaveRenderer {
 					builder.putVec4(cw.size, cw.seed, cw.holdSecs, cw.totalSecs)
 				}
 			}
+			// CloudDrift (vec4 #43): drift of the weather deck in noise cells, wrapped here in double
+			// precision on the noise period so the deck never jumps; w = frame index for the jitter.
+			val gameSecs = (levelState.gameTime.toDouble() + levelState.worldPartialTicks.toDouble()) / 20.0
+			val driftX = (gameSecs * 0.0085) % DECK_PERIOD_CELLS
+			val driftZ = (gameSecs * 0.0022) % DECK_PERIOD_CELLS
+			frameIndex = (frameIndex + 1) and 1023
+			builder.putVec4(driftX.toFloat(), driftZ.toFloat(), 0.0f, frameIndex.toFloat())
 			builder.get()
 		}
 

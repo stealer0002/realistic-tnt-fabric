@@ -64,11 +64,12 @@ object FuseController {
 	}
 
 	fun <T> withFixedFuseSuppress(block: () -> T): T {
+		val prev = suppressEntityLoad
 		suppressEntityLoad = true
 		return try {
 			block()
 		} finally {
-			suppressEntityLoad = false
+			suppressEntityLoad = prev
 		}
 	}
 

@@ -2,6 +2,8 @@ package dev.realistictnt.client
 
 import dev.realistictnt.BlastPuffPayload
 import dev.realistictnt.BlastSpawnPayload
+import dev.realistictnt.BlastSyncPayload
+import dev.realistictnt.TsunamiSyncPayload
 import dev.realistictnt.BlastTrailsPayload
 import dev.realistictnt.TsunamiSpawnPayload
 import net.fabricmc.api.ClientModInitializer
@@ -32,8 +34,19 @@ object RealisticTntClient : ClientModInitializer {
 				ClientBlastManager.onTsunamiSpawn(context.client(), payload)
 			}
 		}
+		ClientPlayNetworking.registerGlobalReceiver(BlastSyncPayload.TYPE) { payload, context ->
+			context.client().execute {
+				ClientBlastManager.onBlastSync(context.client(), payload)
+			}
+		}
+		ClientPlayNetworking.registerGlobalReceiver(TsunamiSyncPayload.TYPE) { payload, context ->
+			context.client().execute {
+				ClientBlastManager.onTsunamiSync(context.client(), payload)
+			}
+		}
 		ClientTickEvents.END_CLIENT_TICK.register { client ->
 			ClientBlastManager.onClientTick(client)
+			AutoShot.onClientTick(client)
 		}
 		ClientPlayConnectionEvents.DISCONNECT.register { _, _ ->
 			ClientBlastManager.clear()

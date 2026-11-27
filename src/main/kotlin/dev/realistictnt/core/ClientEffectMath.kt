@@ -16,6 +16,8 @@ data class ShownBlast(
 	val size: Float,
 	val seed: Float,
 	val grounded: Boolean,
+	/** Claude M17: radius of the visible shock ring (server-synced); negative = derive from age. */
+	val front: Float = -1.0f,
 )
 
 data class SoundCue(
@@ -108,11 +110,13 @@ object ClientEffectMath {
 				s.origin[2].toFloat(),
 				s.age,
 			)
+			// w > 0.5 marks the slot live; it carries 1 + the visible shock-front radius (Claude M17).
+			val front = if (s.front >= 0.0f) s.front else s.age * BlastMath.shockSpeed(s.size)
 			out[slot * 2 + 1] = floatArrayOf(
 				s.size,
 				s.seed,
 				if (s.grounded) 1.0f else 0.0f,
-				1.0f,
+				1.0f + front,
 			)
 		}
 		return out
@@ -217,14 +221,18 @@ object ClientEffectMath {
 		return cues
 	}
 
-	fun shakeStrength(size: Float, dist: Float, age: Float): Float {
+	/**
+	 * Camera shake. With [front] >= 0 (Claude M17) the shock jolt arrives when the visible ring reaches the
+	 * camera, so the shake lands together with the ring and the real destruction.
+	 */
+	fun shakeStrength(size: Float, dist: Float, age: Float, front: Float = -1.0f): Float {
 		if (size <= 0.0f || age < 0.0f || age >= BlastMath.lifeSecs(size)) return 0.0f
 		val dRatio = dist / (size * 5.0f)
 		val amp = (size / 4.5f).coerceIn(0.5f, 6.0f) / (1.0f + dRatio * dRatio)
 		val jolt = 0.25f * exp(-age * 10.0f)
-		val arrive = dist / BlastMath.shockSpeed(size)
-		val wave = if (age >= arrive) {
-			val since = age - arrive
+		val speed = BlastMath.shockSpeed(size)
+		val since = if (front >= 0.0f) (front - dist) / speed else age - dist / speed
+		val wave = if (since >= 0.0f) {
 			min(since / 0.05f, 1.0f) * exp(-since * 6.0f)
 		} else {
 			0.0f

@@ -17,7 +17,7 @@ layout(std140) uniform ShockwaveUniforms {
     vec4 LightDirAndPad;      // xyz = lightDirection, w = mushroomMinSize
     vec4 SkyColorAndPad;      // rgb = skyColor (display space), w = mushroomFullSize
     vec4 Blast0PosAge;        // xyz = origin - cameraPos, w = ageSecs
-    vec4 Blast0Meta;          // x = size, y = seed, z = grounded (0/1), w = active (0/1)
+    vec4 Blast0Meta;          // x = size, y = seed, z = grounded (0/1), w = 1 + visible shock-front radius (0 = empty)
     vec4 Blast1PosAge;
     vec4 Blast1Meta;
     vec4 Blast2PosAge;
@@ -25,7 +25,7 @@ layout(std140) uniform ShockwaveUniforms {
     vec4 CloudParams;         // x = worldTimeSecs, y = cloudStrength (0/1), z = rainLevel (0..1), w = cloudBaseY
     vec4 Tsunami0PosAge;      // xyz = center - cameraPos (y = seaLevel - camY), w = ageSecs
     vec4 Tsunami0Params;      // x = peakHeight, y = speed, z = startRadius, w = travelDist
-    vec4 Tsunami0Meta;        // x = thickness, y = seed, z = shaderEnabled, w = active
+    vec4 Tsunami0Meta;        // x = thickness, y = seed, z = shaderEnabled, w = fade (0 = empty, 1 = full)
     vec4 Tsunami0Scale0;
     vec4 Tsunami0Scale1;
     vec4 Tsunami0Scale2;
@@ -53,6 +53,7 @@ layout(std140) uniform ShockwaveUniforms {
     vec4 CloudWave2Meta;
     vec4 CloudWave3PosAge;
     vec4 CloudWave3Meta;
+    vec4 CloudDrift;          // Claude M17: xy = drift in noise cells (unused by the Antigravity deck), w = frame index (jitter)
 };
 
 layout(location = 0) in vec2 texCoord;
@@ -69,6 +70,8 @@ struct TntBlast {
     float s;
     float seed;
     float grounded;
+    // Claude M17: radius of the shock ring, clocked on server ticks and held at the real destruction.
+    float front;
 };
 
 struct TntCloud {
@@ -108,6 +111,49 @@ float tnt_noise(vec3 p) {
     float x01 = mix(tnt_hash(i + vec3(0.0, 0.0, 1.0)), tnt_hash(i + vec3(1.0, 0.0, 1.0)), u.x);
     float x11 = mix(tnt_hash(i + vec3(0.0, 1.0, 1.0)), tnt_hash(i + vec3(1.0, 1.0, 1.0)), u.x);
     return mix(mix(x00, x10, u.y), mix(x01, x11, u.y), u.z);
+}
+
+// Claude M17: value noise that tiles every `period` cells in x and z. The weather deck uses it with a period
+// that divides the 4096-block camera wrap and the CPU-wrapped drift, so the sky no longer jumps when
+// the camera crosses x/z = 4096k or when the game time wraps.
+float tnt_hash_p(vec3 i, float period) {
+    return tnt_hash(vec3(mod(i.x, period), i.y, mod(i.z, period)));
+}
+
+float tnt_noise_p(vec3 p, float period) {
+    vec3 i = floor(p);
+    vec3 f = fract(p);
+    vec3 u = f * f * (vec3(3.0) - 2.0 * f);
+    float x00 = mix(tnt_hash_p(i, period), tnt_hash_p(i + vec3(1.0, 0.0, 0.0), period), u.x);
+    float x10 = mix(tnt_hash_p(i + vec3(0.0, 1.0, 0.0), period), tnt_hash_p(i + vec3(1.0, 1.0, 0.0), period), u.x);
+    float x01 = mix(tnt_hash_p(i + vec3(0.0, 0.0, 1.0), period), tnt_hash_p(i + vec3(1.0, 0.0, 1.0), period), u.x);
+    float x11 = mix(tnt_hash_p(i + vec3(0.0, 1.0, 1.0), period), tnt_hash_p(i + vec3(1.0, 1.0, 1.0), period), u.x);
+    return mix(mix(x00, x10, u.y), mix(x01, x11, u.y), u.z);
+}
+
+float tnt_fbm_p(vec3 p, int octaves, float period) {
+    vec3 q = p;
+    float per = period;
+    float amp = 0.5;
+    float sum = 0.0;
+    float total = 0.0;
+    for (int i = 0; i < octaves; i++) {
+        sum += amp * tnt_noise_p(q, per);
+        total += amp;
+        q = q * 2.0 + vec3(17.0, 3.0, 9.0);
+        per *= 2.0;
+        amp *= 0.5;
+    }
+    return sum / total;
+}
+
+// Dual-lobe Henyey-Greenstein phase (forward silver lining + a little back-scatter), normalised to ~1.
+float tnt_phase(float cosTheta) {
+    float g1 = 0.6;
+    float g2 = -0.25;
+    float h1 = (1.0 - g1 * g1) / pow(max(1.0 + g1 * g1 - 2.0 * g1 * cosTheta, 1e-3), 1.5);
+    float h2 = (1.0 - g2 * g2) / pow(max(1.0 + g2 * g2 - 2.0 * g2 * cosTheta, 1e-3), 1.5);
+    return mix(h1, h2, 0.3) * 0.5;
 }
 
 float tnt_fbm(vec3 p, int octaves) {
@@ -179,6 +225,7 @@ TntBlast tnt_blast(int k, vec3 eye) {
     b.s = p.x;
     b.seed = p.y;
     b.grounded = p.z;
+    b.front = max(p.w - 1.0, 0.0);
     return b;
 }
 
@@ -275,26 +322,43 @@ vec4 tnt_march(vec3 dir, float max_dist, TntBlast b, float jitter) {
     float sigma = 1.5 / (1.0 + b.t * 0.3) * tnt_fall(TNT_LIFE * 0.45, TNT_LIFE, b.t);
     float day = tnt_daylight();
     vec3 soot = mix(vec3(0.17, 0.14, 0.11), vec3(0.36, 0.34, 0.31), smoothstep(1.0, 8.0, b.t));
-    vec3 sun = vec3(1.0, 0.94, 0.84) * (0.95 * day);
+    // Claude M17: the top of an aging cap turns into lighter condensate; the stem and base stay dusty.
+    vec3 condensate = vec3(0.66, 0.64, 0.61);
+    float whiten = smoothstep(1.5, 7.0, b.t) * cl.mushroom;
+    vec3 sunDir = normalize(SunDirAndDetail.xyz + vec3(0.0, 0.001, 0.0));
+    vec3 sunTint = mix(vec3(1.0, 0.55, 0.30), vec3(1.0, 0.94, 0.84), smoothstep(-0.02, 0.25, sunDir.y));
+    vec3 sun = sunTint * (0.95 * day);
     vec3 sky = (SkyColorAndPad.rgb * 0.22 + vec3(0.05, 0.045, 0.04)) * day + vec3(0.012);
-    float backlight = smoothstep(0.35, 0.92, dot(dir, SunDirAndDetail.xyz))
-        * smoothstep(-0.04, 0.15, SunDirAndDetail.y);
+    float phase = tnt_phase(dot(dir, sunDir)) * smoothstep(-0.04, 0.15, SunDirAndDetail.y);
     vec3 embers = vec3(1.0, 0.36, 0.08) * exp(-b.t / 2.2) * mix(0.85, 0.58, day);
-    vec3 toward = LightDirAndPad.xyz * (b.s * 0.3);
+    // Claude M17: three light taps at growing distances instead of one at 0.3 size (the cap interior of a big
+    // cloud was uniformly lit because the single tap never left it).
+    vec3 lightDir = LightDirAndPad.xyz;
+    float tap = max(cl.rc, b.s * 0.3);
     float trans = 1.0;
     vec3 colour = vec3(0.0);
     for (int i = 0; i < count; i++) {
-        vec3 q = dir * (t0 + (float(i) + jitter) * dt) - b.c;
+        float tt = t0 + (float(i) + jitter) * dt;
+        vec3 q = dir * tt - b.c;
         vec3 shape = tnt_shape(q, b, cl, 4);
         if (shape.x > 0.01) {
             float a = 1.0 - exp(-shape.x * sigma * dt);
-            float lit = exp(-tnt_shape(q + toward, b, cl, 2).x * 2.6);
-            float rim = backlight * lit * (1.0 - 0.7 * shape.x);
+            float od = tnt_shape(q + lightDir * (tap * 0.12), b, cl, 2).x * 0.12
+                + tnt_shape(q + lightDir * (tap * 0.35), b, cl, 2).x * 0.23
+                + tnt_shape(q + lightDir * (tap * 0.85), b, cl, 2).x * 0.5;
+            // Same overall darkening as the old single tap (exp(-2.6 d)) for a uniform cloud, but now the
+            // deeper taps see how much cloud really lies toward the sun.
+            float lit = exp(-od * 3.2);
+            float powder = 1.0 - exp(-shape.x * 2.0);
             float under = tnt_fall(-0.4, 0.22, (q.y - cl.yc) / cl.rc);
             float below = under / (1.0 + dot(q.xz, q.xz) / (cl.rc * cl.rc));
-            vec3 c = soot * (sky + sun * lit) * (0.75 + 0.5 * shape.z)
-                + vec3(1.0, 0.91, 0.71) * rim * 0.4
+            float topness = smoothstep(cl.yc - cl.rc * 0.2, cl.yc + cl.rc * 0.6, q.y);
+            vec3 albedo = mix(soot, condensate, whiten * topness);
+            vec3 c = albedo * (sky + sun * lit * (0.7 + 0.6 * powder)) * (0.75 + 0.5 * shape.z)
+                + sunTint * (phase * lit * 0.55 * day) * (1.0 - 0.6 * shape.x)
                 + embers * below + tnt_fire(shape.y) * 2.2;
+            // Aerial perspective, like the weather deck, so a distant cloud is not pasted on the sky.
+            c = mix(c, SkyColorAndPad.rgb, (1.0 - exp(-tt / 1150.0)) * 0.72);
             colour += trans * a * c;
             trans *= (1.0 - a);
             if (trans < 0.03) {
@@ -334,8 +398,7 @@ vec4 tnt_ring(vec3 dir, float max_dist, TntBlast b, float jitter, bool nearHalf)
     }
     float h0 = b.s * (0.55 + 0.2 * b.seed);
     float r0 = b.s * 1.1;
-    float born = length(vec2(r0, h0)) / (TNT_SHOCK_SPEED * tnt_scale(b.s));
-    float since = b.age - born;
+    float since = (b.front - length(vec2(r0, h0))) / (TNT_SHOCK_SPEED * tnt_scale(b.s));
     if (since <= 0.0) {
         return vec4(0.0);
     }
@@ -484,15 +547,20 @@ vec3 tnt_shock(vec2 uv, vec3 dir, float scene_dist, bool ground, TntBlast b, vec
     if (distortion <= 0.0) {
         return vec3(0.0);
     }
-    float front = b.age * TNT_SHOCK_SPEED * tnt_scale(b.s);
-    float range = max(b.s * 16.0, 40.0);
+    // Claude M17: the front comes from the server (Meta.w) instead of age * speed on the client's wall clock,
+    // so the ring passes over the terrain together with the destruction. It keeps full strength out to
+    // the shock range (where entities are still hit) and fades out soon after, instead of sweeping on
+    // to 16x the blast size over ground that never changes.
+    float front = b.front;
+    float hitRange = max(b.s * 3.75, 18.0);
+    float range = max(b.s * 6.0, 40.0);
     if (front >= range) {
         return vec3(0.0);
     }
     vec3 centre = b.c + vec3(0.0, 0.5, 0.0);
     float camDist = length(centre);
     float ahead = camDist - front;
-    float life = 1.0 - front / range;
+    float life = 1.0 - smoothstep(hitRange * 0.55, range, front);
     float aspect = ResolutionAndConfig.x / max(ResolutionAndConfig.y, 1.0);
 
     vec2 screenAway = (uv - vec2(0.5)) * vec2(aspect, 1.0);
@@ -560,7 +628,7 @@ bool tnt_tsunami_live(int slot) {
     vec4 m = (slot == 0) ? Tsunami0Meta : Tsunami1Meta;
     vec4 p = (slot == 0) ? Tsunami0PosAge : Tsunami1PosAge;
     vec4 pr = (slot == 0) ? Tsunami0Params : Tsunami1Params;
-    return m.w > 0.5 && m.z > 0.5 && p.w >= 0.0 && pr.x > 0.5 && pr.w > 1.0;
+    return m.w > 0.01 && m.z > 0.5 && p.w >= 0.0 && pr.x > 0.5 && pr.w > 1.0;
 }
 
 float tnt_vec4_comp(vec4 v, int idx) {
@@ -679,7 +747,9 @@ float tnt_cloud_shadow_depth(vec3 startWorld, vec3 sunDir, float rain, float bas
     return depth;
 }
 
-vec4 tnt_volumetric_clouds(vec3 dir, float scene_dist, vec3 eye, float jitter) {
+// Claude M17: [tMin, tMax] window so the deck can be split around the blast cloud and the tsunami
+// surface (depth-ordered compositing in main()).
+vec4 tnt_volumetric_clouds(vec3 dir, float scene_dist, vec3 eye, float jitter, float tMin, float tMax) {
     if (CloudParams.y <= 0.5) {
         return vec4(0.0);
     }
@@ -691,8 +761,8 @@ vec4 tnt_volumetric_clouds(vec3 dir, float scene_dist, vec3 eye, float jitter) {
     float yHi = yLo + CLOUD_THICK;
     float ta = yLo / dir.y;
     float tb = yHi / dir.y;
-    float t0 = max(min(ta, tb), 0.0);
-    float t1 = min(max(ta, tb), min(scene_dist, 1950.0));
+    float t0 = max(max(min(ta, tb), 0.0), tMin);
+    float t1 = min(min(max(ta, tb), min(scene_dist, 1950.0)), tMax);
     if (t1 <= t0 + 0.5) {
         return vec4(0.0);
     }
@@ -847,160 +917,257 @@ vec4 tnt_volumetric_clouds(vec3 dir, float scene_dist, vec3 eye, float jitter) {
     return vec4(colour, 1.0 - trans);
 }
 
-vec4 tnt_tsunami_march(vec3 dir, float scene_dist, vec3 eye, float jitter) {
-    vec3 totalCol = vec3(0.0);
-    float totalTrans = 1.0;
+// ---- Tsunami (Claude M17 rewrite) -------------------------------------------------------------------------
+// The wall used to be a translucent density volume, which read as a giant glass bowl (the far side
+// showed through the near side) and hung one block under the real water. It is now an opaque water
+// *surface*: a height field over the sea, sharing the server's crest radius, wobble and asymmetric
+// profile (TsunamiMath.waveProfile / crestWobble). It is shaded with a real normal: sky reflection by
+// Fresnel, sun glint, turquoise light through the thin crest, foam on the crest and the steep face.
+
+struct TntWave {
+    vec3 c;        // centre at sea-surface height, relative to the eye
+    float crest;
+    float peak;
+    float thick;
+    float seed;
+    float env;
+    float fade;
+    float age;
+    vec4 sc0; vec4 sc1; vec4 sc2; vec4 sc3;
+    vec4 st0; vec4 st1; vec4 st2; vec4 st3;
+};
+
+TntWave tnt_wave(int slot, vec3 eye) {
+    vec4 posAge = (slot == 0) ? Tsunami0PosAge : Tsunami1PosAge;
+    vec4 pr = (slot == 0) ? Tsunami0Params : Tsunami1Params;
+    vec4 mt = (slot == 0) ? Tsunami0Meta : Tsunami1Meta;
+    TntWave w;
+    // Sea-level uniform is the y of the top water block; its surface sits ~0.9 above.
+    w.c = posAge.xyz - eye + vec3(0.0, 0.9, 0.0);
+    w.age = posAge.w;
+    w.peak = pr.x;
+    w.thick = max(mt.x, 4.0);
+    w.seed = mt.y;
+    w.fade = clamp(mt.w, 0.0, 1.0);
+    float startR = pr.z;
+    float travel = max(pr.w, 1.0);
+    w.crest = startR + max(0.0, w.age - 0.2) * pr.y;
+    float progress = clamp((w.crest - startR) / travel, 0.0, 1.0);
+    // Same ramp-in / fade-out over the run as the server's localWaveHeight.
+    w.env = (0.35 + 0.65 * smoothstep(0.0, 0.18, progress)) * (1.0 - smoothstep(0.72, 1.0, progress));
+    w.sc0 = (slot == 0) ? Tsunami0Scale0 : Tsunami1Scale0;
+    w.sc1 = (slot == 0) ? Tsunami0Scale1 : Tsunami1Scale1;
+    w.sc2 = (slot == 0) ? Tsunami0Scale2 : Tsunami1Scale2;
+    w.sc3 = (slot == 0) ? Tsunami0Scale3 : Tsunami1Scale3;
+    w.st0 = (slot == 0) ? Tsunami0Start0 : Tsunami1Start0;
+    w.st1 = (slot == 0) ? Tsunami0Start1 : Tsunami1Start1;
+    w.st2 = (slot == 0) ? Tsunami0Start2 : Tsunami1Start2;
+    w.st3 = (slot == 0) ? Tsunami0Start3 : Tsunami1Start3;
+    return w;
+}
+
+float tnt_wave_profile(float off, float thick) {
+    // Dilated by ~0.8 block each way so the smooth surface wraps the server's block columns (a column
+    // at radius r stands full height over r +- 0.5): otherwise block steps poke out of the steep face.
+    off = (off >= 0.0) ? max(off - 0.8, 0.0) : min(off + 0.8, 0.0);
+    if (off >= 0.0) {
+        float u = off / (thick * 0.32);
+        return (u < 1.0) ? clamp(1.0 - u * u, 0.0, 1.0) : 0.0;
+    }
+    float b = -off / (thick * 0.68);
+    return (b < 1.0) ? pow(clamp(1.0 - b, 0.0, 1.0), 1.4) : 0.0;
+}
+
+// Height of the wave surface above the sea at q (relative to w.c); x = height, y = profile.
+vec2 tnt_wave_height(vec3 q, TntWave w) {
+    float r = length(q.xz);
+    float theta = atan(q.z, q.x);
+    float secScale = tnt_sample16(w.sc0, w.sc1, w.sc2, w.sc3, theta);
+    if (secScale <= 0.05) {
+        return vec2(0.0);
+    }
+    float secStart = tnt_sample16(w.st0, w.st1, w.st2, w.st3, theta);
+    float startMask = smoothstep(secStart - 1.5, secStart + 1.5, r);
+    float localPeak = w.peak * secScale * w.env * startMask;
+    if (localPeak < 0.25) {
+        return vec2(0.0);
+    }
+    // Same wobble as the server's water (TsunamiMath.crestWobble).
+    float wobble = sin(theta * 3.0 + w.seed * 6.0) * 0.9 + sin(theta * 7.0 - w.seed * 3.0) * 0.55;
+    float prof = tnt_wave_profile(r - w.crest + wobble, w.thick);
+    float chop = tnt_noise(vec3(q.x * 0.35, w.age * 1.3, q.z * 0.35) + vec3(w.seed * 7.0)) - 0.5;
+    // + 0.15: the top water block of a column ends ~0.1 above the height its waveH rounds down from.
+    return vec2(localPeak * prof + 0.15 * smoothstep(0.0, 0.1, prof)
+        + chop * 0.35 * smoothstep(0.05, 0.4, prof), prof);
+}
+
+// Ray segment [t0, t1] inside the annulus inner..outer (2D, xz) starting from o (= -centre).
+// Returns up to two segments (near side, far side) packed as vec4(a0, a1, b0, b1); empty = (1, 0).
+vec4 tnt_annulus(vec3 dir, vec3 o, float inner, float outer) {
+    vec2 d = dir.xz;
+    vec2 p = o.xz;
+    float fa = dot(d, d);
+    vec4 none = vec4(1.0, 0.0, 1.0, 0.0);
+    if (fa < 1e-6) {
+        float rr = length(p);
+        return (rr >= inner && rr <= outer) ? vec4(0.0, 1.0e6, 1.0, 0.0) : none;
+    }
+    float fb = dot(p, d);
+    float discO = fb * fb - fa * (dot(p, p) - outer * outer);
+    if (discO <= 0.0) {
+        return none;
+    }
+    float rO = sqrt(discO);
+    float o0 = (-fb - rO) / fa;
+    float o1 = (-fb + rO) / fa;
+    float discI = fb * fb - fa * (dot(p, p) - inner * inner);
+    if (inner <= 0.0 || discI <= 0.0) {
+        return vec4(o0, o1, 1.0, 0.0);
+    }
+    float rI = sqrt(discI);
+    float i0 = (-fb - rI) / fa;
+    float i1 = (-fb + rI) / fa;
+    return vec4(o0, i0, i1, o1);
+}
+
+// First hit of the ray with the wave surface between t0 and t1 (height-field march + bisection).
+float tnt_wave_hit(vec3 dir, TntWave w, float t0, float t1, int maxSteps, float jitter) {
+    if (t1 <= t0) {
+        return -1.0;
+    }
+    // ~1 block per step: rays grazing the ring run along it for tens of blocks.
+    int steps = int(clamp((t1 - t0) / 1.0, 10.0, float(maxSteps)));
+    float dt = (t1 - t0) / float(steps);
+    float prevT = t0;
+    float prevD = 1.0;
+    for (int i = 0; i <= steps; i++) {
+        float t = t0 + (float(i) + ((i == 0) ? 0.0 : jitter - 0.5)) * dt;
+        t = clamp(t, t0, t1);
+        vec3 q = dir * t - w.c;
+        float d = q.y - tnt_wave_height(q, w).x;
+        if (d < 0.0 && q.y > -0.6) {
+            if (i == 0) {
+                return t;
+            }
+            float a = prevT;
+            float b = t;
+            for (int k = 0; k < 5; k++) {
+                float m = 0.5 * (a + b);
+                vec3 qm = dir * m - w.c;
+                if (qm.y - tnt_wave_height(qm, w).x < 0.0) {
+                    b = m;
+                } else {
+                    a = m;
+                }
+            }
+            return b;
+        }
+        prevT = t;
+        prevD = d;
+    }
+    return -1.0;
+}
+
+vec4 tnt_tsunami_march(vec3 dir, float scene_dist, vec3 eye, float jitter, out float hitT) {
     int detail = int(round(SunDirAndDetail.w));
-    int count = 18 + 8 * detail;
+    int steps = 48 + 24 * detail;
     float day = tnt_daylight();
     vec3 sunDir = normalize(SunDirAndDetail.xyz + vec3(0.0, 0.001, 0.0));
-    float sunAlign = max(dot(dir, sunDir), 0.0);
+    vec3 sunTint = mix(vec3(1.0, 0.55, 0.30), vec3(1.0, 0.96, 0.88), smoothstep(-0.02, 0.25, sunDir.y));
+
+    float bestT = 1.0e9;
+    vec4 best = vec4(0.0);
 
     for (int slot = 0; slot < 2; slot++) {
         if (!tnt_tsunami_live(slot)) {
             continue;
         }
-        vec4 posAge = (slot == 0) ? Tsunami0PosAge : Tsunami1PosAge;
-        vec4 pr = (slot == 0) ? Tsunami0Params : Tsunami1Params;
-        vec4 mt = (slot == 0) ? Tsunami0Meta : Tsunami1Meta;
-        vec4 sc0 = (slot == 0) ? Tsunami0Scale0 : Tsunami1Scale0;
-        vec4 sc1 = (slot == 0) ? Tsunami0Scale1 : Tsunami1Scale1;
-        vec4 sc2 = (slot == 0) ? Tsunami0Scale2 : Tsunami1Scale2;
-        vec4 sc3 = (slot == 0) ? Tsunami0Scale3 : Tsunami1Scale3;
-        vec4 st0 = (slot == 0) ? Tsunami0Start0 : Tsunami1Start0;
-        vec4 st1 = (slot == 0) ? Tsunami0Start1 : Tsunami1Start1;
-        vec4 st2 = (slot == 0) ? Tsunami0Start2 : Tsunami1Start2;
-        vec4 st3 = (slot == 0) ? Tsunami0Start3 : Tsunami1Start3;
-
-        vec3 wc = posAge.xyz - eye;
-        float age = posAge.w;
-        float peakH = pr.x;
-        float speed = pr.y;
-        float startR = pr.z;
-        float travel = pr.w;
-        float thick = max(mt.x, 4.0);
-        float seed = mt.y;
-
-        float crestR = startR + max(0.0, age - 0.2) * speed;
-        float progress = clamp((crestR - startR) / max(travel, 1.0), 0.0, 1.0);
-        float env = (0.35 + 0.65 * smoothstep(0.0, 0.18, progress)) * (1.0 - smoothstep(0.72, 1.0, progress));
-        if (env < 0.02 || crestR > startR + travel + thick * 0.85) {
+        TntWave w = tnt_wave(slot, eye);
+        if (w.env < 0.02 || w.fade <= 0.0) {
             continue;
         }
-
-        float yLo = wc.y - 1.5;
-        float yHi = wc.y + peakH * 1.45 + 3.5;
-        float t0 = 0.0;
-        float t1 = min(scene_dist + 6.0, 650.0);
-        if (abs(dir.y) > 0.0002) {
+        // Vertical slab of the wave.
+        float yLo = w.c.y - 0.6;
+        float yHi = w.c.y + w.peak * 1.15 + 1.0;
+        float s0 = 0.0;
+        // Up to ~1 block behind the depth buffer: the real water blocks of the same wave sit there.
+        float s1 = min(scene_dist + 1.1, 900.0);
+        if (abs(dir.y) > 1e-4) {
             float ta = yLo / dir.y;
             float tb = yHi / dir.y;
-            t0 = max(t0, min(ta, tb));
-            t1 = min(t1, max(ta, tb));
-        } else if (0.0 < yLo || 0.0 > yHi) {
+            s0 = max(s0, min(ta, tb));
+            s1 = min(s1, max(ta, tb));
+        } else if (yLo > 0.0 || yHi < 0.0) {
+            continue;
+        }
+        if (s1 <= s0) {
+            continue;
+        }
+        float inner = max(w.crest - w.thick * 0.68 - 2.0, 0.0);
+        float outer = w.crest + w.thick * 0.32 + 2.0;
+        vec4 seg = tnt_annulus(dir, -w.c, inner, outer);
+        float hit = -1.0;
+        float a0 = max(seg.x, s0);
+        float a1 = min(seg.y, s1);
+        if (a1 > a0) {
+            hit = tnt_wave_hit(dir, w, a0, a1, steps, jitter);
+        }
+        if (hit < 0.0) {
+            float b0 = max(seg.z, s0);
+            float b1 = min(seg.w, s1);
+            if (b1 > b0) {
+                hit = tnt_wave_hit(dir, w, b0, b1, steps, jitter);
+            }
+        }
+        if (hit < 0.0 || hit >= bestT) {
             continue;
         }
 
-        float outerR = crestR + thick * 0.72;
-        vec2 o = -wc.xz;
-        float fa = dot(dir.xz, dir.xz);
-        if (fa > 1e-6) {
-            float fb = dot(o, dir.xz);
-            float disc = fb * fb - fa * (dot(o, o) - outerR * outerR);
-            if (disc <= 0.0) {
-                continue;
-            }
-            float root = sqrt(disc);
-            t0 = max(t0, (-fb - root) / fa);
-            t1 = min(t1, (-fb + root) / fa);
-        } else if (dot(o, o) > outerR * outerR) {
-            continue;
-        }
-        if (t1 <= t0 + 0.1) {
-            continue;
-        }
+        vec3 q = dir * hit - w.c;
+        vec2 hp = tnt_wave_height(q, w);
+        float e = 0.7;
+        float hx = tnt_wave_height(q + vec3(e, 0.0, 0.0), w).x - tnt_wave_height(q - vec3(e, 0.0, 0.0), w).x;
+        float hz = tnt_wave_height(q + vec3(0.0, 0.0, e), w).x - tnt_wave_height(q - vec3(0.0, 0.0, e), w).x;
+        vec3 n = normalize(vec3(-hx, 2.0 * e, -hz));
+        float prof = hp.y;
+        float height = max(hp.x, 0.0);
+        float rel = clamp(height / max(w.peak * w.env, 1.0), 0.0, 1.0);
 
-        float dt = (t1 - t0) / float(count);
-        float slotTrans = 1.0;
-        vec3 slotCol = vec3(0.0);
+        // Water body: deep blue-green low on the face, turquoise where the crest is thin and backlit.
+        vec3 deep = vec3(0.02, 0.10, 0.15);
+        vec3 shallow = vec3(0.06, 0.40, 0.42);
+        float facing = clamp(1.0 - n.y, 0.0, 1.0);
+        float backlit = pow(max(dot(dir, sunDir), 0.0), 3.0) * smoothstep(0.45, 0.95, rel);
+        vec3 body = mix(deep, shallow, smoothstep(0.15, 0.9, rel) * 0.7 + backlit * 0.6)
+            * (0.25 + 0.75 * day) * (0.65 + 0.35 * max(dot(n, sunDir), 0.0));
+        // Sky reflection (Schlick Fresnel) and sun glint.
+        float cosV = clamp(dot(-dir, n), 0.0, 1.0);
+        float fresnel = 0.02 + 0.98 * pow(1.0 - cosV, 5.0);
+        vec3 skyRef = mix(SkyColorAndPad.rgb * 1.05, vec3(0.85, 0.9, 0.95) * day, 0.25);
+        vec3 refl = reflect(dir, n);
+        float glint = pow(max(dot(refl, sunDir), 0.0), 140.0) * 6.0 * day;
+        vec3 c = mix(body, skyRef, fresnel * 0.85) + sunTint * glint;
 
-        for (int i = 0; i < count; i++) {
-            float t = t0 + (float(i) + jitter) * dt;
-            vec3 q = dir * t - wc;
-            float r = length(q.xz);
-            float theta = atan(q.z, q.x);
-            float secScale = tnt_sample16(sc0, sc1, sc2, sc3, theta);
-            if (secScale <= 0.05) {
-                continue;
-            }
-            float secStart = tnt_sample16(st0, st1, st2, st3, theta);
-            float startMask = smoothstep(secStart - 1.5, secStart + 1.5, r);
-            if (startMask <= 0.01) {
-                continue;
-            }
+        // Foam: on the breaking crest, streaked down the steep front face, and a lace behind.
+        float lace = tnt_fbm(vec3(q.x * 0.22, w.age * 0.8, q.z * 0.22) + vec3(w.seed * 11.0), (detail > 0) ? 3 : 2);
+        float crestFoam = smoothstep(0.72, 0.97, prof) * smoothstep(0.42, 0.62, lace);
+        float faceFoam = smoothstep(0.35, 0.8, facing) * smoothstep(0.5, 0.72, lace) * smoothstep(0.3, 0.7, rel);
+        float trailFoam = smoothstep(0.15, 0.45, prof) * (1.0 - smoothstep(0.55, 0.85, prof))
+            * smoothstep(0.58, 0.78, lace) * 0.6;
+        float foam = clamp(crestFoam + faceFoam * 0.8 + trailFoam, 0.0, 1.0);
+        vec3 foamCol = mix(vec3(0.72, 0.78, 0.84), vec3(0.96, 0.98, 1.0), day) * (0.55 + 0.45 * max(n.y, 0.0))
+            + sunTint * 0.08 * day;
+        c = mix(c, foamCol, foam);
 
-            float localPeak = max(0.8, peakH * secScale * env * startMask);
-            float hy = q.y / localPeak;
-            if (hy < -0.15 || hy > 1.38) {
-                continue;
-            }
-
-            float angWobble = sin(theta * 3.0 + seed * 6.0) * 0.9 + sin(theta * 7.0 - seed * 3.0) * 0.55;
-            float curlShift = localPeak * 0.38 * smoothstep(0.30, 1.0, hy) * sin(clamp(hy, 0.0, 1.0) * 1.95);
-            float off = (r - curlShift) - crestR + angWobble;
-            float prof = 0.0;
-            if (off >= 0.0) {
-                float leadW = thick * 0.42;
-                if (off < leadW) {
-                    float u = off / leadW;
-                    prof = clamp(1.0 - u * u, 0.0, 1.0);
-                }
-            } else {
-                float trailW = thick * 0.80;
-                float b = -off;
-                if (b < trailW) {
-                    prof = pow(clamp(1.0 - b / trailW, 0.0, 1.0), 1.35);
-                }
-            }
-            if (prof <= 0.01) {
-                continue;
-            }
-
-            float ripple = tnt_fbm(q * 0.24 + vec3(0.0, -age * 1.4, seed * 4.0), (detail > 0) ? 3 : 2);
-            float surf = prof + (ripple - 0.5) * 0.14;
-            float inWater = smoothstep(surf + 0.08, surf - 0.14, clamp(hy, 0.0, 1.3));
-            float foamCore = smoothstep(0.50, 0.92, hy) * smoothstep(thick * 0.34, 0.02, abs(off))
-                * smoothstep(0.28, 0.66, ripple + 0.22);
-            float mistBand = exp(-abs(q.y - localPeak * surf) * 0.50) * smoothstep(thick * 0.38, 0.0, abs(off)) * 0.65;
-            float nearMask = smoothstep(-2.8, 0.8, scene_dist - t);
-
-            float dens = max(inWater * 1.65, max(foamCore * 1.35, mistBand * 0.55)) * nearMask;
-            if (dens > 0.01) {
-                vec3 deepOcean = vec3(0.04, 0.18, 0.26) * (0.28 + 0.72 * day);
-                vec3 subTurq = vec3(0.09, 0.54, 0.62) * (0.35 + 0.65 * day + 0.35 * sunAlign * pow(sunAlign, 2.0));
-                vec3 waterCol = mix(deepOcean, subTurq, smoothstep(0.15, 0.88, hy) * (0.55 + 0.45 * ripple));
-                float fresnel = pow(1.0 - abs(dir.y), 2.5);
-                waterCol = mix(waterCol, SkyColorAndPad.rgb * 0.85, fresnel * 0.36);
-                vec3 whiteFoam = mix(vec3(0.76, 0.84, 0.90), vec3(0.97, 0.99, 1.0), day)
-                    + SkyColorAndPad.rgb * 0.08;
-                float foamMix = clamp(foamCore * 1.15 + mistBand * 0.65 * (1.0 - inWater * 0.5), 0.0, 1.0);
-                vec3 c = mix(waterCol, whiteFoam, foamMix);
-                float alpha = 1.0 - exp(-dens * 0.95 * dt);
-                slotCol += slotTrans * alpha * c;
-                slotTrans *= (1.0 - alpha);
-                if (slotTrans < 0.04) {
-                    break;
-                }
-            }
-        }
-        float slotAlpha = 1.0 - slotTrans;
-        totalCol += totalTrans * slotCol;
-        totalTrans *= (1.0 - slotAlpha);
-        if (totalTrans < 0.03) {
-            break;
-        }
+        // Fade into the real sea at the foot of the wave, and with distance like the clouds.
+        float foot = smoothstep(0.0, 0.9, height);
+        c = mix(c, SkyColorAndPad.rgb, (1.0 - exp(-hit / 1150.0)) * 0.72);
+        float alpha = foot * w.fade * 0.97;
+        bestT = hit;
+        best = vec4(c * alpha, alpha);
     }
-    return vec4(totalCol, 1.0 - totalTrans);
+    hitT = bestT;
+    return best;
 }
 
 void main() {
@@ -1058,11 +1225,24 @@ void main() {
     float flash = 0.0;
     float afterimage = 0.0;
     float flashCfg = ResolutionAndConfig.z;
-    float jitter = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+    // Claude M17: interleaved gradient noise shifted by a golden-ratio step every frame, so the remaining
+    // banding of the marches dissolves into fine grain instead of a fixed dither pattern.
+    float jitter = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))
+        + CloudDrift.w * 0.61803398875);
 
+    // Claude M17: the weather deck is split where this ray passes the biggest blast cloud, so a cap under the
+    // deck is drawn in front of it and a cap that rose through it is hidden by the deck in front.
+    // With no blast the split is at 0 and the whole deck is the "far" part (drawn first, as before).
+    float tSplit = 0.0;
+    if (tnt_live(0)) {
+        TntBlast b0 = tnt_blast(0, eye);
+        TntCloud cl0 = tnt_cloud(b0);
+        float along0 = dot(b0.c + vec3(0.0, cl0.yc, 0.0), dir);
+        tSplit = max(along0, 0.0);
+    }
     if (anyClouds) {
-        vec4 clouds = tnt_volumetric_clouds(dir, scene_dist, eye, jitter);
-        colour = colour * (1.0 - clouds.a) + clouds.rgb;
+        vec4 farClouds = tnt_volumetric_clouds(dir, scene_dist, eye, jitter, tSplit, 1.0e9);
+        colour = colour * (1.0 - farClouds.a) + farClouds.rgb;
     }
 
     for (int k = 0; k < 3; k++) {
@@ -1108,9 +1288,22 @@ void main() {
         }
     }
 
+    // Near part of the deck, split again at the tsunami surface (it is not in the depth buffer): deck
+    // between the wave and the blast goes under the wave, deck in front of the wave goes over it.
+    float tsunamiT = 1.0e9;
+    vec4 tsunami = vec4(0.0);
     if (anyTsunami) {
-        vec4 tsunami = tnt_tsunami_march(dir, scene_dist, eye, jitter);
-        colour = colour * (1.0 - tsunami.a) + tsunami.rgb;
+        tsunami = tnt_tsunami_march(dir, scene_dist, eye, jitter, tsunamiT);
+    }
+    float tFront = min(tsunamiT, tSplit);
+    if (anyClouds && tSplit > 0.5 && tFront < tSplit) {
+        vec4 midClouds = tnt_volumetric_clouds(dir, scene_dist, eye, jitter, tFront, tSplit);
+        colour = colour * (1.0 - midClouds.a) + midClouds.rgb;
+    }
+    colour = colour * (1.0 - tsunami.a) + tsunami.rgb;
+    if (anyClouds && tFront > 0.5) {
+        vec4 nearClouds = tnt_volumetric_clouds(dir, scene_dist, eye, jitter, 0.0, tFront);
+        colour = colour * (1.0 - nearClouds.a) + nearClouds.rgb;
     }
 
     if (flashCfg > 0.0001 && (flash > 0.0001 || afterimage > 0.0001)) {

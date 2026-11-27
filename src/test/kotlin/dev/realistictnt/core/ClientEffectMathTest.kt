@@ -24,7 +24,8 @@ class ClientEffectMathTest {
 		assertEquals(10.0f, packed[0][0]) // bigYoung first
 		assertEquals(30.0f, packed[2][0]) // med second
 		assertEquals(40.0f, packed[4][0]) // fourth third (higher weight than smallOld)
-		assertEquals(1.0f, packed[1][3])
+		// w = 1 + visible front; without a synced front it is derived from age (0.5 s at shockSpeed(48)).
+		assertEquals(1.0f + 0.5f * BlastMath.shockSpeed(48.0f), packed[1][3], 1e-4f)
 		assertEquals(0.0f, packed[3][2]) // grounded false
 	}
 

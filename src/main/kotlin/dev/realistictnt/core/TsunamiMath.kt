@@ -4,8 +4,10 @@ import kotlin.math.PI
 import kotlin.math.atan2
 import kotlin.math.cbrt
 import kotlin.math.floor
+import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
+import kotlin.math.sin
 
 object TsunamiMath {
 	fun peakHeight(yieldTnt: Float, maxHeight: Int = BlastConstants.TSUNAMI_MAX_HEIGHT): Double {
@@ -15,9 +17,67 @@ object TsunamiMath {
 		return raw.coerceIn(2.0, cap)
 	}
 
+	/**
+	 * Crest speed in blocks/s. Claude M17: slower than before (was 12 + 3.2 cbrt(Y), 14..42): a wave running up
+	 * a shore slows down, the run-up can actually be seen, and each tick touches far fewer columns.
+	 */
 	fun waveSpeed(yieldTnt: Float): Double {
 		val y = yieldTnt.toDouble().coerceAtLeast(1.0)
-		return (12.0 + 3.2 * cbrt(y)).coerceIn(14.0, 42.0)
+		return (9.0 + 2.4 * cbrt(y)).coerceIn(12.0, 30.0)
+	}
+
+	/**
+	 * Per-tick energy kept by a sector whose crest is mostly over land. Claude M17: scaled by how far the crest
+	 * moves per tick so the run-up length no longer depends on the wave speed (0.945 per 2.1 blocks).
+	 */
+	fun landDecayPerTick(speedPerTick: Double): Double = 0.973.pow(speedPerTick.coerceAtLeast(0.0))
+
+	/** Per-tick energy kept by a sector hitting a cliff the wave cannot top (0.94 per 2.1 blocks). */
+	fun barrierDecayPerTick(speedPerTick: Double): Double = 0.9709.pow(speedPerTick.coerceAtLeast(0.0))
+
+	/**
+	 * Angular wobble of the crest, in blocks. The server's water and the client's shader wall use this
+	 * same function (shockwave.fsh tnt_tsunami_march), so the drawn crest lies on the real one.
+	 */
+	fun crestWobble(theta: Double, seed: Float): Double =
+		sin(theta * 3.0 + seed * 6.0) * 0.9 + sin(theta * 7.0 - seed * 3.0) * 0.55
+
+	/** Water left standing on a land column once the wave has passed (Claude M17). */
+	enum class Settle {
+		/** Land below sea level: it fills to sea level and stays flooded. */
+		BASIN,
+
+		/** Lowland at or just above sea level: one layer of standing water stays. */
+		FLOODED,
+
+		/** Higher ground: the last layer turns into flowing water that runs back downhill. */
+		RUNOFF,
+
+		/** The wave barely wet it. */
+		DRY,
+	}
+
+	fun settleOf(baseY: Int, seaLevel: Int, maxInundation: Double, floodEnabled: Boolean): Settle {
+		if (!floodEnabled || maxInundation < 1.0) return Settle.DRY
+		if (baseY < seaLevel) return Settle.BASIN
+		if (baseY <= seaLevel + 2 && maxInundation >= 2.0) return Settle.FLOODED
+		return Settle.RUNOFF
+	}
+
+	/**
+	 * Ticks a land column keeps its run-up water after the crest has passed, before it starts to recede,
+	 * from the height of the wave that ran over it (smooth in space, so neighbours recede together).
+	 */
+	fun recedeHoldTicks(waveHeight: Double): Int = (30.0 + waveHeight * 4.0).toInt().coerceIn(30, 110)
+
+	/** Ticks between each one-block drop while a land column recedes: a bigger wave drains slower. */
+	fun recedeIntervalTicks(waveHeight: Double): Int = (6.0 + waveHeight * 0.6).toInt().coerceIn(6, 18)
+
+	/** Top the water of a land column recedes to (inclusive), for its [Settle] kind. */
+	fun settleTop(settle: Settle, baseY: Int, seaLevel: Int): Int = when (settle) {
+		Settle.BASIN -> max(seaLevel, baseY)
+		Settle.FLOODED -> baseY + 1
+		Settle.RUNOFF, Settle.DRY -> baseY
 	}
 
 	fun travelDistance(yieldTnt: Float, maxTravel: Double = BlastConstants.TSUNAMI_MAX_TRAVEL): Double {

@@ -5,12 +5,19 @@ import net.minecraft.server.level.ServerLevel
 import net.minecraft.world.entity.item.PrimedTnt
 import net.minecraft.world.level.Explosion
 import net.minecraft.world.level.block.TntBlock
+import net.minecraft.world.level.block.state.BlockState
 import net.minecraft.world.level.gamerules.GameRules
 
 class ValuedTntBlock(
 	val worth: Long,
 	properties: Properties
 ) : TntBlock(properties) {
+
+	companion object {
+		/** State of a valued TNT that fire just burnt away, read by TntBlockMixin while it primes. */
+		@JvmField
+		val BURNT_STATE: ThreadLocal<BlockState?> = ThreadLocal()
+	}
 
 	override fun wasExploded(level: ServerLevel, pos: BlockPos, explosion: Explosion) {
 		if (!level.gameRules.get(GameRules.TNT_EXPLODES)) {
@@ -26,6 +33,8 @@ class ValuedTntBlock(
 		primed.blockState = defaultBlockState()
 		primed.fuse = PrimedTnt.getRandomShortFuse(primed.fuse, level.random)
 		primed.setAttached(ModAttachments.WORTH, worth)
-		level.addFreshEntity(primed)
+		// Set off by a blast: keeps vanilla's short random fuse and is not followed as a mass
+		// (Rust: tnt_primed is not raised for TNT set off by a blast).
+		FuseController.withFixedFuseSuppress { level.addFreshEntity(primed) }
 	}
 }

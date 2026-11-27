@@ -1,0 +1,58 @@
+package dev.realistictnt.core
+
+import org.junit.jupiter.api.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+
+class SyncClockTest {
+	private val tick = 50_000_000L
+
+	@Test
+	fun clockNeverRunsMoreThanTheLeadPastTheServer() {
+		val clock = SyncClock(serverTicks = 0, nowNanos = 0L)
+		// The server stalls (no report) for one whole second: the clock stops 2.5 ticks ahead.
+		assertEquals(SyncClock.MAX_LEAD_TICKS, clock.ticksAt(20 * tick), 1e-9)
+		clock.onServerTicks(3, 20 * tick)
+		assertEquals(3.0 + 0.5, clock.ticksAt(20 * tick + tick / 2), 1e-9)
+	}
+
+	@Test
+	fun clockIsMonotoneWhenAReportLandsBehindTheExtrapolation() {
+		val clock = SyncClock(serverTicks = 10, nowNanos = 0L)
+		val shown = clock.ticksAt(2 * tick) // 12
+		clock.onServerTicks(11, 2 * tick)
+		assertTrue(clock.ticksAt(2 * tick) >= shown)
+		// Older reports never pull it back either.
+		clock.onServerTicks(5, 3 * tick)
+		assertEquals(11.0, clock.serverTicks, 1e-9)
+	}
+
+	@Test
+	fun pauseShiftDoesNotGrowTheLead() {
+		val clock = SyncClock(serverTicks = 4, nowNanos = 0L)
+		clock.shift(100 * tick)
+		assertEquals(4.0, clock.ticksAt(100 * tick), 1e-9)
+	}
+
+	@Test
+	fun destructionFrontIsHeldByALaggingPassOnly() {
+		// carve 0..50 at 30 while the front is at 60: held at 30.
+		assertEquals(30.0, ShockSync.destructionFront(60.0, listOf(doubleArrayOf(0.0, 50.0, 30.0))), 1e-9)
+		// carve finished: not held.
+		assertEquals(60.0, ShockSync.destructionFront(60.0, listOf(doubleArrayOf(0.0, 50.0, 50.0))), 1e-9)
+		// lift starts at 40 and the front has not got there: not held.
+		assertEquals(35.0, ShockSync.destructionFront(35.0, listOf(doubleArrayOf(40.0, 120.0, 0.0))), 1e-9)
+		// lift has not even started though the front passed its start: held at its start.
+		assertEquals(40.0, ShockSync.destructionFront(70.0, listOf(doubleArrayOf(40.0, 120.0, 0.0))), 1e-9)
+		// pass with no range (no lift for this yield) is ignored.
+		assertEquals(70.0, ShockSync.destructionFront(70.0, listOf(doubleArrayOf(40.0, 0.0, 0.0))), 1e-9)
+	}
+
+	@Test
+	fun visibleFrontTrailsByTheDeliveryLagAndNeverPassesTheReportedFront() {
+		val speed = 40.0
+		assertEquals(0.0, ShockSync.visibleFront(speed, 1.0, null), 1e-9)
+		assertEquals(speed * 8.0 / 20.0, ShockSync.visibleFront(speed, 10.0, null), 1e-9)
+		assertEquals(5.0, ShockSync.visibleFront(speed, 10.0, 5.0), 1e-9)
+	}
+}

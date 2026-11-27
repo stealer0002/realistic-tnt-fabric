@@ -27,6 +27,45 @@ class TsunamiMathTest {
 	}
 
 	@Test
+	fun runUpLossesDependOnDistanceNotOnSpeed() {
+		// Same energy left after the crest has run 21 blocks inland, whatever its speed.
+		val slow = TsunamiMath.landDecayPerTick(0.7).let { k -> Math.pow(k, 21.0 / 0.7) }
+		val fast = TsunamiMath.landDecayPerTick(2.1).let { k -> Math.pow(k, 21.0 / 2.1) }
+		assertEquals(slow, fast, 1e-9)
+		// The old per-tick factor at the old typical step (2.1 blocks/tick).
+		assertEquals(0.945, TsunamiMath.landDecayPerTick(2.1), 0.002)
+		assertEquals(0.94, TsunamiMath.barrierDecayPerTick(2.1), 0.002)
+	}
+
+	@Test
+	fun floodedLandSettlesByElevation() {
+		val sea = 62
+		assertEquals(TsunamiMath.Settle.BASIN, TsunamiMath.settleOf(59, sea, 4.0, true))
+		assertEquals(TsunamiMath.Settle.FLOODED, TsunamiMath.settleOf(62, sea, 3.0, true))
+		assertEquals(TsunamiMath.Settle.FLOODED, TsunamiMath.settleOf(63, sea, 3.0, true))
+		assertEquals(TsunamiMath.Settle.FLOODED, TsunamiMath.settleOf(64, sea, 3.0, true))
+		assertEquals(TsunamiMath.Settle.RUNOFF, TsunamiMath.settleOf(64, sea, 1.5, true))
+		assertEquals(TsunamiMath.Settle.RUNOFF, TsunamiMath.settleOf(66, sea, 3.0, true))
+		assertEquals(TsunamiMath.Settle.DRY, TsunamiMath.settleOf(62, sea, 0.5, true))
+		assertEquals(TsunamiMath.Settle.DRY, TsunamiMath.settleOf(59, sea, 4.0, false))
+		assertEquals(sea, TsunamiMath.settleTop(TsunamiMath.Settle.BASIN, 59, sea))
+		assertEquals(64, TsunamiMath.settleTop(TsunamiMath.Settle.FLOODED, 63, sea))
+		assertEquals(66, TsunamiMath.settleTop(TsunamiMath.Settle.RUNOFF, 66, sea))
+		// Deeper water holds longer and drains slower.
+		assertTrue(TsunamiMath.recedeHoldTicks(10.0) > TsunamiMath.recedeHoldTicks(1.0))
+		assertTrue(TsunamiMath.recedeIntervalTicks(12.0) > TsunamiMath.recedeIntervalTicks(1.0))
+	}
+
+	@Test
+	fun crestWobbleIsSmallAndSeeded() {
+		for (deg in 0 until 360 step 7) {
+			val w = TsunamiMath.crestWobble(Math.toRadians(deg.toDouble()), 0.37f)
+			assertTrue(kotlin.math.abs(w) <= 1.45 + 1e-9)
+		}
+		assertTrue(TsunamiMath.crestWobble(1.0, 0.1f) != TsunamiMath.crestWobble(1.0, 0.6f))
+	}
+
+	@Test
 	fun waveProfileIsAsymmetricSteepFrontAndZeroOutside() {
 		val thickness = 10.0
 		assertEquals(1.0, TsunamiMath.waveProfile(0.0, thickness), 1e-6)

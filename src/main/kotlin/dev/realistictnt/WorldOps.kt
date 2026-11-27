@@ -23,6 +23,8 @@ import java.lang.ref.WeakReference
 object WorldOps {
 	private val debugEnabled: Boolean = System.getenv("REALISTIC_TNT_DEBUG") != null
 
+	val debugOn: Boolean get() = debugEnabled
+
 	internal const val NO_NOTIFY_FLAGS: Int =
 		Block.UPDATE_CLIENTS or Block.UPDATE_KNOWN_SHAPE or Block.UPDATE_SUPPRESS_DROPS
 

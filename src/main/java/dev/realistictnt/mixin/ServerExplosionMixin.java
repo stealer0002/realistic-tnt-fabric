@@ -4,6 +4,7 @@ import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import dev.realistictnt.BlastEngine;
+import dev.realistictnt.FuseController;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Entity;
@@ -16,6 +17,7 @@ import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 import java.util.List;
@@ -70,6 +72,39 @@ public abstract class ServerExplosionMixin {
 		this.realisticTnt$pendingYield = outcome.getYieldTnt();
 		this.realisticTnt$pendingBig = outcome.getBig();
 		return outcome.getBlocks();
+	}
+
+	/**
+	 * Vanilla hurtEntities reaches 2 * radius. Big blasts cancel that tick-0 damage (they hurt through
+	 * their own shockwave), so BlastEngine.allowDamage must know how far this explosion reaches,
+	 * otherwise e.g. /tnt 1000 (radius 40) still hits everything from 10 to 80 blocks twice.
+	 */
+	@Inject(method = "hurtEntities()V", at = @At("HEAD"))
+	private void realisticTnt$hurtEntitiesHead(CallbackInfo ci) {
+		BlastEngine.INSTANCE.getVanillaReach().set((double) (this.radius * 2.0f));
+	}
+
+	@Inject(method = "hurtEntities()V", at = @At("RETURN"))
+	private void realisticTnt$hurtEntitiesReturn(CallbackInfo ci) {
+		BlastEngine.INSTANCE.getVanillaReach().set(0.0);
+	}
+
+	/**
+	 * TNT chain-lit by this explosion (TntBlock/ValuedTntBlock.wasExploded) keeps vanilla's short random
+	 * fuse and is not followed as a burning mass (Rust: tnt_primed is not raised for TNT set off by a blast).
+	 */
+	@WrapOperation(
+		method = "explode()I",
+		at = @At(
+			value = "INVOKE",
+			target = "Lnet/minecraft/world/level/ServerExplosion;interactWithBlocks(Ljava/util/List;)V"
+		)
+	)
+	private void realisticTnt$noFollowChainLit(ServerExplosion self, List<BlockPos> blocks, Operation<Void> original) {
+		FuseController.INSTANCE.withFixedFuseSuppress(() -> {
+			original.call(self, blocks);
+			return kotlin.Unit.INSTANCE;
+		});
 	}
 
 	@WrapOperation(

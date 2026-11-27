@@ -6,6 +6,7 @@ import dev.realistictnt.core.BlastMath
 import dev.realistictnt.core.BlastState
 import dev.realistictnt.core.DeferredBlastMath
 import dev.realistictnt.core.Int3
+import dev.realistictnt.core.ShockSync
 import dev.realistictnt.core.Trail
 import net.minecraft.core.BlockPos
 import net.minecraft.server.level.ServerLevel
@@ -31,6 +32,9 @@ object BlastEngine {
 	internal val blasts: MutableList<BlastState> = mutableListOf()
 	internal var nextBlastId: Long = 1L
 	internal val inShockwave: ThreadLocal<Boolean> = ThreadLocal.withInitial { false }
+
+	/** Reach (2 * radius) of the vanilla explosion currently running hurtEntities, 0 otherwise. */
+	val vanillaReach: ThreadLocal<Double> = ThreadLocal.withInitial { 0.0 }
 
 	fun isBigYield(yieldTnt: Float): Boolean =
 		yieldTnt > BlastConstants.BIG_YIELD
@@ -97,6 +101,7 @@ object BlastEngine {
 				mutableBlocks.clear()
 			}
 			BlastEffects.onBlastUpdated(level, existing)
+			TsunamiEngine.onBlastMerged(level, existing)
 			return DetonateOutcome(mutableBlocks, existing.yieldTnt, existing.big)
 		}
 
@@ -119,7 +124,11 @@ object BlastEngine {
 				for ((pos, state, worth) in valuedTargets) {
 					val p = Int3(pos.x, pos.y, pos.z)
 					val fuse = 10 + (BlastMath.mix(p, 3uL) % 20uL).toInt()
-					WorldOps.lightValuedBlock(level, p, state, worth, fuse, true)
+					// Goes off a moment later as its worth, like vanilla TNT caught in a blast: keep the
+					// short fuse instead of letting ENTITY_LOAD stretch it into a mass countdown.
+					FuseController.withFixedFuseSuppress {
+						WorldOps.lightValuedBlock(level, p, state, worth, fuse, true)
+					}
 				}
 			}
 		}
@@ -247,10 +256,11 @@ object BlastEngine {
 		val dim = WorldOps.dimensionId(level)
 		val srcPos = source.sourcePosition?.let { doubleArrayOf(it.x, it.y, it.z) }
 		val victimPos = doubleArrayOf(entity.x, entity.y, entity.z)
+		val reach = max(10.0, vanillaReach.get() + 1.0)
 		val cancel = blasts.any { b ->
 			b.dimension == dim && b.big && b.ticks == 0 && (
 				(srcPos != null && BlastMath.distance(b.center, srcPos) <= 2.0) ||
-					BlastMath.distance(b.center, victimPos) <= 10.0
+					BlastMath.distance(b.center, victimPos) <= reach
 				)
 		}
 		return !cancel
@@ -395,9 +405,23 @@ object BlastEngine {
 			val range = BlastMath.shockRange(b.size).toDouble()
 			val shockFront = if (front - speed / 20.0 < range) min(front, range) else null
 
+			b.destructionFront = if (b.big) {
+				ShockSync.destructionFront(
+					front,
+					listOf(
+						doubleArrayOf(0.0, carveEnd, b.carved),
+						doubleArrayOf(liftStart, if (b.yieldTnt >= tuning.liftYield) liftTo else 0.0, b.lifted),
+						doubleArrayOf(rimStart, rimTo, b.rimmed),
+					),
+				)
+			} else {
+				front
+			}
+
 			work.add(TickWork(b, scorchCols, carve, scorchRing, lift, rim, fire, slump, due, shockFront))
 		}
 
+		BlastEffects.sendSync(level, blasts.filter { it.dimension == dimension })
 		blasts.removeAll { it.dimension == dimension && it.ticks > BlastMath.lifeTicks(it.size) }
 
 		if (work.isEmpty()) return
@@ -407,6 +431,7 @@ object BlastEngine {
 
 		for (job in work) {
 			val b = job.blast
+			val jobStart = if (WorldOps.debugOn) System.nanoTime() else 0L
 			val base = b.origin()
 			BlastEffects.onPlumeTick(level, b.ticks, base, b.power, b.size)
 			if (b.ground != null) {
@@ -461,6 +486,15 @@ object BlastEngine {
 			if (job.shockFront != null) {
 				val reached = BlastDestruction.shockwave(level, b, job.shockFront, followedTnt)
 				b.hit.addAll(reached)
+			}
+			if (WorldOps.debugOn && b.big && b.ticks <= 200) {
+				val ms = (System.nanoTime() - jobStart) / 1_000_000.0
+				val front = BlastMath.shockSpeed(b.size).toDouble() * b.ticks / 20.0
+				WorldOps.debug {
+					"perf blast=${b.id} t=${b.ticks} front=%.1f carved=%.1f lifted=%.1f rimmed=%.1f ms=%.2f".format(
+						front, b.carved, b.lifted, b.rimmed, ms,
+					)
+				}
 			}
 		}
 	}

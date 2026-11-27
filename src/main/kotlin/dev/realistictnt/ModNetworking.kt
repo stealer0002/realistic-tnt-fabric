@@ -31,6 +31,8 @@ data class BlastSpawnPayload(
 	val seed: Float,
 	val isUpdate: Boolean,
 	val crumbBlockIds: List<String>,
+	/** Server age of the blast in ticks when this packet was sent (an update can be the first packet). */
+	val ageTicks: Int = 0,
 ) : CustomPacketPayload {
 	override fun type(): CustomPacketPayload.Type<BlastSpawnPayload> = TYPE
 
@@ -52,6 +54,7 @@ data class BlastSpawnPayload(
 				buf.writeFloat(payload.size)
 				buf.writeFloat(payload.seed)
 				buf.writeBoolean(payload.isUpdate)
+				buf.writeVarInt(payload.ageTicks.coerceAtLeast(0))
 				val count = payload.crumbBlockIds.size.coerceAtMost(8)
 				buf.writeVarInt(count)
 				for (i in 0 until count) {
@@ -71,9 +74,10 @@ data class BlastSpawnPayload(
 				val size = buf.readFloat()
 				val seed = buf.readFloat()
 				val isUpdate = buf.readBoolean()
+				val ageTicks = buf.readVarInt().coerceIn(0, 20 * 60 * 10)
 				val count = buf.readVarInt().coerceIn(0, 8)
 				val crumbs = List(count) { buf.readUtf() }
-				BlastSpawnPayload(blastId, dimension, cx, cy, cz, hasGround, groundY, power, yieldTnt, size, seed, isUpdate, crumbs)
+				BlastSpawnPayload(blastId, dimension, cx, cy, cz, hasGround, groundY, power, yieldTnt, size, seed, isUpdate, crumbs, ageTicks)
 			},
 		)
 	}
@@ -239,12 +243,106 @@ data class TsunamiSpawnPayload(
 	}
 }
 
+/** One live blast in a [BlastSyncPayload]: server age and how far the destruction really got. */
+data class BlastSyncEntry(
+	val blastId: Long,
+	val ticks: Int,
+	val destructionFront: Float,
+)
+
+/**
+ * Claude M17: sent every tick while blasts are live, so the client clocks its shock ring, fireball and
+ * camera shake on server ticks (never on its own wall clock) and holds the ring at the real
+ * destruction front when the per-tick ring budgets fall behind.
+ */
+data class BlastSyncPayload(
+	val dimension: String,
+	val entries: List<BlastSyncEntry>,
+) : CustomPacketPayload {
+	override fun type(): CustomPacketPayload.Type<BlastSyncPayload> = TYPE
+
+	companion object {
+		const val MAX_ENTRIES: Int = 32
+
+		val TYPE: CustomPacketPayload.Type<BlastSyncPayload> =
+			CustomPacketPayload.Type(Identifier.fromNamespaceAndPath(RealisticTnt.MOD_ID, "blast_sync"))
+
+		val CODEC: StreamCodec<RegistryFriendlyByteBuf, BlastSyncPayload> = StreamCodec.of(
+			{ buf, payload ->
+				buf.writeUtf(payload.dimension)
+				val count = payload.entries.size.coerceAtMost(MAX_ENTRIES)
+				buf.writeVarInt(count)
+				for (i in 0 until count) {
+					val e = payload.entries[i]
+					buf.writeVarLong(e.blastId)
+					buf.writeVarInt(e.ticks.coerceAtLeast(0))
+					buf.writeFloat(e.destructionFront)
+				}
+			},
+			{ buf ->
+				val dimension = buf.readUtf()
+				val count = buf.readVarInt().coerceIn(0, MAX_ENTRIES)
+				val entries = List(count) {
+					BlastSyncEntry(buf.readVarLong(), buf.readVarInt(), buf.readFloat())
+				}
+				BlastSyncPayload(dimension, entries)
+			},
+		)
+	}
+}
+
+/**
+ * Claude M17: live state of a tsunami, sent every tick. The shader wave is drawn at the crest radius the
+ * server's water has actually reached and with the sector energies the water still has, so the
+ * pretty wall and the real blocks are the same wave. [finished] retires the client wave.
+ */
+data class TsunamiSyncPayload(
+	val waveId: Int,
+	val dimension: String,
+	val ticks: Int,
+	val crestRadius: Float,
+	val sectorScales: FloatArray,
+	val finished: Boolean,
+) : CustomPacketPayload {
+	override fun type(): CustomPacketPayload.Type<TsunamiSyncPayload> = TYPE
+
+	companion object {
+		val TYPE: CustomPacketPayload.Type<TsunamiSyncPayload> =
+			CustomPacketPayload.Type(Identifier.fromNamespaceAndPath(RealisticTnt.MOD_ID, "tsunami_sync"))
+
+		val CODEC: StreamCodec<RegistryFriendlyByteBuf, TsunamiSyncPayload> = StreamCodec.of(
+			{ buf, payload ->
+				buf.writeVarInt(payload.waveId)
+				buf.writeUtf(payload.dimension)
+				buf.writeVarInt(payload.ticks.coerceAtLeast(0))
+				buf.writeFloat(payload.crestRadius)
+				for (i in 0 until 16) {
+					val v = (payload.sectorScales.getOrElse(i) { 0.0f }.coerceIn(0.0f, 1.0f) * 255.0f).toInt()
+					buf.writeByte(v)
+				}
+				buf.writeBoolean(payload.finished)
+			},
+			{ buf ->
+				val waveId = buf.readVarInt()
+				val dimension = buf.readUtf()
+				val ticks = buf.readVarInt()
+				val crest = buf.readFloat()
+				val scales = FloatArray(16) { (buf.readByte().toInt() and 0xFF) / 255.0f }
+				val finished = buf.readBoolean()
+				TsunamiSyncPayload(waveId, dimension, ticks, crest, scales, finished)
+			},
+		)
+	}
+}
+
 object ModNetworking {
 	fun init() {
 		PayloadTypeRegistry.clientboundPlay().register(BlastSpawnPayload.TYPE, BlastSpawnPayload.CODEC)
 		PayloadTypeRegistry.clientboundPlay().register(BlastTrailsPayload.TYPE, BlastTrailsPayload.CODEC)
 		PayloadTypeRegistry.clientboundPlay().register(BlastPuffPayload.TYPE, BlastPuffPayload.CODEC)
 		PayloadTypeRegistry.clientboundPlay().register(TsunamiSpawnPayload.TYPE, TsunamiSpawnPayload.CODEC)
+		PayloadTypeRegistry.clientboundPlay().register(BlastSyncPayload.TYPE, BlastSyncPayload.CODEC)
+		PayloadTypeRegistry.clientboundPlay().register(TsunamiSyncPayload.TYPE, TsunamiSyncPayload.CODEC)
 	}
 
 	fun sendToNearby(level: ServerLevel, x: Double, y: Double, z: Double, maxDist: Double, payload: CustomPacketPayload) {

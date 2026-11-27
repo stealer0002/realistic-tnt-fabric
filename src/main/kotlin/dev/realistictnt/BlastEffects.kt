@@ -5,6 +5,7 @@ import dev.realistictnt.core.BlastMath
 import dev.realistictnt.core.BlastState
 import dev.realistictnt.core.PuffKind
 import dev.realistictnt.core.Trail
+import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking
 import net.minecraft.server.level.ServerLevel
 import net.minecraft.world.level.block.state.BlockState
 import kotlin.math.max
@@ -221,8 +222,36 @@ object BlastEffects {
 			seed = blast.seed,
 			isUpdate = true,
 			crumbBlockIds = emptyList(),
+			ageTicks = blast.ticks,
 		)
 		ModNetworking.sendToNearby(level, blast.center[0], blast.center[1], blast.center[2], spawnReach, payload)
+	}
+
+	/**
+	 * Claude M17: one [BlastSyncPayload] per player per tick with every live blast in reach, so the client's
+	 * ring, fireball and shake run on server ticks and stop where the destruction really is.
+	 */
+	fun sendSync(level: ServerLevel, live: List<BlastState>) {
+		if (live.isEmpty()) return
+		val players = level.players()
+		if (players.isEmpty()) return
+		val dim = WorldOps.dimensionId(level)
+		for (player in players) {
+			var entries: MutableList<BlastSyncEntry>? = null
+			for (b in live) {
+				val reach = max(512.0, BlastMath.shockRange(b.size).toDouble() * 6.5)
+				val dx = player.x - b.center[0]
+				val dy = player.y - b.center[1]
+				val dz = player.z - b.center[2]
+				if (dx * dx + dy * dy + dz * dz > reach * reach) continue
+				val list = entries ?: ArrayList<BlastSyncEntry>(live.size).also { entries = it }
+				if (list.size < BlastSyncPayload.MAX_ENTRIES) {
+					list.add(BlastSyncEntry(b.id, b.ticks, b.destructionFront.toFloat()))
+				}
+			}
+			val list = entries ?: continue
+			ServerPlayNetworking.send(player, BlastSyncPayload(dim, list))
+		}
 	}
 
 	private fun sendPuff(

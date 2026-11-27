@@ -32,6 +32,13 @@ public abstract class TntBlockMixin {
 	) {
 		if (entity instanceof PrimedTnt primed) {
 			BlockState state = level.getBlockState(pos);
+			if (!(state.getBlock() instanceof ValuedTntBlock)) {
+				// Set off by fire: FireBlock already replaced the block (see FireBlockMixin).
+				BlockState burnt = ValuedTntBlock.BURNT_STATE.get();
+				if (burnt != null) {
+					state = burnt;
+				}
+			}
 			if (state.getBlock() instanceof ValuedTntBlock valued) {
 				primed.setBlockState(valued.defaultBlockState());
 				primed.setAttached(ModAttachments.WORTH, valued.getWorth());

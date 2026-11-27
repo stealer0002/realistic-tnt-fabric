@@ -38,6 +38,25 @@ import kotlin.math.sin
 import kotlin.math.sqrt
 
 object BlastDestruction {
+	/**
+	 * Missed-chunk bookkeeping only makes sense when a deferred record will finish the chunk later.
+	 * Without one (DEFERRED_CHUNKS=false) a chunk that was unloaded for one ring step must keep
+	 * receiving the later ring steps once it is loaded again, as in the Rust original.
+	 */
+	private fun defers(blast: BlastState): Boolean =
+		BlastConfig.get().deferredChunks && blast.deferredUid > 0L
+
+	private fun noteMissed(level: ServerLevel, blast: BlastState, chunkKey: Long, passBit: Int, from: Double) {
+		if (!defers(blast)) return
+		if (blast.markChunkMissed(chunkKey, passBit)) {
+			// Columns up to `from` were already done live; the deferred pass must not redo them.
+			DeferredBlastData.get(level).recordMissed(blast.deferredUid, chunkKey, passBit, from)
+		}
+	}
+
+	private fun skipsMissed(blast: BlastState, chunkKey: Long, passBit: Int): Boolean =
+		defers(blast) && blast.isChunkMissed(chunkKey, passBit)
+
 	fun scorchColumns(level: ServerLevel, blast: BlastState, columns: List<Int2>) {
 		if (columns.isEmpty()) return
 		val air = Blocks.AIR.defaultBlockState()
@@ -385,10 +404,10 @@ object BlastDestruction {
 			val chunkKey = ChunkPos.pack(cx, cz)
 			val chunk = level.chunkSource.getChunkNow(cx, cz)
 			if (chunk == null) {
-				blast.markChunkMissed(chunkKey, DeferredBlastMath.PASS_CARVE)
+				noteMissed(level, blast, chunkKey, DeferredBlastMath.PASS_CARVE, from)
 				continue
 			}
-			if (blast.isChunkMissed(chunkKey, DeferredBlastMath.PASS_CARVE)) continue
+			if (skipsMissed(blast, chunkKey, DeferredBlastMath.PASS_CARVE)) continue
 			val highestSec = chunk.highestFilledSectionIndex
 			val highestFilledY = if (highestSec < 0) chunk.minY - 1 else (chunk.getSectionYFromSectionIndex(highestSec) shl 4) + 15
 			val (dug, baked) = carveColumn(
@@ -410,10 +429,10 @@ object BlastDestruction {
 			val cz = col.z shr 4
 			val chunkKey = ChunkPos.pack(cx, cz)
 			if (level.chunkSource.getChunkNow(cx, cz) == null) {
-				blast.markChunkMissed(chunkKey, DeferredBlastMath.PASS_SCORCH)
+				noteMissed(level, blast, chunkKey, DeferredBlastMath.PASS_SCORCH, from)
 				continue
 			}
-			if (blast.isChunkMissed(chunkKey, DeferredBlastMath.PASS_SCORCH)) continue
+			if (skipsMissed(blast, chunkKey, DeferredBlastMath.PASS_SCORCH)) continue
 			scorchRingColumn(level, blast.center, blastId, radius, col.x, col.z)
 		}
 	}
@@ -428,10 +447,10 @@ object BlastDestruction {
 			val cz = col.z shr 4
 			val chunkKey = ChunkPos.pack(cx, cz)
 			if (level.chunkSource.getChunkNow(cx, cz) == null) {
-				blast.markChunkMissed(chunkKey, DeferredBlastMath.PASS_RIM)
+				noteMissed(level, blast, chunkKey, DeferredBlastMath.PASS_RIM, from)
 				continue
 			}
-			if (blast.isChunkMissed(chunkKey, DeferredBlastMath.PASS_RIM)) continue
+			if (skipsMissed(blast, chunkKey, DeferredBlastMath.PASS_RIM)) continue
 			piled += rimColumn(level, blast.center, blastId, radius, col.x, col.z)
 		}
 		if (piled > 0) {
@@ -531,10 +550,10 @@ object BlastDestruction {
 			val cz = col.z shr 4
 			val chunkKey = ChunkPos.pack(cx, cz)
 			if (level.chunkSource.getChunkNow(cx, cz) == null) {
-				blast.markChunkMissed(chunkKey, DeferredBlastMath.PASS_LIFT)
+				noteMissed(level, blast, chunkKey, DeferredBlastMath.PASS_LIFT, from)
 				continue
 			}
-			if (blast.isChunkMissed(chunkKey, DeferredBlastMath.PASS_LIFT)) continue
+			if (skipsMissed(blast, chunkKey, DeferredBlastMath.PASS_LIFT)) continue
 
 			val torn = liftClearColumn(
 				level,
@@ -655,10 +674,10 @@ object BlastDestruction {
 			val cz = col.z shr 4
 			val chunkKey = ChunkPos.pack(cx, cz)
 			if (level.chunkSource.getChunkNow(cx, cz) == null) {
-				blast.markChunkMissed(chunkKey, DeferredBlastMath.PASS_IGNITE)
+				noteMissed(level, blast, chunkKey, DeferredBlastMath.PASS_IGNITE, from)
 				continue
 			}
-			if (blast.isChunkMissed(chunkKey, DeferredBlastMath.PASS_IGNITE)) continue
+			if (skipsMissed(blast, chunkKey, DeferredBlastMath.PASS_IGNITE)) continue
 			val (t, l) = igniteColumn(level, blast.center, blastId, reach, col.x, col.z)
 			tried += t
 			lit += l
@@ -691,6 +710,7 @@ object BlastDestruction {
 		val mutablePos = BlockPos.MutableBlockPos()
 		var dugBlocks = 0
 		var bakedBlocks = 0
+		val done = record.doneBefore(chunk.pos.pack(), DeferredBlastMath.PASS_CARVE)
 
 		for (lx in 0 until 16) {
 			val x = minX + lx
@@ -698,6 +718,7 @@ object BlastDestruction {
 				val z = minZ + lz
 				val r = BlastMath.columnDistance(center, x, z)
 				if (r > maxR) continue
+				if (done > 0.0 && r <= done) continue
 				val rough = BlastMath.unit(BlastMath.mix(Int3(x, 7, z), blastId), 0uL)
 				val (low, high) = BlastMath.craterSpan(r, radius, center[1], rough, floorY) ?: continue
 
@@ -806,10 +827,12 @@ object BlastDestruction {
 		val maxR = radius * 1.7
 		val blastId = record.blastId.toULong()
 		var changed = 0
+		val done = record.doneBefore(ChunkPos.pack(minX shr 4, minZ shr 4), DeferredBlastMath.PASS_SCORCH)
 		for (x in minX until minX + 16) {
 			for (z in minZ until minZ + 16) {
 				val r = BlastMath.columnDistance(center, x, z)
 				if (r < minR || r > maxR) continue
+				if (done > 0.0 && r <= done) continue
 				changed += scorchRingColumn(level, center, blastId, radius, x, z)
 			}
 		}
@@ -824,10 +847,12 @@ object BlastDestruction {
 		val maxR = radius * BlastConstants.RIM_REACH
 		val blastId = record.blastId.toULong()
 		var piled = 0
+		val done = record.doneBefore(ChunkPos.pack(minX shr 4, minZ shr 4), DeferredBlastMath.PASS_RIM)
 		for (x in minX until minX + 16) {
 			for (z in minZ until minZ + 16) {
 				val r = BlastMath.columnDistance(center, x, z)
 				if (r < minR || r > maxR) continue
+				if (done > 0.0 && r <= done) continue
 				piled += rimColumn(level, center, blastId, radius, x, z)
 			}
 		}
@@ -843,10 +868,12 @@ object BlastDestruction {
 		val blastId = record.blastId.toULong()
 		val tuning = record.tuning()
 		var cleared = 0
+		val done = record.doneBefore(ChunkPos.pack(minX shr 4, minZ shr 4), DeferredBlastMath.PASS_LIFT)
 		for (x in minX until minX + 16) {
 			for (z in minZ until minZ + 16) {
 				val r = BlastMath.columnDistance(center, x, z)
 				if (r < minR || r > maxR) continue
+				if (done > 0.0 && r <= done) continue
 				val torn = liftClearColumn(
 					level,
 					center,
@@ -875,10 +902,12 @@ object BlastDestruction {
 		val center = record.centerArray()
 		val blastId = record.blastId.toULong()
 		var lit = 0
+		val done = record.doneBefore(ChunkPos.pack(minX shr 4, minZ shr 4), DeferredBlastMath.PASS_IGNITE)
 		for (x in minX until minX + 16) {
 			for (z in minZ until minZ + 16) {
 				val r = BlastMath.columnDistance(center, x, z)
 				if (r < minR || r > maxR) continue
+				if (done > 0.0 && r <= done) continue
 				val (_, l) = igniteColumn(level, center, blastId, reach, x, z)
 				lit += l
 			}

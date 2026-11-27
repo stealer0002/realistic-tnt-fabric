@@ -36,6 +36,9 @@ object RealisticTnt : ModInitializer {
 		ServerChunkEvents.CHUNK_LOAD.register { level, chunk, _ ->
 			DeferredBlastEngine.onChunkLoad(level, chunk)
 		}
+		ServerChunkEvents.CHUNK_UNLOAD.register { level, chunk ->
+			TsunamiEngine.onChunkUnload(level, chunk)
+		}
 		ServerChunkEvents.FULL_CHUNK_STATUS_CHANGE.register { level, chunk, _, newStatus ->
 			if (newStatus.isOrAfter(FullChunkStatus.FULL)) {
 				DeferredBlastEngine.onChunkLoad(level, chunk)
@@ -56,11 +59,11 @@ object RealisticTnt : ModInitializer {
 			DeferredBlastEngine.onLevelUnload(level)
 			TsunamiEngine.onLevelUnload(level)
 		}
-		ServerLifecycleEvents.SERVER_STOPPING.register { _ ->
+		ServerLifecycleEvents.SERVER_STOPPING.register { server ->
 			FuseController.onServerStopping()
 			BlastEngine.onServerStopping()
 			DeferredBlastEngine.onServerStopping()
-			TsunamiEngine.onServerStopping()
+			TsunamiEngine.onServerStopping(server)
 		}
 		LOGGER.info("Realistic TNT initialized")
 	}

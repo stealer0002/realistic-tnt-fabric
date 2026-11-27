@@ -24,7 +24,21 @@ data class DeferredBlastRecord(
 	val fire: Boolean,
 	val liftYield: Float,
 	val breaksAt: List<Double>,
+	/** Live ring progress per pass (index = pass bit index): columns with r <= value were done live. */
+	val liveDone: DoubleArray = DoubleArray(PASS_COUNT),
+	/** Per chunk that the live pass missed: ring radius it had reached when the chunk was first missed. */
+	val missedFrom: MutableMap<Long, DoubleArray> = HashMap(),
 ) {
+	/**
+	 * Columns of [chunkKey] with r <= the returned radius were already processed by the live pass of
+	 * [passBit], so a deferred pass must not run them again (rim piles and lift tears are not idempotent).
+	 */
+	fun doneBefore(chunkKey: Long, passBit: Int): Double {
+		val idx = passIndex(passBit)
+		val missed = missedFrom[chunkKey]?.get(idx)
+		return if (missed != null && !missed.isNaN()) missed else liveDone[idx]
+	}
+
 	fun centerArray(): DoubleArray = doubleArrayOf(cx, cy, cz)
 
 	fun radius(): Double = BlastMath.craterRadius(yieldTnt)
@@ -64,8 +78,24 @@ data class DeferredBlastRecord(
 				Codec.BOOL.fieldOf("fire").forGetter { it.fire },
 				Codec.FLOAT.fieldOf("lift_yield").forGetter { it.liftYield },
 				Codec.DOUBLE.listOf().fieldOf("breaks_at").forGetter { it.breaksAt },
-			).apply(instance, ::DeferredBlastRecord)
+				Codec.DOUBLE.listOf().optionalFieldOf("live_done", emptyList()).forGetter { it.liveDone.toList() },
+				Codec.LONG.listOf().optionalFieldOf("missed_chunks", emptyList()).forGetter { it.missedFrom.keys.toList() },
+				Codec.DOUBLE.listOf().optionalFieldOf("missed_from", emptyList()).forGetter { r ->
+					r.missedFrom.keys.flatMap { k -> r.missedFrom.getValue(k).toList() }
+				},
+			).apply(instance) { uid, blastId, cx, cy, cz, yieldTnt, size, scorch, fire, liftYield, breaksAt, done, keys, froms ->
+				val liveDone = DoubleArray(PASS_COUNT) { done.getOrNull(it) ?: 0.0 }
+				val missed = HashMap<Long, DoubleArray>()
+				for ((i, key) in keys.withIndex()) {
+					missed[key] = DoubleArray(PASS_COUNT) { froms.getOrNull(i * PASS_COUNT + it) ?: Double.NaN }
+				}
+				DeferredBlastRecord(uid, blastId, cx, cy, cz, yieldTnt, size, scorch, fire, liftYield, breaksAt, liveDone, missed)
+			}
 		}
+
+		const val PASS_COUNT: Int = 5
+
+		fun passIndex(passBit: Int): Int = Integer.numberOfTrailingZeros(passBit)
 	}
 }
 
@@ -118,6 +148,36 @@ class DeferredBlastData(
 			liftYield = tuning.liftYield,
 			breaksAt = tuning.breaksAt.toList(),
 		)
+		setDirty()
+	}
+
+	fun recordMissed(uid: Long, chunkKey: Long, passBit: Int, from: Double) {
+		val record = records.firstOrNull { it.uid == uid } ?: return
+		val idx = DeferredBlastRecord.passIndex(passBit)
+		val froms = record.missedFrom.getOrPut(chunkKey) { DoubleArray(DeferredBlastRecord.PASS_COUNT) { Double.NaN } }
+		if (froms[idx].isNaN()) {
+			froms[idx] = from
+			setDirty()
+		}
+	}
+
+	fun noteLiveProgress(uid: Long, passBit: Int, progress: Double) {
+		val record = records.firstOrNull { it.uid == uid } ?: return
+		val idx = DeferredBlastRecord.passIndex(passBit)
+		if (progress > record.liveDone[idx]) {
+			record.liveDone[idx] = progress
+			setDirty()
+		}
+	}
+
+	/** Drop missed-chunk bookkeeping for passes the deferred engine has now applied to [chunkKey]. */
+	fun clearMissed(uid: Long, chunkKey: Long, ranMask: Int) {
+		val record = records.firstOrNull { it.uid == uid } ?: return
+		val froms = record.missedFrom[chunkKey] ?: return
+		for (i in 0 until DeferredBlastRecord.PASS_COUNT) {
+			if ((ranMask and (1 shl i)) != 0) froms[i] = Double.NaN
+		}
+		if (froms.all { it.isNaN() }) record.missedFrom.remove(chunkKey)
 		setDirty()
 	}
 

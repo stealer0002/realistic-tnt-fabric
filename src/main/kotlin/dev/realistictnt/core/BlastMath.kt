@@ -94,14 +94,19 @@ data class BlastState(
 	var deferredUid: Long = 0L,
 	val missedChunks: MutableMap<Long, Int> = HashMap(),
 	val buried: Boolean = false,
+	/** Claude M17: radius the destruction has really reached this tick (shock front held back by lagging passes). */
+	var destructionFront: Double = 0.0,
 ) {
 	fun origin(): DoubleArray {
 		val y = ground ?: (center[1] - size.toDouble() * 0.45)
 		return doubleArrayOf(center[0], y, center[2])
 	}
 
-	fun markChunkMissed(chunkKey: Long, passBit: Int) {
-		missedChunks[chunkKey] = (missedChunks[chunkKey] ?: 0) or passBit
+	/** Returns true when [passBit] was not yet marked missed for [chunkKey]. */
+	fun markChunkMissed(chunkKey: Long, passBit: Int): Boolean {
+		val prev = missedChunks[chunkKey] ?: 0
+		missedChunks[chunkKey] = prev or passBit
+		return (prev and passBit) == 0
 	}
 
 	fun isChunkMissed(chunkKey: Long, passBit: Int): Boolean =
