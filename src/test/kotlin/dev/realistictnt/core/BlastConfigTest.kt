@@ -14,6 +14,7 @@ class BlastConfigTest {
 				"KNOCKBACK = 0\nMAX_FALLING = 512\nTNT_FLASH = 0\nTNT_DISTORTION = 1.5\nTNT_DETAIL = 2\n" +
 				"DEFERRED_CHUNKS = false\nDEBRIS_PERCENT = 25\nLIFT_THROWS = 48\n" +
 				"MAX_THROW_SPEED = 1.25\nMUSHROOM_MIN_YIELD = 500\nMUSHROOM_FULL_YIELD = 2000\n" +
+				"CLOUD_PUSH_MIN_YIELD = 1500\n" +
 				"TSUNAMI = false\nTSUNAMI_MIN_YIELD = 25\nTSUNAMI_MAX_HEIGHT = 12\nTSUNAMI_FLOOD = false\n" +
 				"TSUNAMI_SHADER = false\nVOLUMETRIC_CLOUDS = false"
 		)
@@ -35,6 +36,7 @@ class BlastConfigTest {
 		assertEquals(1.25, config.maxThrowSpeed)
 		assertEquals(500.0f, config.mushroomMinYield)
 		assertEquals(2000.0f, config.mushroomFullYield)
+		assertEquals(1500.0f, config.cloudPushMinYield)
 		assertFalse(config.tsunami)
 		assertEquals(25.0f, config.tsunamiMinYield)
 		assertEquals(12, config.tsunamiMaxHeight)
@@ -49,7 +51,7 @@ class BlastConfigTest {
 			"ESCAPE_SPEED=NaN\nHOLD_CHUNKS=0\nBREAKS_AT=4,3,2,1\nSCORCH=off\nMAX_FALLING=-1\n" +
 				"TNT_FLASH=-0.1\nTNT_DISTORTION=5.0\nTNT_DETAIL=9\nDEFERRED_CHUNKS=maybe\n" +
 				"DEBRIS_PERCENT=150\nLIFT_THROWS=-5\nMAX_THROW_SPEED=5.0\n" +
-				"MUSHROOM_MIN_YIELD=0\nMUSHROOM_FULL_YIELD=-10\n" +
+				"MUSHROOM_MIN_YIELD=0\nMUSHROOM_FULL_YIELD=-10\nCLOUD_PUSH_MIN_YIELD=-2\n" +
 				"TSUNAMI=nope\nTSUNAMI_MIN_YIELD=0\nTSUNAMI_MAX_HEIGHT=200\nTSUNAMI_FLOOD=sometimes\n" +
 				"TSUNAMI_SHADER=invalid\nVOLUMETRIC_CLOUDS=invalid"
 		)
@@ -66,11 +68,12 @@ class BlastConfigTest {
 		assertEquals(BlastConfig.DEFAULTS.tntDetail, config.tntDetail)
 		assertTrue(BlastConfig.DEFAULTS.deferredChunks)
 		assertTrue(config.deferredChunks)
-		assertEquals(15, config.debrisPercent)
-		assertEquals(96, config.liftThrows)
+		assertEquals(5, config.debrisPercent)
+		assertEquals(20, config.liftThrows)
 		assertEquals(1.6, config.maxThrowSpeed)
 		assertEquals(1000.0f, config.mushroomMinYield)
 		assertEquals(5000.0f, config.mushroomFullYield)
+		assertEquals(1000.0f, config.cloudPushMinYield)
 		assertTrue(config.tsunami)
 		assertEquals(10.0f, config.tsunamiMinYield)
 		assertEquals(18, config.tsunamiMaxHeight)

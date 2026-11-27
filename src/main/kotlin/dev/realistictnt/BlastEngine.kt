@@ -60,6 +60,14 @@ object BlastEngine {
 		val (folded, foldedWorth) = BlastMath.tntCluster(cell, BlastConfig.get().maxFold) { p ->
 			WorldOps.blockName(level, p.x, p.y, p.z)
 		}
+		val clusterTopY = if (folded.isNotEmpty()) {
+			BlastMath.boundsOf(folded, cell).second.y
+		} else {
+			cell.y
+		}
+		val buried = BlastMath.isBuriedBlast(cell, clusterTopY) { p ->
+			WorldOps.blockName(level, p.x, p.y, p.z)
+		}
 		if (folded.isNotEmpty()) {
 			WorldOps.removeBlocksNoNotify(level, folded)
 		}
@@ -130,7 +138,10 @@ object BlastEngine {
 		val air = Blocks.AIR.defaultBlockState()
 		val kept = ArrayList<BlockPos>(mutableBlocks.size)
 		val tuning = BlastConfig.get()
+		val maxDebris = if (buried) BlastConstants.MAX_DEBRIS * 2 else BlastConstants.MAX_DEBRIS
+		val effectivePercent = if (buried) (tuning.debrisPercent * 2).coerceAtMost(100) else tuning.debrisPercent
 		var thrown = 0
+		var groundDustCount = 0
 
 		if (!big) {
 			kept.addAll(mutableBlocks)
@@ -138,17 +149,18 @@ object BlastEngine {
 			for (pos in mutableBlocks) {
 				val p = Int3(pos.x, pos.y, pos.z)
 				val roll = BlastMath.mix(p, 0uL)
-				if (thrown >= BlastConstants.MAX_DEBRIS || !BlastMath.shouldThrowDebris(added, roll, tuning.debrisPercent)) {
-					kept.add(pos)
-					continue
-				}
 				val origState = WorldOps.blockState(level, pos.x, pos.y, pos.z)
 				if (origState == null) {
 					kept.add(pos)
 					continue
 				}
 				val name = WorldOps.blockName(origState)
-				if (!BlastMath.isDebris(name)) {
+				val canThrowMaterial = if (buried) BlastMath.isDebris(name) else BlastMath.isLightBlock(name)
+				if (!canThrowMaterial || thrown >= maxDebris || !BlastMath.shouldThrowDebris(added, roll, effectivePercent)) {
+					if (!origState.isAir && groundDustCount < 8 && !canThrowMaterial && (roll and 31uL) == 0uL) {
+						BlastEffects.onGroundDust(level, origState, pos.x + 0.5, pos.y.toDouble(), pos.z + 0.5, 1.2)
+						groundDustCount++
+					}
 					kept.add(pos)
 					continue
 				}
@@ -217,11 +229,12 @@ object BlastEngine {
 			trails = trails,
 			scorch = scorch,
 			deferredUid = deferredUid,
+			buried = buried,
 		)
 		blasts.add(blast)
 		BlastEffects.onBlastCreated(level, blast, crumbs)
 		TsunamiEngine.trySpawnFromBlast(level, blast)
-		WorldOps.debug { "detonate dim=$dimension yield=$added big=$big folded=${folded.size} thrown=$thrown" }
+		WorldOps.debug { "detonate dim=$dimension yield=$added big=$big buried=$buried folded=${folded.size} thrown=$thrown" }
 		return DetonateOutcome(kept, added, big)
 	}
 

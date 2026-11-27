@@ -328,12 +328,12 @@ class BlastMathTest {
 			assertFalse(BlastMath.shouldThrowDebris(1.0f, roll, 15))
 			assertFalse(BlastMath.shouldThrowDebris(BlastConstants.BIG_YIELD, roll, 100))
 		}
-		// Big explosions respect debrisPercent and default 15%
+		// Big explosions respect debrisPercent and default 5%
 		var passes = 0
 		for (roll in 0uL until 100uL) {
 			if (BlastMath.shouldThrowDebris(10.0f, roll)) passes++
 		}
-		assertEquals(15, passes)
+		assertEquals(5, passes)
 		assertFalse(BlastMath.shouldThrowDebris(10.0f, 0uL, 0))
 
 		// debrisVelocity scales with cbrt(yield), saturates, and stays within maxThrowSpeed
@@ -384,5 +384,49 @@ class BlastMathTest {
 			}
 			assertTrue(ticks <= 12, "yield=$y should finish lift swiftly, took $ticks ticks")
 		}
+	}
+
+	@Test
+	fun buriedDetectionLightBlocksAndGroundIntegrity() {
+		// Light blocks vs heavy blocks
+		for (light in listOf(
+			"minecraft:oak_leaves", "minecraft:glass", "minecraft:white_wool",
+			"minecraft:hay_block", "minecraft:oak_planks", "minecraft:spruce_stairs", "minecraft:snow_block"
+		)) {
+			assertTrue(BlastMath.isLightBlock(light), "$light should be light")
+		}
+		for (heavy in listOf(
+			"minecraft:dirt", "minecraft:grass_block", "minecraft:sand", "minecraft:stone",
+			"minecraft:cobblestone", "minecraft:oak_log", "minecraft:bricks", "minecraft:tnt"
+		)) {
+			assertFalse(BlastMath.isLightBlock(heavy), "$heavy should NOT be light")
+		}
+
+		// Surface vs buried detection
+		val openSky = TestWorld.flat("minecraft:grass_block")
+		assertFalse(BlastMath.isBuriedBlast(Int3(0, 64, 0), 64, openSky.look()))
+
+		val underLeaves = TestWorld.flat("minecraft:grass_block")
+		for (dx in -1..1) for (dz in -1..1) {
+			underLeaves.blocks[Int3(dx, 65, dz)] = "minecraft:oak_leaves"
+		}
+		assertFalse(BlastMath.isBuriedBlast(Int3(0, 64, 0), 64, underLeaves.look()))
+
+		val buriedPit = TestWorld.flat("minecraft:grass_block")
+		for (dx in -1..1) for (dz in -1..1) {
+			buriedPit.blocks[Int3(dx, 63, dz)] = "minecraft:dirt"
+		}
+		assertTrue(BlastMath.isBuriedBlast(Int3(0, 62, 0), 62, buriedPit.look()))
+
+		// tornOff preserves soil on surface blasts, tears soil on buried blasts
+		val stack = listOf(
+			Cover.breaks(BlastConstants.SOIL),
+			Cover.breaks(BlastConstants.WOOD),
+			Cover.breaks(BlastConstants.FRAGILE),
+		)
+		val surf = BlastMath.tornOff(stack, base = 65, push = 20.0, buried = false)
+		assertEquals(63 to 64, surf)
+		val underground = BlastMath.tornOff(stack, base = 65, push = 20.0, buried = true)
+		assertEquals(62 to 64, underground)
 	}
 }

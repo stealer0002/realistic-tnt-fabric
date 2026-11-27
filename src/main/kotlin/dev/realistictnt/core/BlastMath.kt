@@ -93,6 +93,7 @@ data class BlastState(
 	val scorch: MutableList<Int2> = mutableListOf(),
 	var deferredUid: Long = 0L,
 	val missedChunks: MutableMap<Long, Int> = HashMap(),
+	val buried: Boolean = false,
 ) {
 	fun origin(): DoubleArray {
 		val y = ground ?: (center[1] - size.toDouble() * 0.45)
@@ -775,7 +776,71 @@ object BlastMath {
 		}
 	}
 
-	fun tornOff(blocks: List<Cover>, base: Int, push: Double, tuning: Tuning = BlastConfig.get()): Pair<Int, Int>? {
+	private val LIGHT_WOOD_SUFFIXES = listOf("_planks", "_slab", "_fence", "_fence_gate", "_trapdoor", "_stairs")
+	private val LIGHT_EXACT = setOf(
+		"snow_block", "moss_block", "pale_moss_block", "bookshelf", "crafting_table",
+		"bamboo_block", "stripped_bamboo_block", "bamboo_mosaic", "bamboo_mosaic_stairs",
+		"bamboo_mosaic_slab", "note_block", "composter", "loom", "cartography_table",
+		"fletching_table", "smithing_table", "dried_kelp_block", "target",
+	)
+
+	fun isLightBlock(name: String): Boolean {
+		if (!name.startsWith("minecraft:") || !mayFly(name)) return false
+		val cover = coverOf(name)
+		if (cover.kind == CoverKind.AIR || cover.kind == CoverKind.FLUID || cover.kind == CoverKind.HARD) {
+			return false
+		}
+		if (cover.breakTier == BlastConstants.FRAGILE) return true
+		val bare = name.removePrefix("minecraft:")
+		return bare in LIGHT_EXACT || LIGHT_WOOD_SUFFIXES.any { bare.endsWith(it) }
+	}
+
+	fun isGroundCover(name: String): Boolean {
+		if (!name.startsWith("minecraft:") || isOpen(name) || tntWorth(name) != null) return false
+		val cover = coverOf(name)
+		return when (cover.kind) {
+			CoverKind.BREAKS -> cover.breakTier == BlastConstants.SOIL || cover.breakTier == BlastConstants.MASONRY
+			CoverKind.HARD -> {
+				val bare = name.removePrefix("minecraft:")
+				!isLightBlock(name) &&
+					!bare.endsWith("_log") &&
+					!bare.endsWith("_wood") &&
+					!bare.endsWith("_stem") &&
+					!bare.endsWith("_hyphae")
+			}
+			CoverKind.AIR, CoverKind.FLUID -> false
+		}
+	}
+
+	fun isBuriedBlast(centerCell: Int3, clusterTopY: Int, look: (Int3) -> String): Boolean {
+		val above1 = look(Int3(centerCell.x, clusterTopY + 1, centerCell.z))
+		val above2 = look(Int3(centerCell.x, clusterTopY + 2, centerCell.z))
+		if (!isGroundCover(above1) && !isGroundCover(above2)) {
+			return false
+		}
+		var solidCount = 0
+		for (dx in -1..1) {
+			for (dz in -1..1) {
+				val p1 = Int3(centerCell.x + dx, clusterTopY + 1, centerCell.z + dz)
+				val n1 = look(p1)
+				val solid = if (tntWorth(n1) != null) {
+					isGroundCover(look(Int3(centerCell.x + dx, clusterTopY + 2, centerCell.z + dz)))
+				} else {
+					isGroundCover(n1)
+				}
+				if (solid) solidCount++
+			}
+		}
+		return solidCount >= 5
+	}
+
+	fun tornOff(
+		blocks: List<Cover>,
+		base: Int,
+		push: Double,
+		tuning: Tuning = BlastConfig.get(),
+		buried: Boolean = false,
+	): Pair<Int, Int>? {
 		val bottom = base - blocks.size
 		var top: Int? = null
 		var low: Int? = null
@@ -785,6 +850,9 @@ object BlastMath {
 			when (cover.kind) {
 				CoverKind.AIR -> {}
 				CoverKind.BREAKS -> {
+					if (cover.breakTier == BlastConstants.SOIL && !buried) {
+						break
+					}
 					if (push >= tuning.breaksAt[cover.breakTier]) {
 						if (top == null) top = y
 						low = y

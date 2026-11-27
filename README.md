@@ -19,11 +19,12 @@ Port completo de mecânicas e efeitos do [stealer0002/horizon-realistic-tnt](htt
 ## Configuração (`config/realistic_tnt.conf`)
 Além dos parâmetros de destruição e fusível (`ESCAPE_SPEED`, `MAX_FOLD`, `HOLD_CHUNKS`, `BREAKS_AT`, `SCORCH`, `FIRE`, `KNOCKBACK`, `MAX_FALLING`, `DEFERRED_CHUNKS`), o mod suporta:
 - `LIFT_YIELD` (`> 0`, padrão `4.0`) — rendimento mínimo de TNT para que a onda de choque arranque blocos do cenário além da cratera.
-- `DEBRIS_PERCENT` (`0` a `100`, padrão `15`) — porcentagem de blocos quebrados transformados em `FallingBlockEntity` em explosões `big`.
-- `LIFT_THROWS` (`>= 0`, padrão `96`) — máximo de blocos lançados no ar por avanço do anel de onda de choque.
+- `DEBRIS_PERCENT` (`0` a `100`, padrão `5`) — porcentagem de blocos quebrados arremessados em explosões `big` (explosões na superfície arremessam apenas blocos leves e levantam bastante poeira; explosões enterradas também lançam terra e rochas).
+- `LIFT_THROWS` (`>= 0`, padrão `20`) — máximo de blocos lançados no ar por avanço do anel de onda de choque.
 - `MAX_THROW_SPEED` (`> 0` até `3.9`, padrão `1.6`) — teto de velocidade em blocos/tick para blocos arremessados pela explosão e pelo `lift`.
 - `MUSHROOM_MIN_YIELD` (`> 0`, padrão `1000.0`) — rendimento mínimo em TNT a partir do qual o cogumelo e o anel de condensação começam a surgir.
 - `MUSHROOM_FULL_YIELD` (`> 0`, padrão `5000.0`) — rendimento em TNT no qual o cogumelo e o anel de condensação atingem 100% da força.
+- `CLOUD_PUSH_MIN_YIELD` (`> 0`, padrão `1000.0`) — rendimento mínimo em TNT (escala atômica) para que a onda de choque empurre e abra clareira nas nuvens volumétricas do céu.
 - `TSUNAMI` (`true` ou `false`, padrão `true`) — gera tsunamis direcionais quando explosões ocorrem dentro ou perto de corpos d'água profundos (com arrebentação na costa, espuma, dano e erosão costeira).
 - `TSUNAMI_MIN_YIELD` (`> 0`, padrão `10.0`) — rendimento mínimo em TNT necessário para formar tsunami.
 - `TSUNAMI_MAX_HEIGHT` (`2` a `64`, padrão `18`) — altura máxima da crista do tsunami acima do nível da água.

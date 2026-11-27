@@ -89,6 +89,36 @@ object BlastEffects {
 		)
 	}
 
+	fun onGroundDust(level: ServerLevel, state: BlockState, x: Double, y: Double, z: Double, intensity: Double = 1.0) {
+		val dustCount = (6.0 * intensity).toInt().coerceIn(4, 14)
+		val poofCount = (3.0 * intensity).toInt().coerceIn(2, 6)
+		sendPuff(
+			level = level,
+			kind = PuffKind.DUST_PILLAR,
+			x = x,
+			y = y + 0.4,
+			z = z,
+			sx = 0.65f,
+			sy = 0.55f,
+			sz = 0.65f,
+			speed = 0.22f,
+			count = dustCount,
+			blockId = WorldOps.blockName(state),
+		)
+		sendPuff(
+			level = level,
+			kind = PuffKind.POOF,
+			x = x,
+			y = y + 0.3,
+			z = z,
+			sx = 0.7f,
+			sy = 0.35f,
+			sz = 0.7f,
+			speed = 0.10f,
+			count = poofCount,
+		)
+	}
+
 	fun onImpactPuff(level: ServerLevel, x: Double, y: Double, z: Double, radius: Double) {
 		sendPuff(
 			level = level,

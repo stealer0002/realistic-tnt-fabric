@@ -82,35 +82,41 @@ object BlastDestruction {
 		var idx = 0
 		while (idx < columns.size && count < BlastConstants.EJECTA_PER_TICK) {
 			val col = columns[idx]
-			val name = WorldOps.blockName(level, col.x, ground, col.z)
-			if (BlastMath.isDebris(name)) {
-				val bakedState = BlastMath.baked(name)?.let { WorldOps.stateOf(it) }
-				if (bakedState != null) {
-					val seed = BlastMath.mix(Int3(col.x, ground, col.z), blast.id.toULong())
-					val fx = col.x.toDouble() + 0.5
-					val fy = ground.toDouble() + 1.2
-					val fz = col.z.toDouble() + 0.5
-					val out = BlastMath.throwVec(
-						blast.center,
-						doubleArrayOf(fx, fy, fz),
-						0.7 * strength * (0.7 + 0.6 * BlastMath.unit(seed, 1uL))
-					)
-					val vx = out[0].coerceIn(-maxSpeed, maxSpeed)
-					val vy = (out[1] + 0.4 + 0.5 * BlastMath.unit(seed, 2uL)).coerceIn(-maxSpeed, maxSpeed)
-					val vz = out[2].coerceIn(-maxSpeed, maxSpeed)
-					if (WorldOps.spawnFallingBlock(level, bakedState, fx, fy, fz, vx, vy, vz, dropItem = false, hurts = true)) {
-						BlastMath.predict(
-							doubleArrayOf(fx, fy, fz),
-							doubleArrayOf(vx, vy, vz),
-							base[1],
-							blast.ticks,
+			val st = WorldOps.blockState(level, col.x, ground, col.z)
+			if (st != null && !st.isAir) {
+				val name = WorldOps.blockName(st)
+				val allowEjecta = if (blast.buried) BlastMath.isDebris(name) else BlastMath.isLightBlock(name)
+				if (allowEjecta) {
+					val bakedState = BlastMath.baked(name)?.let { WorldOps.stateOf(it) }
+					if (bakedState != null) {
+						val seed = BlastMath.mix(Int3(col.x, ground, col.z), blast.id.toULong())
+						val fx = col.x.toDouble() + 0.5
+						val fy = ground.toDouble() + 1.2
+						val fz = col.z.toDouble() + 0.5
+						val out = BlastMath.throwVec(
 							blast.center,
-							blast.yieldTnt
-						)?.let { impacts.add(it) }
+							doubleArrayOf(fx, fy, fz),
+							0.7 * strength * (0.7 + 0.6 * BlastMath.unit(seed, 1uL))
+						)
+						val vx = out[0].coerceIn(-maxSpeed, maxSpeed)
+						val vy = (out[1] + 0.4 + 0.5 * BlastMath.unit(seed, 2uL)).coerceIn(-maxSpeed, maxSpeed)
+						val vz = out[2].coerceIn(-maxSpeed, maxSpeed)
+						if (WorldOps.spawnFallingBlock(level, bakedState, fx, fy, fz, vx, vy, vz, dropItem = false, hurts = true)) {
+							BlastMath.predict(
+								doubleArrayOf(fx, fy, fz),
+								doubleArrayOf(vx, vy, vz),
+								base[1],
+								blast.ticks,
+								blast.center,
+								blast.yieldTnt
+							)?.let { impacts.add(it) }
+						}
+						if (count % 3 == 0) {
+							BlastEffects.onEjectaPuff(level, fx, fy, fz)
+						}
 					}
-					if (count % 3 == 0) {
-						BlastEffects.onEjectaPuff(level, fx, fy, fz)
-					}
+				} else if (st.fluidState.isEmpty && count % 2 == 0) {
+					BlastEffects.onGroundDust(level, st, col.x + 0.5, ground.toDouble() + 1.0, col.z + 0.5, 1.3)
 				}
 			}
 			count++
@@ -315,6 +321,7 @@ object BlastDestruction {
 		tuning: Tuning,
 		x: Int,
 		z: Int,
+		buried: Boolean = false,
 	): TornColumn? {
 		val r = BlastMath.columnDistance(center, x, z)
 		val (_, basePush) = BlastMath.shockEffect(r, yieldTnt, size) ?: return null
@@ -339,7 +346,7 @@ object BlastDestruction {
 				covers.add(BlastMath.coverOf(nm))
 			}
 		}
-		val (low, high) = BlastMath.tornOff(covers, top, push, tuning) ?: return null
+		val (low, high) = BlastMath.tornOff(covers, top, push, tuning, buried) ?: return null
 		val air = Blocks.AIR.defaultBlockState()
 		for (y in low..high) {
 			WorldOps.setBlockNoNotify(level, x, y, z, air)
@@ -518,6 +525,7 @@ object BlastDestruction {
 			return best
 		}
 
+		var dustPuffs = 0
 		for (col in columns) {
 			val cx = col.x shr 4
 			val cz = col.z shr 4
@@ -537,9 +545,27 @@ object BlastDestruction {
 				tuning,
 				col.x,
 				col.z,
-			) ?: continue
-
+				blast.buried,
+			)
 			val near = nearestDist(col.x.toDouble() + 0.5, col.z.toDouble() + 0.5)
+			if (torn == null) {
+				if (near <= 96.0 && dustPuffs < BlastConstants.LIFT_PUFFS &&
+					((col.x * 73856093 xor col.z * 19349663 xor blast.ticks) and 7) == 0
+				) {
+					val top = WorldOps.surfaceHeight(level, Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, col.x, col.z)
+					if (top != null) {
+						val groundSt = WorldOps.blockState(level, col.x, top - 1, col.z)
+						if (groundSt != null && !groundSt.isAir && groundSt.fluidState.isEmpty) {
+							val rCol = BlastMath.columnDistance(blast.center, col.x, col.z)
+							val intensity = (1.6 - rCol / max(to, 8.0)).coerceIn(0.6, 1.5)
+							BlastEffects.onGroundDust(level, groundSt, col.x + 0.5, (top - 1).toDouble(), col.z + 0.5, intensity)
+							dustPuffs++
+						}
+					}
+				}
+				continue
+			}
+
 			if (near > BlastConstants.SEEN_FLYING) continue
 
 			val bottom = torn.top - BlastConstants.LIFT_DEPTH
@@ -549,10 +575,22 @@ object BlastDestruction {
 				lastY = y
 				val idx = y - bottom
 				if (idx !in torn.covers.indices) continue
-				if (torn.covers[idx].kind == CoverKind.AIR || !BlastMath.mayFly(torn.names[idx])) continue
+				if (torn.covers[idx].kind == CoverKind.AIR) continue
 				val st = torn.states[idx] ?: continue
-				val wanted = near + 24.0 * BlastMath.unit(torn.seed, 2uL + (y - torn.low).toULong())
-				flying.add(FlyingCandidate(wanted, Int3(col.x, y, col.z), st.block.defaultBlockState(), torn.push))
+				val name = torn.names[idx]
+				val allowFly = if (blast.buried) {
+					BlastMath.mayFly(name) &&
+						(BlastMath.isLightBlock(name) || torn.covers[idx].breakTier == BlastConstants.SOIL)
+				} else {
+					BlastMath.isLightBlock(name)
+				}
+				if (allowFly) {
+					val wanted = near + 24.0 * BlastMath.unit(torn.seed, 2uL + (y - torn.low).toULong())
+					flying.add(FlyingCandidate(wanted, Int3(col.x, y, col.z), st.block.defaultBlockState(), torn.push))
+				} else if (dustPuffs < BlastConstants.LIFT_PUFFS && near <= 96.0) {
+					BlastEffects.onGroundDust(level, st, col.x + 0.5, y.toDouble(), col.z + 0.5, 1.0)
+					dustPuffs++
+				}
 			}
 		}
 

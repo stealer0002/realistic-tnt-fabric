@@ -149,7 +149,7 @@ object ClientBlastManager {
 			existing.power = payload.power
 			existing.yieldTnt = payload.yieldTnt
 			existing.size = payload.size
-			if (payload.size >= 6.0f) {
+			if (ClientEffectMath.canPushClouds(payload.yieldTnt)) {
 				recordCloudWave(payload.blastId, payload.dimension, existing.origin(), payload.size, payload.seed, now)
 			}
 			return
@@ -171,7 +171,7 @@ object ClientBlastManager {
 			bornNanos = now,
 		)
 		blasts.add(blast)
-		if (payload.size >= 6.0f) {
+		if (ClientEffectMath.canPushClouds(payload.yieldTnt)) {
 			recordCloudWave(payload.blastId, payload.dimension, blast.origin(), payload.size, payload.seed, now)
 		}
 

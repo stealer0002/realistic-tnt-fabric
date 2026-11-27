@@ -155,4 +155,18 @@ class ClientEffectMathTest {
 		assertTrue(smallLife > smallHold + 50.0f)
 		assertTrue(bigLife > bigHold + 50.0f)
 	}
+
+	@Test
+	fun onlyAtomicBlastsPushVolumetricClouds() {
+		assertFalse(ClientEffectMath.canPushClouds(1.0f))
+		assertFalse(ClientEffectMath.canPushClouds(10.0f))
+		assertFalse(ClientEffectMath.canPushClouds(100.0f))
+		assertFalse(ClientEffectMath.canPushClouds(500.0f))
+		assertTrue(ClientEffectMath.canPushClouds(1000.0f))
+		assertTrue(ClientEffectMath.canPushClouds(10_000.0f))
+
+		val custom = Tuning(cloudPushMinYield = 2500.0f)
+		assertFalse(ClientEffectMath.canPushClouds(1000.0f, custom))
+		assertTrue(ClientEffectMath.canPushClouds(2500.0f, custom))
+	}
 }

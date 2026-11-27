@@ -317,4 +317,7 @@ object ClientEffectMath {
 
 	fun cloudLifeSecs(size: Float): Float =
 		(85.0f + size * 2.4f).coerceIn(95.0f, 220.0f)
+
+	fun canPushClouds(yieldTnt: Float, tuning: Tuning = BlastConfig.get()): Boolean =
+		yieldTnt >= tuning.cloudPushMinYield
 }
