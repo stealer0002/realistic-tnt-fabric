@@ -15,6 +15,8 @@ import net.minecraft.tags.FluidTags
 import net.minecraft.world.entity.Entity
 import net.minecraft.world.entity.LivingEntity
 import net.minecraft.world.level.block.Blocks
+import net.minecraft.world.level.block.LiquidBlock
+import net.minecraft.world.level.chunk.LevelChunk
 import net.minecraft.world.level.levelgen.Heightmap
 import net.minecraft.world.phys.AABB
 import kotlin.math.atan2
@@ -41,15 +43,19 @@ object TsunamiEngine {
 		val seed: ULong,
 		val peakHeight: Double,
 		val maxHeight: Int,
+		val floodEnabled: Boolean,
 		val speedPerTick: Double,
 		val startRadius: Double,
 		val travelDist: Double,
 		val thickness: Double,
 		val sectorEnergies: DoubleArray,
+		val sectorHeightCaps: DoubleArray,
+		val sectorWaterStartR: DoubleArray,
 		var ticks: Int = 0,
 		val terrainCache: HashMap<Long, ColumnTerrain> = HashMap(),
 		val activeTopY: HashMap<Long, Int> = HashMap(),
 		val washedTier: HashMap<Long, Int> = HashMap(),
+		val maxInundation: HashMap<Long, Double> = HashMap(),
 	)
 
 	private val waves: MutableList<WaveState> = mutableListOf()
@@ -63,11 +69,14 @@ object TsunamiEngine {
 
 		val sectors = BlastConstants.TSUNAMI_SECTORS
 		val waterWeights = DoubleArray(sectors)
+		val depthSum = DoubleArray(sectors)
+		val depthHits = IntArray(sectors)
+		val sectorWaterStartR = DoubleArray(sectors) { Double.POSITIVE_INFINITY }
 		val seaHistogram = HashMap<Int, Int>()
 		val craterR = BlastMath.craterRadius(blast.yieldTnt)
-		val minSampleR = max(4.0, craterR * 0.65)
-		val maxSampleR = max(24.0, craterR * 1.45).coerceAtMost(72.0)
-		val sampleSteps = 6
+		val minSampleR = max(3.0, craterR * 0.6)
+		val maxSampleR = max(20.0, craterR * 1.35).coerceAtMost(56.0)
+		val sampleSteps = 7
 		val pos = BlockPos.MutableBlockPos()
 		var deepHits = 0
 
@@ -84,7 +93,7 @@ object TsunamiEngine {
 				val topY = findWaterSurfaceY(level, chunk, sx, sz, pos) ?: continue
 
 				var depth = 1
-				for (d in 1..5) {
+				for (d in 1..7) {
 					pos.set(sx, topY - d, sz)
 					if (!level.isInWorldBounds(pos)) break
 					if (chunk.getBlockState(pos).fluidState.`is`(FluidTags.WATER)) {
@@ -95,7 +104,14 @@ object TsunamiEngine {
 				}
 				if (depth >= 2) {
 					deepHits++
-					waterWeights[s] += if (depth >= 3) 1.0 else 0.6
+					waterWeights[s] += when {
+						depth >= 4 -> 1.0
+						depth == 3 -> 0.75
+						else -> 0.55
+					}
+					depthSum[s] += depth.toDouble()
+					depthHits[s]++
+					if (r < sectorWaterStartR[s]) sectorWaterStartR[s] = r
 					seaHistogram[topY] = (seaHistogram[topY] ?: 0) + 1
 				}
 			}
@@ -107,14 +123,17 @@ object TsunamiEngine {
 			compareBy<Map.Entry<Int, Int>> { it.value }.thenBy { it.key },
 		)?.key ?: return
 
-		val sectorEnergies = TsunamiMath.seedSectorEnergies(waterWeights)
+		val sectorEnergies = TsunamiMath.seedSectorEnergies(waterWeights, maxSectorWeight = sampleSteps.toDouble())
 		if (sectorEnergies.none { it > 0.05 }) return
+
+		val startRadius = max(5.0, craterR * 1.05)
+		val sectorHeightCaps = computeSectorHeightCaps(depthSum, depthHits, tuning.tsunamiMaxHeight)
+		resolveInheritedWaterStartR(sectorEnergies, sectorWaterStartR, startRadius)
 
 		val peakHeight = TsunamiMath.peakHeight(blast.yieldTnt, tuning.tsunamiMaxHeight)
 		val speedPerTick = TsunamiMath.waveSpeed(blast.yieldTnt) / 20.0
 		val travelDist = TsunamiMath.travelDistance(blast.yieldTnt)
 		val thickness = TsunamiMath.waveThickness(peakHeight)
-		val startRadius = max(4.0, craterR * 0.85)
 		val dim = WorldOps.dimensionId(level)
 
 		val wave = WaveState(
@@ -126,15 +145,65 @@ object TsunamiEngine {
 			seed = blast.seed.toBits().toULong() xor 0x9E37_79B9_7F4A_7C15UL,
 			peakHeight = peakHeight,
 			maxHeight = tuning.tsunamiMaxHeight,
+			floodEnabled = tuning.tsunamiFlood,
 			speedPerTick = speedPerTick,
 			startRadius = startRadius,
 			travelDist = travelDist,
 			thickness = thickness,
 			sectorEnergies = sectorEnergies,
+			sectorHeightCaps = sectorHeightCaps,
+			sectorWaterStartR = sectorWaterStartR,
 		)
 		waves.add(wave)
 		WorldOps.debug {
-			"tsunami spawned dim=$dim id=${wave.id} yield=${wave.yieldTnt} seaLevel=$seaLevel hits=$deepHits peak=$peakHeight travel=$travelDist startR=$startRadius"
+			"tsunami spawned dim=$dim id=${wave.id} yield=${wave.yieldTnt} seaLevel=$seaLevel hits=$deepHits peak=$peakHeight travel=$travelDist startR=$startRadius flood=${wave.floodEnabled}"
+		}
+	}
+
+	private fun computeSectorHeightCaps(
+		depthSum: DoubleArray,
+		depthHits: IntArray,
+		maxHeight: Int,
+	): DoubleArray {
+		val n = depthSum.size
+		val kernel = doubleArrayOf(0.10, 0.20, 0.40, 0.20, 0.10)
+		val caps = DoubleArray(n)
+		for (s in 0 until n) {
+			var weightedDepth = 0.0
+			var totalWeight = 0.0
+			for (k in -2..2) {
+				val idx = ((s + k) % n + n) % n
+				val hits = depthHits[idx]
+				if (hits > 0) {
+					val w = kernel[k + 2]
+					weightedDepth += (depthSum[idx] / hits) * w
+					totalWeight += w
+				}
+			}
+			val avgDepth = if (totalWeight > 0.0) weightedDepth / totalWeight else 2.0
+			caps[s] = TsunamiMath.depthHeightCap(avgDepth, maxHeight)
+		}
+		return caps
+	}
+
+	private fun resolveInheritedWaterStartR(
+		sectorEnergies: DoubleArray,
+		sectorWaterStartR: DoubleArray,
+		fallbackStartR: Double,
+	) {
+		val n = sectorEnergies.size
+		val resolved = sectorWaterStartR.copyOf()
+		for (s in 0 until n) {
+			if (sectorEnergies[s] <= 0.05 || resolved[s].isFinite()) continue
+			var best = Double.POSITIVE_INFINITY
+			for (k in -2..2) {
+				val idx = ((s + k) % n + n) % n
+				if (sectorWaterStartR[idx] < best) best = sectorWaterStartR[idx]
+			}
+			resolved[s] = if (best.isFinite()) best else fallbackStartR
+		}
+		for (s in 0 until n) {
+			sectorWaterStartR[s] = if (resolved[s].isFinite()) resolved[s] else fallbackStartR
 		}
 	}
 
@@ -147,7 +216,7 @@ object TsunamiEngine {
 			wave.ticks++
 			if (wave.ticks < BlastConstants.TSUNAMI_DELAY_TICKS) continue
 			if (tickWave(level, wave)) {
-				drainAll(level, wave)
+				drainAll(level, wave, allowFlood = wave.floodEnabled)
 				WorldOps.debug { "tsunami finished dim=$dim id=${wave.id}" }
 				it.remove()
 			}
@@ -160,7 +229,7 @@ object TsunamiEngine {
 		while (it.hasNext()) {
 			val wave = it.next()
 			if (wave.dimension == dim) {
-				drainAll(level, wave)
+				drainAll(level, wave, allowFlood = false)
 				it.remove()
 			}
 		}
@@ -180,7 +249,7 @@ object TsunamiEngine {
 		val backRadius = crestRadius - wave.thickness * 0.72
 		val progress = ((crestRadius - wave.startRadius) / wave.travelDist).coerceIn(0.0, 1.0)
 
-		drainBehind(level, wave, backRadius - 1.5)
+		drainBehind(level, wave, backRadius - 1.5, allowFlood = wave.floodEnabled)
 
 		val innerR = max(wave.startRadius - 1.0, backRadius - 1.5)
 		val outerR = min(endRadius, frontRadius + 1.5)
@@ -188,6 +257,9 @@ object TsunamiEngine {
 
 		val pos = BlockPos.MutableBlockPos()
 		val columns = BlastMath.ringColumns(wave.center, innerR, outerR)
+		val sectors = wave.sectorEnergies.size
+		val landCrestCount = IntArray(sectors)
+		val totalCrestCount = IntArray(sectors)
 		var sprayCount = 0
 		var spraySampleX = Double.NaN
 		var spraySampleY = wave.seaLevel.toDouble()
@@ -199,23 +271,33 @@ object TsunamiEngine {
 			val z = col.z
 			val dx = (x + 0.5) - wave.center[0]
 			val dz = (z + 0.5) - wave.center[2]
-			val sector = TsunamiMath.sectorIndex(dx, dz, wave.sectorEnergies.size)
+			val sector = TsunamiMath.sectorIndex(dx, dz, sectors)
 			val energy = wave.sectorEnergies[sector]
 			if (energy <= 0.05) continue
+
+			val dist = hypot(dx, dz)
+			val key = packXZ(x, z)
+			if (dist < wave.sectorWaterStartR[sector] - 1.0) {
+				drainColumnIfActive(level, wave, key, x, z, allowFlood = false)
+				continue
+			}
 
 			val theta = atan2(dz, dx)
 			val noise = BlastMath.angularNoise(theta, wave.seed)
 			val localCrest = crestRadius + (noise - 0.5) * 2.5
-			val dist = hypot(dx, dz)
 			val profile = TsunamiMath.waveProfile(dist - localCrest, wave.thickness)
 
-			val key = packXZ(x, z)
 			if (profile <= 0.0) {
-				drainColumnIfActive(level, wave, key, x, z, pos)
+				drainColumnIfActive(level, wave, key, x, z, allowFlood = wave.floodEnabled)
 				continue
 			}
 
 			val terrain = inspectOrGetTerrain(level, wave, key, x, z, pos) ?: continue
+			if (profile >= 0.45) {
+				totalCrestCount[sector]++
+				if (terrain.waterDepth == 0) landCrestCount[sector]++
+			}
+
 			val shoaling = TsunamiMath.shoalingFactor(terrain.waterDepth)
 			val waveH = TsunamiMath.localWaveHeight(
 				peakHeight = wave.peakHeight,
@@ -224,9 +306,10 @@ object TsunamiEngine {
 				distanceProgress = progress,
 				shoaling = shoaling,
 				maxHeight = wave.maxHeight,
+				heightCap = wave.sectorHeightCaps[sector],
 			)
 			if (waveH < 0.75) {
-				drainColumnIfActive(level, wave, key, x, z, pos)
+				drainColumnIfActive(level, wave, key, x, z, allowFlood = wave.floodEnabled)
 				continue
 			}
 
@@ -242,12 +325,18 @@ object TsunamiEngine {
 				if (effectiveTerrain.barrierTopY > wave.seaLevel + wave.peakHeight + 2.0) {
 					wave.sectorEnergies[sector] = (energy * 0.94).let { if (it < 0.08) 0.0 else it }
 				}
-				drainColumnIfActive(level, wave, key, x, z, pos)
+				drainColumnIfActive(level, wave, key, x, z, allowFlood = wave.floodEnabled)
 				continue
 			}
 
 			val targetTop = max(effectiveTerrain.baseY, desiredTop)
-			updateWaterColumn(level, wave, key, x, z, effectiveTerrain.baseY, targetTop, pos)
+			updateWaterColumn(level, wave, key, x, z, effectiveTerrain.baseY, targetTop, effectiveTerrain.waterDepth == 0, pos)
+
+			if (effectiveTerrain.waterDepth == 0 && targetTop > effectiveTerrain.baseY) {
+				val depthHere = (targetTop - effectiveTerrain.baseY).toDouble()
+				val prev = wave.maxInundation[key] ?: 0.0
+				if (depthHere > prev) wave.maxInundation[key] = depthHere
+			}
 
 			if (targetTop > effectiveTerrain.baseY && profile >= 0.70 && waveH >= 2.0) {
 				if (spraySampleX.isNaN()) {
@@ -259,6 +348,12 @@ object TsunamiEngine {
 					BlastEffects.onTsunamiSpray(level, x + 0.5, targetTop.toDouble(), z + 0.5, waveH)
 					sprayCount++
 				}
+			}
+		}
+
+		for (s in 0 until sectors) {
+			if (totalCrestCount[s] > 0 && landCrestCount[s] * 2 >= totalCrestCount[s]) {
+				wave.sectorEnergies[s] = (wave.sectorEnergies[s] * 0.945).let { if (it < 0.08) 0.0 else it }
 			}
 		}
 
@@ -319,7 +414,7 @@ object TsunamiEngine {
 
 	private fun findWaterSurfaceY(
 		level: ServerLevel,
-		chunk: net.minecraft.world.level.chunk.LevelChunk,
+		chunk: LevelChunk,
 		x: Int,
 		z: Int,
 		pos: BlockPos.MutableBlockPos,
@@ -399,6 +494,7 @@ object TsunamiEngine {
 		z: Int,
 		baseY: Int,
 		targetTop: Int,
+		isLand: Boolean,
 		pos: BlockPos.MutableBlockPos,
 	) {
 		val currentTop = wave.activeTopY[key] ?: baseY
@@ -407,7 +503,9 @@ object TsunamiEngine {
 
 		if (clampedTarget > currentTop) {
 			val water = Blocks.WATER.defaultBlockState()
-			for (y in (currentTop + 1)..clampedTarget) {
+			val minFillY = if (isLand) max(baseY + 1, wave.seaLevel - 3) else baseY + 1
+			val startY = max(currentTop + 1, minFillY)
+			for (y in startY..clampedTarget) {
 				pos.set(x, y, z)
 				val state = WorldOps.blockState(level, x, y, z) ?: continue
 				if (state.isAir || state.fluidState.`is`(FluidTags.WATER)) {
@@ -438,24 +536,15 @@ object TsunamiEngine {
 		key: Long,
 		x: Int,
 		z: Int,
-		pos: BlockPos.MutableBlockPos,
+		allowFlood: Boolean,
 	) {
 		val currentTop = wave.activeTopY.remove(key) ?: return
-		val baseY = wave.terrainCache[key]?.baseY ?: wave.seaLevel
-		val air = Blocks.AIR.defaultBlockState()
-		for (y in currentTop downTo (baseY + 1)) {
-			pos.set(x, y, z)
-			val state = WorldOps.blockState(level, x, y, z) ?: continue
-			if (state.fluidState.`is`(FluidTags.WATER)) {
-				WorldOps.setWaveBlock(level, x, y, z, air)
-			}
-		}
+		drainColumn(level, wave, key, x, z, currentTop, allowFlood)
 	}
 
-	private fun drainBehind(level: ServerLevel, wave: WaveState, cutoffR: Double) {
+	private fun drainBehind(level: ServerLevel, wave: WaveState, cutoffR: Double, allowFlood: Boolean) {
 		if (wave.activeTopY.isEmpty()) return
 		val cutoffSq = if (cutoffR <= 0.0) 0.0 else cutoffR * cutoffR
-		val air = Blocks.AIR.defaultBlockState()
 		val toRemove = ArrayList<Long>()
 		for ((key, topY) in wave.activeTopY) {
 			val x = unpackX(key)
@@ -463,34 +552,88 @@ object TsunamiEngine {
 			val dx = (x + 0.5) - wave.center[0]
 			val dz = (z + 0.5) - wave.center[2]
 			if (dx * dx + dz * dz < cutoffSq) {
-				val baseY = wave.terrainCache[key]?.baseY ?: wave.seaLevel
-				for (y in topY downTo (baseY + 1)) {
-					val state = WorldOps.blockState(level, x, y, z) ?: continue
-					if (state.fluidState.`is`(FluidTags.WATER)) {
-						WorldOps.setWaveBlock(level, x, y, z, air)
-					}
-				}
+				drainColumn(level, wave, key, x, z, topY, allowFlood)
 				toRemove.add(key)
 			}
 		}
 		for (k in toRemove) wave.activeTopY.remove(k)
 	}
 
-	private fun drainAll(level: ServerLevel, wave: WaveState) {
+	private fun drainAll(level: ServerLevel, wave: WaveState, allowFlood: Boolean) {
 		if (wave.activeTopY.isEmpty()) return
-		val air = Blocks.AIR.defaultBlockState()
 		for ((key, topY) in wave.activeTopY) {
-			val x = unpackX(key)
-			val z = unpackZ(key)
-			val baseY = wave.terrainCache[key]?.baseY ?: wave.seaLevel
-			for (y in topY downTo (baseY + 1)) {
-				val state = WorldOps.blockState(level, x, y, z) ?: continue
-				if (state.fluidState.`is`(FluidTags.WATER)) {
-					WorldOps.setWaveBlock(level, x, y, z, air)
+			drainColumn(level, wave, key, unpackX(key), unpackZ(key), topY, allowFlood)
+		}
+		wave.activeTopY.clear()
+	}
+
+	private fun drainColumn(
+		level: ServerLevel,
+		wave: WaveState,
+		key: Long,
+		x: Int,
+		z: Int,
+		currentTop: Int,
+		allowFlood: Boolean,
+	) {
+		val terrain = wave.terrainCache[key]
+		val baseY = terrain?.baseY ?: wave.seaLevel
+		val inundation = wave.maxInundation.remove(key) ?: 0.0
+		var floodTop = baseY
+
+		if (allowFlood && terrain != null && terrain.waterDepth == 0 && inundation >= 1.2) {
+			val floorState = WorldOps.blockState(level, x, baseY, z)
+			val hasSolidFloor = floorState != null && !floorState.isAir && !floorState.fluidState.`is`(FluidTags.WATER)
+			if (hasSolidFloor) {
+				val water = Blocks.WATER.defaultBlockState()
+				if (baseY < wave.seaLevel) {
+					floodTop = wave.seaLevel
+					val fillFrom = max(baseY + 1, wave.seaLevel - 4)
+					for (y in fillFrom..wave.seaLevel) {
+						val cur = WorldOps.blockState(level, x, y, z) ?: continue
+						if (cur.isAir || cur.fluidState.`is`(FluidTags.WATER)) {
+							WorldOps.setBlockStandard(level, x, y, z, water)
+						}
+					}
+				} else if (
+					TsunamiMath.shouldLeaveFloodPool(x, z, baseY, wave.seaLevel, inundation, wave.seed) &&
+					countSolidNeighbors(level, x, baseY, z) >= 3
+				) {
+					val cur = WorldOps.blockState(level, x, baseY + 1, z)
+					if (cur != null && (cur.isAir || cur.fluidState.`is`(FluidTags.WATER))) {
+						floodTop = baseY + 1
+						WorldOps.setBlockStandard(level, x, baseY + 1, z, water)
+					}
+				} else if (baseY in wave.seaLevel..(wave.seaLevel + 6)) {
+					val cur = WorldOps.blockState(level, x, baseY + 1, z)
+					if (cur != null && (cur.isAir || cur.fluidState.`is`(FluidTags.WATER))) {
+						val runoff = water.setValue(LiquidBlock.LEVEL, 3)
+						floodTop = baseY + 1
+						WorldOps.setBlockStandard(level, x, baseY + 1, z, runoff)
+					}
 				}
 			}
 		}
-		wave.activeTopY.clear()
+
+		val air = Blocks.AIR.defaultBlockState()
+		for (y in currentTop downTo (floodTop + 1)) {
+			val state = WorldOps.blockState(level, x, y, z) ?: continue
+			if (state.fluidState.`is`(FluidTags.WATER)) {
+				WorldOps.setWaveBlock(level, x, y, z, air)
+			}
+		}
+	}
+
+	private fun countSolidNeighbors(level: ServerLevel, x: Int, y: Int, z: Int): Int {
+		var solid = 0
+		val offsets = intArrayOf(1, 0, -1, 0, 0, 1, 0, -1)
+		for (i in 0 until 4) {
+			val nx = x + offsets[i * 2]
+			val nz = z + offsets[i * 2 + 1]
+			val st = WorldOps.blockState(level, nx, y, nz) ?: continue
+			if (!st.isAir) solid++
+		}
+		return solid
 	}
 
 	private fun sweepEntities(

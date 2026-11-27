@@ -27,6 +27,7 @@ Além dos parâmetros de destruição e fusível (`ESCAPE_SPEED`, `MAX_FOLD`, `H
 - `TSUNAMI` (`true` ou `false`, padrão `true`) — gera tsunamis direcionais quando explosões ocorrem dentro ou perto de corpos d'água profundos (com arrebentação na costa, espuma, dano e erosão costeira).
 - `TSUNAMI_MIN_YIELD` (`> 0`, padrão `10.0`) — rendimento mínimo em TNT necessário para formar tsunami.
 - `TSUNAMI_MAX_HEIGHT` (`2` a `64`, padrão `18`) — altura máxima da crista do tsunami acima do nível da água.
+- `TSUNAMI_FLOOD` (`true` ou `false`, padrão `true`) — deixa alagamentos reais na zona costeira onde o tsunami passa (bacias alagadas, poças e enxurrada recuando).
 - `DEFERRED_CHUNKS` (`true` ou `false`, padrão `true`) — aplica automaticamente a cratera, borda, chamuscado, remoção de superfície e fogo quando chunks anteriormente descarregados de explosões gigantes são carregados pela primeira vez (inclusive após reiniciar o servidor/mundo).
 - `TNT_FLASH` (`0.0` a `2.0`, padrão `1.0`) — `0` desliga totalmente o clarão na tela e a pós-imagem (fotossensibilidade).
 - `TNT_DISTORTION` (`0.0` a `2.0`, padrão `1.0`) — intensidade da refração da onda de choque e distorção de calor.

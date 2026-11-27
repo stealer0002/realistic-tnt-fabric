@@ -4,6 +4,7 @@ import kotlin.math.PI
 import kotlin.math.atan2
 import kotlin.math.cbrt
 import kotlin.math.floor
+import kotlin.math.min
 import kotlin.math.pow
 
 object TsunamiMath {
@@ -50,33 +51,46 @@ object TsunamiMath {
 		return floor(normalized * sectors).toInt().coerceIn(0, sectors - 1)
 	}
 
-	fun seedSectorEnergies(waterWeightsBySector: DoubleArray): DoubleArray {
+	fun seedSectorEnergies(
+		waterWeightsBySector: DoubleArray,
+		maxSectorWeight: Double = 6.0,
+	): DoubleArray {
 		val n = waterWeightsBySector.size
-		if (n == 0) return DoubleArray(0)
+		if (n == 0 || maxSectorWeight <= 0.0) return DoubleArray(n)
 		val smoothed = DoubleArray(n)
 		val kernel = doubleArrayOf(0.10, 0.20, 0.40, 0.20, 0.10)
-		var peak = 0.0
+		var anyPositive = false
 		for (i in 0 until n) {
 			var acc = 0.0
 			for (k in -2..2) {
 				val idx = ((i + k) % n + n) % n
 				acc += waterWeightsBySector[idx] * kernel[k + 2]
 			}
-			smoothed[i] = acc
-			if (acc > peak) peak = acc
-		}
-		if (peak <= 0.0) return DoubleArray(n)
-		for (i in 0 until n) {
-			val rel = (smoothed[i] / peak).coerceIn(0.0, 1.0)
+			val rel = (acc / maxSectorWeight).coerceIn(0.0, 1.0)
 			smoothed[i] = if (rel < 0.08) 0.0 else rel
+			if (smoothed[i] > 0.0) anyPositive = true
 		}
-		return smoothed
+		return if (anyPositive) smoothed else DoubleArray(n)
+	}
+
+	fun depthHeightCap(
+		avgDepth: Double,
+		maxHeight: Int = BlastConstants.TSUNAMI_MAX_HEIGHT,
+	): Double {
+		val fullCap = maxHeight.coerceAtLeast(2).toDouble()
+		if (avgDepth <= 1.0) return 1.5
+		if (avgDepth <= 4.2) return min(fullCap, 1.5 + (avgDepth - 1.0) * 1.3)
+		val deepCap = 5.66 + smoothstep(4.2, 5.0, avgDepth) * (fullCap - 5.66).coerceAtLeast(0.0)
+		return deepCap.coerceIn(1.5, fullCap)
 	}
 
 	fun shoalingFactor(waterDepth: Int): Double = when {
-		waterDepth <= 0 -> 1.25
-		waterDepth <= 3 -> 1.0 + (4 - waterDepth) * 0.12
-		else -> 1.0
+		waterDepth >= 5 -> 1.0
+		waterDepth == 4 -> 1.04
+		waterDepth == 3 -> 1.08
+		waterDepth == 2 -> 1.12
+		waterDepth == 1 -> 1.14
+		else -> 1.08
 	}
 
 	fun smoothstep(edge0: Double, edge1: Double, x: Double): Double {
@@ -92,12 +106,27 @@ object TsunamiMath {
 		distanceProgress: Double,
 		shoaling: Double,
 		maxHeight: Int = BlastConstants.TSUNAMI_MAX_HEIGHT,
+		heightCap: Double = maxHeight.toDouble(),
 	): Double {
 		if (profileFactor <= 0.0 || sectorEnergy <= 0.0) return 0.0
 		val ramp = 0.35 + 0.65 * smoothstep(0.0, 0.18, distanceProgress)
 		val fade = 1.0 - smoothstep(0.72, 1.0, distanceProgress)
 		val raw = peakHeight * profileFactor * sectorEnergy * shoaling * ramp * fade
-		return raw.coerceIn(0.0, maxHeight.coerceAtLeast(2).toDouble())
+		val cap = min(maxHeight.coerceAtLeast(2).toDouble(), heightCap).coerceAtLeast(0.0)
+		return raw.coerceIn(0.0, cap)
+	}
+
+	fun shouldLeaveFloodPool(
+		x: Int,
+		z: Int,
+		baseY: Int,
+		seaLevel: Int,
+		maxInundation: Double,
+		seed: ULong,
+	): Boolean {
+		if (maxInundation < 2.0 || baseY > seaLevel + 4 || baseY < seaLevel) return false
+		val n = BlastMath.valueNoise2d(x.toDouble(), z.toDouble(), 5.0, seed xor 0xF100D5uL)
+		return n >= 0.46
 	}
 
 	fun canWashAway(cover: Cover, waveHeight: Double): Boolean {

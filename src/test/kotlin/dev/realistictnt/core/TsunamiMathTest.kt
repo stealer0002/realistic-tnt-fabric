@@ -53,25 +53,43 @@ class TsunamiMathTest {
 	}
 
 	@Test
-	fun seedSectorEnergiesDiffusesAndSuppressesInlandBack() {
-		val weights = DoubleArray(72)
-		for (i in 10..20) weights[i] = 5.0
-		val energies = TsunamiMath.seedSectorEnergies(weights)
-		assertTrue(energies[15] > 0.9)
-		assertTrue(energies[21] > 0.0)
-		assertEquals(0.0, energies[50])
+	fun seedSectorEnergiesScalesProportionallyWithMaxWeightAndSuppressesRiverNarrowFetch() {
+		val oceanWeights = DoubleArray(72)
+		for (i in 10..20) oceanWeights[i] = 6.0
+		val oceanEnergies = TsunamiMath.seedSectorEnergies(oceanWeights, maxSectorWeight = 6.0)
+		assertTrue(oceanEnergies[15] > 0.95)
+		assertTrue(oceanEnergies[21] > 0.0)
+		assertEquals(0.0, oceanEnergies[50])
+
+		val riverWeights = DoubleArray(72)
+		riverWeights[15] = 1.5
+		riverWeights[16] = 1.5
+		val riverEnergies = TsunamiMath.seedSectorEnergies(riverWeights, maxSectorWeight = 6.0)
+		assertTrue(riverEnergies[15] > 0.0 && riverEnergies[15] < 0.25)
 	}
 
 	@Test
-	fun localWaveHeightAndWashAwayFollowMaterialRules() {
+	fun depthHeightCapSuppressesShallowRiversAndAllowsFullOceanHeight() {
+		assertEquals(1.5, TsunamiMath.depthHeightCap(1.0), 1e-6)
+		val riverCap = TsunamiMath.depthHeightCap(3.0, maxHeight = 18)
+		val oceanCap = TsunamiMath.depthHeightCap(6.0, maxHeight = 18)
+		assertTrue(riverCap in 3.5..4.5)
+		assertEquals(18.0, oceanCap, 1e-6)
+	}
+
+	@Test
+	fun localWaveHeightAndWashAwayFollowMaterialRulesAndHeightCap() {
 		val shallow = TsunamiMath.shoalingFactor(2)
-		val deep = TsunamiMath.shoalingFactor(8)
+		val deep = TsunamiMath.shoalingFactor(6)
 		assertTrue(shallow > deep)
+		assertTrue(shallow <= 1.15)
 
 		val lowWave = TsunamiMath.localWaveHeight(10.0, 0.3, 1.0, 0.3, 1.0)
 		val midWave = TsunamiMath.localWaveHeight(10.0, 0.8, 1.0, 0.4, shallow)
-		val highWave = TsunamiMath.localWaveHeight(16.0, 0.9, 1.0, 0.4, 1.25)
+		val highWave = TsunamiMath.localWaveHeight(16.0, 0.9, 1.0, 0.4, TsunamiMath.shoalingFactor(0))
+		val cappedRiver = TsunamiMath.localWaveHeight(16.0, 1.0, 1.0, 0.4, 1.12, maxHeight = 18, heightCap = 4.1)
 
+		assertTrue(cappedRiver <= 4.1)
 		assertTrue(TsunamiMath.canWashAway(Cover.breaks(BlastConstants.FRAGILE), lowWave))
 		assertFalse(TsunamiMath.canWashAway(Cover.breaks(BlastConstants.WOOD), lowWave))
 		assertTrue(TsunamiMath.canWashAway(Cover.breaks(BlastConstants.WOOD), midWave))
@@ -81,5 +99,21 @@ class TsunamiMathTest {
 		assertFalse(TsunamiMath.canWashAway(Cover.HARD, 18.0))
 		assertFalse(TsunamiMath.canWashAway(Cover.AIR, 18.0))
 		assertFalse(TsunamiMath.canWashAway(Cover.FLUID, 18.0))
+	}
+
+	@Test
+	fun shouldLeaveFloodPoolFormsClusteredPoolsAtCoastalElevationsOnly() {
+		assertFalse(TsunamiMath.shouldLeaveFloodPool(100, 100, 63, 63, 1.5, 12345uL))
+		assertFalse(TsunamiMath.shouldLeaveFloodPool(100, 100, 70, 63, 8.0, 12345uL))
+		assertFalse(TsunamiMath.shouldLeaveFloodPool(100, 100, 61, 63, 8.0, 12345uL))
+
+		var pooled = 0
+		var dry = 0
+		for (x in 0 until 24) {
+			for (z in 0 until 24) {
+				if (TsunamiMath.shouldLeaveFloodPool(x, z, 64, 63, 6.0, 12345uL)) pooled++ else dry++
+			}
+		}
+		assertTrue(pooled > 0 && dry > 0)
 	}
 }

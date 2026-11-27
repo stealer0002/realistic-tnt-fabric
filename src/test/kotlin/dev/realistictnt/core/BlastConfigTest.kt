@@ -14,7 +14,7 @@ class BlastConfigTest {
 				"KNOCKBACK = 0\nMAX_FALLING = 512\nTNT_FLASH = 0\nTNT_DISTORTION = 1.5\nTNT_DETAIL = 2\n" +
 				"DEFERRED_CHUNKS = false\nDEBRIS_PERCENT = 25\nLIFT_THROWS = 48\n" +
 				"MAX_THROW_SPEED = 1.25\nMUSHROOM_MIN_YIELD = 500\nMUSHROOM_FULL_YIELD = 2000\n" +
-				"TSUNAMI = false\nTSUNAMI_MIN_YIELD = 25\nTSUNAMI_MAX_HEIGHT = 12"
+				"TSUNAMI = false\nTSUNAMI_MIN_YIELD = 25\nTSUNAMI_MAX_HEIGHT = 12\nTSUNAMI_FLOOD = false"
 		)
 		assertEquals(20.0f, config.escapeSpeed)
 		assertEquals(900, config.maxFold)
@@ -37,6 +37,7 @@ class BlastConfigTest {
 		assertFalse(config.tsunami)
 		assertEquals(25.0f, config.tsunamiMinYield)
 		assertEquals(12, config.tsunamiMaxHeight)
+		assertFalse(config.tsunamiFlood)
 	}
 
 	@Test
@@ -46,7 +47,7 @@ class BlastConfigTest {
 				"TNT_FLASH=-0.1\nTNT_DISTORTION=5.0\nTNT_DETAIL=9\nDEFERRED_CHUNKS=maybe\n" +
 				"DEBRIS_PERCENT=150\nLIFT_THROWS=-5\nMAX_THROW_SPEED=5.0\n" +
 				"MUSHROOM_MIN_YIELD=0\nMUSHROOM_FULL_YIELD=-10\n" +
-				"TSUNAMI=nope\nTSUNAMI_MIN_YIELD=0\nTSUNAMI_MAX_HEIGHT=200"
+				"TSUNAMI=nope\nTSUNAMI_MIN_YIELD=0\nTSUNAMI_MAX_HEIGHT=200\nTSUNAMI_FLOOD=sometimes"
 		)
 		assertEquals(BlastConfig.DEFAULTS.escapeSpeed, config.escapeSpeed)
 		assertEquals(BlastConfig.DEFAULTS.holdChunks, config.holdChunks)
@@ -69,6 +70,7 @@ class BlastConfigTest {
 		assertTrue(config.tsunami)
 		assertEquals(10.0f, config.tsunamiMinYield)
 		assertEquals(18, config.tsunamiMaxHeight)
+		assertTrue(config.tsunamiFlood)
 		assertTrue(BlastConfig.DEFAULTS.fire)
 	}
 }
