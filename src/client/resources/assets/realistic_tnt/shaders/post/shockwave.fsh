@@ -584,7 +584,7 @@ float tnt_sample16(vec4 c0, vec4 c1, vec4 c2, vec4 c3, float theta) {
 }
 
 const vec2 CLOUD_WIND = vec2(2.6, 0.7);
-const float CLOUD_THICK = 68.0;
+const float CLOUD_THICK = 72.0;
 
 void tnt_cloud_wave_slot(int k, out vec4 posAge, out vec4 meta) {
     if (k == 0) {
@@ -626,17 +626,18 @@ float tnt_worley_billow(vec3 p) {
             }
         }
     }
-    return clamp(1.0 - sqrt(md) * 1.12, 0.0, 1.0);
+    return clamp(1.0 - sqrt(md) * 1.15, 0.0, 1.0);
 }
 
 float tnt_cloud_weather(vec2 xz, float rain, float timeSecs) {
     vec2 adv = xz - CLOUD_WIND * timeSecs;
-    float macro = tnt_fbm(vec3(adv * 0.00115, 4.2 + timeSecs * 0.00025), 3);
-    float clusters = tnt_noise(vec3(adv * 0.0034, 11.7));
-    float w = macro * 0.72 + clusters * 0.28;
-    float lo = mix(0.45, 0.27, rain);
-    float hi = mix(0.74, 0.60, rain);
-    return smoothstep(lo, hi, w);
+    float macro = tnt_fbm(vec3(adv * 0.0042, 4.2 + timeSecs * 0.00025), 3);
+    float clusters = tnt_noise(vec3(adv * 0.0095, 11.7));
+    float w = macro * 0.65 + clusters * 0.35;
+    float lo = mix(0.50, 0.28, rain);
+    float hi = mix(0.75, 0.58, rain);
+    float mask = smoothstep(lo, hi, w);
+    return pow(mask, mix(1.12, 0.88, rain));
 }
 
 float tnt_cloud_density_core(vec3 sampleWorld, float rain, float cloudBaseY, float timeSecs, bool highDetail) {
@@ -649,31 +650,31 @@ float tnt_cloud_density_core(vec3 sampleWorld, float rain, float cloudBaseY, flo
     if (weather <= 0.01) {
         return 0.0;
     }
-    float topFade = mix(0.48, 0.92, weather);
-    float vShape = smoothstep(0.0, 0.14, yn) * (1.0 - smoothstep(topFade * 0.42, topFade, yn));
+    float topFade = mix(0.32, 0.96, weather);
+    float vShape = smoothstep(0.0, 0.16, yn) * (1.0 - smoothstep(topFade * 0.44, topFade, yn));
     if (vShape <= 0.005) {
         return 0.0;
     }
 
     vec3 advPos = vec3(sampleWorld.x - CLOUD_WIND.x * timeSecs, h, sampleWorld.z - CLOUD_WIND.y * timeSecs);
     float baseShape = weather * vShape;
-    float wf = tnt_worley_billow(advPos * vec3(0.022, 0.028, 0.022));
-    float d = baseShape - (1.0 - wf) * mix(0.42, 0.26, weather) * smoothstep(0.15, 0.85, yn);
+    float wf = tnt_worley_billow(advPos * vec3(0.018, 0.022, 0.018));
+    float d = baseShape - (1.0 - wf) * mix(0.60, 0.34, weather) * smoothstep(0.08, 0.85, yn);
     if (highDetail && d > 0.01) {
-        float erode = tnt_fbm(advPos * vec3(0.052, 0.068, 0.052) + vec3(0.0, -yn * 0.6, 0.0), 3);
-        d -= (1.0 - erode) * 0.28 * smoothstep(0.05, 0.9, yn);
+        float erode = tnt_fbm(advPos * vec3(0.052, 0.064, 0.052) + vec3(0.0, -yn * 0.65, 0.0), 3);
+        d -= (1.0 - erode) * 0.28 * smoothstep(0.04, 0.88, yn);
     }
-    return max(0.0, d * 2.65);
+    return max(0.0, d * 3.60);
 }
 
 float tnt_cloud_shadow_depth(vec3 startWorld, vec3 sunDir, float rain, float baseY, float timeSecs) {
     float depth = 0.0;
-    float steps[4] = float[4](8.0, 22.0, 46.0, 84.0);
-    float weights[4] = float[4](0.22, 0.30, 0.28, 0.20);
+    float steps[4] = float[4](6.0, 18.0, 38.0, 68.0);
+    float weights[4] = float[4](0.24, 0.32, 0.26, 0.18);
     for (int i = 0; i < 4; i++) {
         vec3 sp = startWorld + sunDir * steps[i];
         float d = tnt_cloud_density_core(sp, rain, baseY, timeSecs, false);
-        depth += d * weights[i] * 28.0;
+        depth += d * weights[i] * 10.5;
     }
     return depth;
 }
@@ -712,11 +713,11 @@ vec4 tnt_volumetric_clouds(vec3 dir, float scene_dist, vec3 eye, float jitter) {
     float phase = mix(hgFwd, hgBck, 0.25) * 3.2;
 
     float sunsetMix = smoothstep(-0.08, 0.14, sunDir.y) * (1.0 - smoothstep(0.14, 0.42, sunDir.y));
-    vec3 sunTint = mix(vec3(0.95, 0.97, 1.0), vec3(1.0, 0.54, 0.26), sunsetMix);
-    sunTint = mix(sunTint, vec3(0.65, 0.70, 0.78), rain * 0.7);
-    vec3 ambientTop = mix(vec3(0.54, 0.66, 0.84), vec3(0.32, 0.37, 0.44), rain) * (0.18 + 0.82 * day)
-        + SkyColorAndPad.rgb * 0.34;
-    vec3 ambientBot = mix(vec3(0.20, 0.25, 0.34), vec3(0.13, 0.15, 0.20), rain) * (0.16 + 0.84 * day)
+    vec3 sunTint = mix(vec3(1.0, 0.99, 0.96), vec3(1.0, 0.56, 0.28), sunsetMix);
+    sunTint = mix(sunTint, vec3(0.66, 0.71, 0.78), rain * 0.7);
+    vec3 ambientTop = mix(vec3(0.72, 0.80, 0.92), vec3(0.38, 0.43, 0.50), rain) * (0.20 + 0.80 * day)
+        + SkyColorAndPad.rgb * 0.24;
+    vec3 ambientBot = mix(vec3(0.46, 0.54, 0.66), vec3(0.22, 0.25, 0.31), rain) * (0.18 + 0.82 * day)
         + SkyColorAndPad.rgb * 0.16;
 
     float trans = 1.0;
@@ -824,21 +825,21 @@ vec4 tnt_volumetric_clouds(vec3 dir, float scene_dist, vec3 eye, float jitter) {
 
         if (d > 0.008) {
             float sunDepth = tnt_cloud_shadow_depth(sampleWorld, sunDir, rain, baseY, timeSecs);
-            float beer = max(exp(-sunDepth * 0.95), exp(-sunDepth * 0.25) * 0.65);
-            float powder = 1.0 - exp(-d * 2.4);
-            float multiScatter = beer * (0.55 + 0.45 * powder);
+            float beer = max(exp(-sunDepth * 0.65), exp(-sunDepth * 0.16) * 0.78);
+            float powder = 1.0 - exp(-d * 2.8);
+            float multiScatter = beer * (0.62 + 0.38 * powder);
             float yn = clamp((sampleWorld.y - baseY) / CLOUD_THICK, 0.0, 1.0);
 
-            vec3 amb = mix(ambientBot, ambientTop, smoothstep(0.05, 0.85, yn));
-            vec3 direct = sunTint * (multiScatter * (0.75 + 0.35 * phase) * (0.06 + 0.94 * day));
+            vec3 amb = mix(ambientBot, ambientTop, smoothstep(0.05, 0.82, yn));
+            vec3 direct = sunTint * (multiScatter * (0.95 + 0.45 * phase) * (0.08 + 0.92 * day));
             vec3 c = amb + direct + blastGlow * (0.7 + 0.6 * (1.0 - yn));
 
-            float haze = 1.0 - exp(-t / 1350.0);
-            c = mix(c, SkyColorAndPad.rgb, haze * 0.78);
-            float a = 1.0 - exp(-d * 0.058 * dt);
+            float haze = 1.0 - exp(-t / 1550.0);
+            c = mix(c, SkyColorAndPad.rgb, haze * 0.68);
+            float a = 1.0 - exp(-d * 0.088 * dt);
             colour += trans * a * c;
             trans *= (1.0 - a);
-            if (trans < 0.025) {
+            if (trans < 0.02) {
                 break;
             }
         }
@@ -850,7 +851,7 @@ vec4 tnt_tsunami_march(vec3 dir, float scene_dist, vec3 eye, float jitter) {
     vec3 totalCol = vec3(0.0);
     float totalTrans = 1.0;
     int detail = int(round(SunDirAndDetail.w));
-    int count = 12 + 6 * detail;
+    int count = 18 + 8 * detail;
     float day = tnt_daylight();
     vec3 sunDir = normalize(SunDirAndDetail.xyz + vec3(0.0, 0.001, 0.0));
     float sunAlign = max(dot(dir, sunDir), 0.0);
@@ -890,7 +891,7 @@ vec4 tnt_tsunami_march(vec3 dir, float scene_dist, vec3 eye, float jitter) {
         float yLo = wc.y - 1.5;
         float yHi = wc.y + peakH * 1.45 + 3.5;
         float t0 = 0.0;
-        float t1 = min(scene_dist + 0.9, 650.0);
+        float t1 = min(scene_dist + 6.0, 650.0);
         if (abs(dir.y) > 0.0002) {
             float ta = yLo / dir.y;
             float tb = yHi / dir.y;
@@ -945,20 +946,20 @@ vec4 tnt_tsunami_march(vec3 dir, float scene_dist, vec3 eye, float jitter) {
             }
 
             float angWobble = sin(theta * 3.0 + seed * 6.0) * 0.9 + sin(theta * 7.0 - seed * 3.0) * 0.55;
-            float curlShift = localPeak * 0.28 * smoothstep(0.35, 1.02, hy) * sin(clamp(hy, 0.0, 1.0) * 1.85);
+            float curlShift = localPeak * 0.38 * smoothstep(0.30, 1.0, hy) * sin(clamp(hy, 0.0, 1.0) * 1.95);
             float off = (r - curlShift) - crestR + angWobble;
             float prof = 0.0;
             if (off >= 0.0) {
-                float leadW = thick * 0.34;
+                float leadW = thick * 0.42;
                 if (off < leadW) {
                     float u = off / leadW;
                     prof = clamp(1.0 - u * u, 0.0, 1.0);
                 }
             } else {
-                float trailW = thick * 0.72;
+                float trailW = thick * 0.80;
                 float b = -off;
                 if (b < trailW) {
-                    prof = pow(clamp(1.0 - b / trailW, 0.0, 1.0), 1.4);
+                    prof = pow(clamp(1.0 - b / trailW, 0.0, 1.0), 1.35);
                 }
             }
             if (prof <= 0.01) {
@@ -968,12 +969,12 @@ vec4 tnt_tsunami_march(vec3 dir, float scene_dist, vec3 eye, float jitter) {
             float ripple = tnt_fbm(q * 0.24 + vec3(0.0, -age * 1.4, seed * 4.0), (detail > 0) ? 3 : 2);
             float surf = prof + (ripple - 0.5) * 0.14;
             float inWater = smoothstep(surf + 0.08, surf - 0.14, clamp(hy, 0.0, 1.3));
-            float foamCore = smoothstep(0.58, 0.96, hy) * smoothstep(thick * 0.30, 0.02, abs(off))
-                * smoothstep(0.32, 0.68, ripple + 0.2);
-            float mistBand = exp(-abs(q.y - localPeak * surf) * 0.55) * smoothstep(thick * 0.34, 0.0, abs(off)) * 0.55;
-            float nearMask = smoothstep(0.0, 1.4, scene_dist - t + 0.8);
+            float foamCore = smoothstep(0.50, 0.92, hy) * smoothstep(thick * 0.34, 0.02, abs(off))
+                * smoothstep(0.28, 0.66, ripple + 0.22);
+            float mistBand = exp(-abs(q.y - localPeak * surf) * 0.50) * smoothstep(thick * 0.38, 0.0, abs(off)) * 0.65;
+            float nearMask = smoothstep(-2.8, 0.8, scene_dist - t);
 
-            float dens = max(inWater * 1.35, max(foamCore * 1.15, mistBand * 0.45)) * nearMask;
+            float dens = max(inWater * 1.65, max(foamCore * 1.35, mistBand * 0.55)) * nearMask;
             if (dens > 0.01) {
                 vec3 deepOcean = vec3(0.04, 0.18, 0.26) * (0.28 + 0.72 * day);
                 vec3 subTurq = vec3(0.09, 0.54, 0.62) * (0.35 + 0.65 * day + 0.35 * sunAlign * pow(sunAlign, 2.0));
@@ -984,7 +985,7 @@ vec4 tnt_tsunami_march(vec3 dir, float scene_dist, vec3 eye, float jitter) {
                     + SkyColorAndPad.rgb * 0.08;
                 float foamMix = clamp(foamCore * 1.15 + mistBand * 0.65 * (1.0 - inWater * 0.5), 0.0, 1.0);
                 vec3 c = mix(waterCol, whiteFoam, foamMix);
-                float alpha = 1.0 - exp(-dens * 0.52 * dt);
+                float alpha = 1.0 - exp(-dens * 0.95 * dt);
                 slotCol += slotTrans * alpha * c;
                 slotTrans *= (1.0 - alpha);
                 if (slotTrans < 0.04) {

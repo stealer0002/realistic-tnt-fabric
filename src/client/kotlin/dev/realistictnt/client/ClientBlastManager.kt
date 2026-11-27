@@ -416,10 +416,10 @@ object ClientBlastManager {
 			val found = BlastMath.surface(floor(x).toInt(), floor(z).toInt(), ground + 3, ground - 4, look) ?: continue
 			val (y, name) = found
 			if (name.contains("water") || name.contains("lava")) continue
-			val atY = y.toDouble() + 1.05
-			spawnPuff(level, ParticlePuff(PuffKind.DUST_PILLAR, x, atY, z, 0.35, 0.1, 0.35, 0.12, 5, name))
+			val atY = y.toDouble() + 0.35
+			spawnPuff(level, ParticlePuff(PuffKind.BLOCK_CRUMBLE, x, atY, z, 0.35, 0.1, 0.35, 0.04, 4, name))
 			if (i % 2 == 0) {
-				spawnPuff(level, ParticlePuff(PuffKind.POOF, x, atY, z, 0.3, 0.15, 0.3, 0.04, 1))
+				spawnPuff(level, ParticlePuff(PuffKind.POOF, x, atY + 0.25, z, 0.35, 0.15, 0.35, 0.04, 2))
 			}
 		}
 	}

@@ -68,6 +68,7 @@ class BlastMathTest {
 	fun shockwaveSparesDropsAndExperience() {
 		assertFalse(BlastMath.feelsShockwave("minecraft:item"))
 		assertFalse(BlastMath.feelsShockwave("minecraft:experience_orb"))
+		assertFalse(BlastMath.feelsShockwave("minecraft:falling_block"))
 		for (kind in listOf("minecraft:zombie", "minecraft:player", "minecraft:tnt", null)) {
 			assertTrue(BlastMath.feelsShockwave(kind), "$kind")
 		}

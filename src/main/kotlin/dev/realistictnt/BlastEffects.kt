@@ -90,19 +90,20 @@ object BlastEffects {
 	}
 
 	fun onGroundDust(level: ServerLevel, state: BlockState, x: Double, y: Double, z: Double, intensity: Double = 1.0) {
-		val dustCount = (6.0 * intensity).toInt().coerceIn(4, 14)
-		val poofCount = (3.0 * intensity).toInt().coerceIn(2, 6)
+		val crumbleCount = (5.0 * intensity).toInt().coerceIn(3, 10)
+		val poofCount = (4.0 * intensity).toInt().coerceIn(3, 8)
+		val smokeCount = (2.0 * intensity).toInt().coerceIn(1, 4)
 		sendPuff(
 			level = level,
-			kind = PuffKind.DUST_PILLAR,
+			kind = PuffKind.BLOCK_CRUMBLE,
 			x = x,
-			y = y + 0.4,
+			y = y + 0.25,
 			z = z,
-			sx = 0.65f,
-			sy = 0.55f,
-			sz = 0.65f,
-			speed = 0.22f,
-			count = dustCount,
+			sx = 0.6f,
+			sy = 0.18f,
+			sz = 0.6f,
+			speed = 0.04f,
+			count = crumbleCount,
 			blockId = WorldOps.blockName(state),
 		)
 		sendPuff(
@@ -111,11 +112,23 @@ object BlastEffects {
 			x = x,
 			y = y + 0.3,
 			z = z,
-			sx = 0.7f,
-			sy = 0.35f,
-			sz = 0.7f,
-			speed = 0.10f,
+			sx = 0.8f,
+			sy = 0.28f,
+			sz = 0.8f,
+			speed = 0.06f,
 			count = poofCount,
+		)
+		sendPuff(
+			level = level,
+			kind = PuffKind.LARGE_SMOKE,
+			x = x,
+			y = y + 0.35,
+			z = z,
+			sx = 0.7f,
+			sy = 0.22f,
+			sz = 0.7f,
+			speed = 0.04f,
+			count = smokeCount,
 		)
 	}
 

@@ -4,6 +4,7 @@ import dev.realistictnt.core.BlastConfig
 import dev.realistictnt.core.BlastConstants
 import dev.realistictnt.core.BlastMath
 import dev.realistictnt.core.BlastState
+import dev.realistictnt.core.CoverKind
 import dev.realistictnt.core.TsunamiMath
 import net.minecraft.core.BlockPos
 import net.minecraft.network.protocol.game.ClientboundSetEntityMotionPacket
@@ -44,6 +45,7 @@ object TsunamiEngine {
 		val peakHeight: Double,
 		val maxHeight: Int,
 		val floodEnabled: Boolean,
+		val shaderEnabled: Boolean,
 		val speedPerTick: Double,
 		val startRadius: Double,
 		val travelDist: Double,
@@ -146,6 +148,7 @@ object TsunamiEngine {
 			peakHeight = peakHeight,
 			maxHeight = tuning.tsunamiMaxHeight,
 			floodEnabled = tuning.tsunamiFlood,
+			shaderEnabled = tuning.tsunamiShader,
 			speedPerTick = speedPerTick,
 			startRadius = startRadius,
 			travelDist = travelDist,
@@ -343,6 +346,8 @@ object TsunamiEngine {
 			}
 
 			val desiredTop = wave.seaLevel + floor(waveH).toInt()
+			val physicalWaveH = if (wave.shaderEnabled) waveH * 0.55 else waveH
+			val physicalDesiredTop = wave.seaLevel + floor(physicalWaveH).toInt()
 			val currentTier = washTier(waveH)
 			val effectiveTerrain = if (terrain.waterDepth == 0 && currentTier > (wave.washedTier[key] ?: 0)) {
 				washCoastalColumn(level, wave, key, x, z, desiredTop, waveH, currentTier, terrain, pos)
@@ -358,23 +363,25 @@ object TsunamiEngine {
 				continue
 			}
 
-			val targetTop = max(effectiveTerrain.baseY, desiredTop)
-			updateWaterColumn(level, wave, key, x, z, effectiveTerrain.baseY, targetTop, effectiveTerrain.waterDepth == 0, pos)
+			val physicalTargetTop = max(effectiveTerrain.baseY, physicalDesiredTop)
+			updateWaterColumn(level, wave, key, x, z, effectiveTerrain.baseY, physicalTargetTop, effectiveTerrain.waterDepth == 0, pos)
 
-			if (effectiveTerrain.waterDepth == 0 && targetTop > effectiveTerrain.baseY) {
-				val depthHere = (targetTop - effectiveTerrain.baseY).toDouble()
+			val inundationTop = max(effectiveTerrain.baseY, desiredTop)
+			if (effectiveTerrain.waterDepth == 0 && inundationTop > effectiveTerrain.baseY) {
+				val depthHere = (inundationTop - effectiveTerrain.baseY).toDouble()
 				val prev = wave.maxInundation[key] ?: 0.0
 				if (depthHere > prev) wave.maxInundation[key] = depthHere
 			}
 
-			if (targetTop > effectiveTerrain.baseY && profile >= 0.70 && waveH >= 2.0) {
+			val sprayTop = max(physicalTargetTop, inundationTop)
+			if (inundationTop > effectiveTerrain.baseY && profile >= 0.70 && waveH >= 2.0) {
 				if (spraySampleX.isNaN()) {
 					spraySampleX = x + 0.5
-					spraySampleY = targetTop.toDouble()
+					spraySampleY = sprayTop.toDouble()
 					spraySampleZ = z + 0.5
 				}
 				if (sprayCount < 6 && ((x * 73856093 xor z * 19349663 xor wave.ticks) and 31) == 0) {
-					BlastEffects.onTsunamiSpray(level, x + 0.5, targetTop.toDouble(), z + 0.5, waveH)
+					BlastEffects.onTsunamiSpray(level, x + 0.5, sprayTop.toDouble(), z + 0.5, waveH)
 					sprayCount++
 				}
 			}
@@ -531,14 +538,14 @@ object TsunamiEngine {
 		if (clampedTarget == currentTop) return
 
 		if (clampedTarget > currentTop) {
-			val water = Blocks.WATER.defaultBlockState()
+			val waveWater = Blocks.WATER.defaultBlockState().setValue(LiquidBlock.LEVEL, 8)
 			val minFillY = if (isLand) max(baseY + 1, wave.seaLevel - 3) else baseY + 1
 			val startY = max(currentTop + 1, minFillY)
 			for (y in startY..clampedTarget) {
 				pos.set(x, y, z)
 				val state = WorldOps.blockState(level, x, y, z) ?: continue
 				if (state.isAir || state.fluidState.`is`(FluidTags.WATER)) {
-					WorldOps.setWaveBlock(level, x, y, z, water)
+					WorldOps.setWaveBlock(level, x, y, z, waveWater)
 				}
 			}
 		} else {
@@ -609,41 +616,33 @@ object TsunamiEngine {
 		val baseY = terrain?.baseY ?: wave.seaLevel
 		val inundation = wave.maxInundation.remove(key) ?: 0.0
 		var floodTop = baseY
+		var fillBelowSea = false
+		var erodeFlushPuddle = false
 
 		if (allowFlood && terrain != null && terrain.waterDepth == 0 && inundation >= 1.2) {
 			val floorState = WorldOps.blockState(level, x, baseY, z)
 			val hasSolidFloor = floorState != null && !floorState.isAir && !floorState.fluidState.`is`(FluidTags.WATER)
 			if (hasSolidFloor) {
-				val water = Blocks.WATER.defaultBlockState()
 				if (baseY < wave.seaLevel) {
 					floodTop = wave.seaLevel
-					val fillFrom = max(baseY + 1, wave.seaLevel - 4)
-					for (y in fillFrom..wave.seaLevel) {
-						val cur = WorldOps.blockState(level, x, y, z) ?: continue
-						if (cur.isAir || cur.fluidState.`is`(FluidTags.WATER)) {
-							WorldOps.setBlockStandard(level, x, y, z, water)
-						}
-					}
+					fillBelowSea = true
 				} else if (
+					baseY in wave.seaLevel..(wave.seaLevel + 2) &&
 					TsunamiMath.shouldLeaveFloodPool(x, z, baseY, wave.seaLevel, inundation, wave.seed) &&
-					countSolidNeighbors(level, x, baseY, z) >= 3
+					hasAllEightNonAirNeighbors(level, x, baseY, z)
 				) {
-					val cur = WorldOps.blockState(level, x, baseY + 1, z)
-					if (cur != null && (cur.isAir || cur.fluidState.`is`(FluidTags.WATER))) {
-						floodTop = baseY + 1
-						WorldOps.setBlockStandard(level, x, baseY + 1, z, water)
-					}
-				} else if (baseY in wave.seaLevel..(wave.seaLevel + 6)) {
-					val cur = WorldOps.blockState(level, x, baseY + 1, z)
-					if (cur != null && (cur.isAir || cur.fluidState.`is`(FluidTags.WATER))) {
-						val runoff = water.setValue(LiquidBlock.LEVEL, 3)
-						floodTop = baseY + 1
-						WorldOps.setBlockStandard(level, x, baseY + 1, z, runoff)
+					val floorCover = BlastMath.coverOf(WorldOps.blockName(floorState))
+					val below = WorldOps.blockState(level, x, baseY - 1, z)
+					val hasSolidBelow = below != null && !below.isAir && below.fluidState.isEmpty
+					if (floorCover.kind == CoverKind.BREAKS && floorCover.breakTier == BlastConstants.SOIL && hasSolidBelow) {
+						floodTop = baseY
+						erodeFlushPuddle = true
 					}
 				}
 			}
 		}
 
+		// Drain transient wave water FIRST so neighbor updates never cascade into source blocks
 		val air = Blocks.AIR.defaultBlockState()
 		for (y in currentTop downTo (floodTop + 1)) {
 			val state = WorldOps.blockState(level, x, y, z) ?: continue
@@ -651,18 +650,30 @@ object TsunamiEngine {
 				WorldOps.setWaveBlock(level, x, y, z, air)
 			}
 		}
+
+		if (fillBelowSea) {
+			val water = Blocks.WATER.defaultBlockState()
+			val fillFrom = max(baseY + 1, wave.seaLevel - 4)
+			for (y in fillFrom..wave.seaLevel) {
+				val cur = WorldOps.blockState(level, x, y, z) ?: continue
+				if (cur.isAir || cur.fluidState.`is`(FluidTags.WATER)) {
+					WorldOps.setBlockStandard(level, x, y, z, water)
+				}
+			}
+		} else if (erodeFlushPuddle) {
+			WorldOps.setBlockStandard(level, x, baseY, z, Blocks.WATER.defaultBlockState())
+		}
 	}
 
-	private fun countSolidNeighbors(level: ServerLevel, x: Int, y: Int, z: Int): Int {
-		var solid = 0
-		val offsets = intArrayOf(1, 0, -1, 0, 0, 1, 0, -1)
-		for (i in 0 until 4) {
-			val nx = x + offsets[i * 2]
-			val nz = z + offsets[i * 2 + 1]
-			val st = WorldOps.blockState(level, nx, y, nz) ?: continue
-			if (!st.isAir) solid++
+	private fun hasAllEightNonAirNeighbors(level: ServerLevel, x: Int, y: Int, z: Int): Boolean {
+		for (ox in -1..1) {
+			for (oz in -1..1) {
+				if (ox == 0 && oz == 0) continue
+				val st = WorldOps.blockState(level, x + ox, y, z + oz) ?: return false
+				if (st.isAir) return false
+			}
 		}
-		return solid
+		return true
 	}
 
 	private fun sweepEntities(

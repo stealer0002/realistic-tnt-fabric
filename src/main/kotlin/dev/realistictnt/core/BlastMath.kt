@@ -429,7 +429,9 @@ object BlastMath {
 	}
 
 	fun feelsShockwave(kind: String?): Boolean =
-		kind != "minecraft:item" && kind != "minecraft:experience_orb"
+		kind != "minecraft:item" &&
+			kind != "minecraft:experience_orb" &&
+			kind != "minecraft:falling_block"
 
 	fun isAir(name: String): Boolean =
 		name == "minecraft:air" || name == "minecraft:cave_air" || name == "minecraft:void_air"
