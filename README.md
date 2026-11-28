@@ -54,5 +54,5 @@ For technical architecture notes and the port changelog, see [docs/DEVLOG.md](do
 
 ## Credits & License
 - Original mod by **stealer0002** ([horizon-realistic-tnt](https://github.com/stealer0002/horizon-realistic-tnt))
-- Java Edition / Fabric port by **Antonio**
+- Java Edition / Fabric port by **Gemini 4 Neon**
 - Licensed under the **MIT License** ([LICENSE](LICENSE))
