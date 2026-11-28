@@ -232,3 +232,26 @@ Per-pass measurement before the fix: carving at 100–370 ms per tick, lift at 1
 - The `CameraRenderState` the mod reads is the same object Iris mutates (`gameRenderState.levelRenderState.cameraRenderState`), so the view matrix the shader receives already includes the bob. Iris keeps Reverse-Z on during the main pass (it only undoes it for shadows), so the depth handling is unchanged.
 - Tested setup: Iris `1.11.7` + Sodium `0.9.2` (Sodium `0.9.3` refuses to load with Iris `≤ 1.12.0`) and the Bliss shaderpack. The math was verified; an in-game check with Bliss is still pending.
 - Files: `src/client/resources/assets/realistic_tnt/shaders/post/shockwave.fsh` (`tnt_eye`).
+
+## Windows shatter out to the end of the shockwave (Claude M31, 2026-11-28, release 0.1.2)
+
+> **Context:** in city maps (e.g. "Los Perritos"), TNT did not break windows beyond the inner damage zone, so buildings kept their glass even when the shockwave clearly swept past them.
+
+- **Cause:** glass is in the `FRAGILE` break tier, which is only applied by the lift pass. Lift reaches only as far as the shock push stays above `LIFT_PUSH = 0.5` (for 100 TNT: about 52 blocks out of an 84-block shock range), and it only clears exposed surface cover, so windows in building walls were never touched.
+- **Fix:** a new window pass, `BlastDestruction.shatterWindows`, runs every tick right after the entity shockwave and is tied to the same synced shock front (`BlastState.glassReached` trails `shockReached`). Every glass block, tinted/stained glass and glass pane (any namespace whose registry path ends in `glass` or `glass_pane`) in the newly swept shell breaks, out to the full shock range (`shockRange = 3.75 × size`).
+  - Realistic falloff (`BlastMath.glassShatterChance`): every window within 60% of the range breaks. From there, the chance falls linearly to 45% at the edge. The roll is fixed per block and blast (`glassShatters`).
+  - Cost: only loaded chunks; chunk sections whose palette holds no glass (`PalettedContainer.maybeHas`) are skipped; at most 6,000 windows per blast per tick (`GLASS_PER_TICK`), with the rest finished on the next ticks. Break particles and sounds are capped at 40 per tick (`GLASS_FX_PER_TICK`). Blocks are set with `setBlockLoadSafe`, so panes reconnect without loading neighbor chunks. A blast stays alive until its window pass has caught up.
+  - Chunks that are unloaded when the shock passes keep their windows (the deferred engine does not replay this pass).
+- **Verification:** `gradlew build`: **64/64 tests** (2 new in `BlastMathTest`), `GoldenTest` unchanged. Dev server, flat world, `tnt_x100` (shock range ≈ 84), walls of 126 glass blocks each:
+
+  | Wall | Distance | Glass left | Broken by |
+  |---|---|---|---|
+  | Glass pane | 15 | 0 | crater |
+  | Glass pane | 40 | 0 | lift |
+  | Red stained glass / tinted glass | 50 | 0 / 0 | window pass |
+  | Glass pane | 60 | 28 (78% broke) | window pass |
+  | Glass pane | 75 | 51 (60% broke) | window pass |
+  | Glass pane | 95 | 126 (outside the range) | — |
+
+  The window pass added well under 1 ms per tick in this test.
+- Files: `BlastDestruction.kt` (`shatterWindows`), `BlastEngine.kt`, `core/BlastMath.kt` (`glassShatterChance`, `glassShatters`, `isWindowGlass`, `BlastState.glassReached`), `core/BlastConstants.kt`, `BlastMathTest.kt`.

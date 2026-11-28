@@ -469,4 +469,37 @@ class BlastMathTest {
 			}
 		}
 	}
+
+	@Test
+	fun windowsShatterOutToTheEndOfTheShockRange() {
+		val range = BlastMath.shockRange(BlastMath.visualSize(1000.0f)).toDouble()
+		assertEquals(1.0, BlastMath.glassShatterChance(0.0, range))
+		assertEquals(1.0, BlastMath.glassShatterChance(range * 0.6, range))
+		assertEquals(BlastConstants.GLASS_EDGE_CHANCE, BlastMath.glassShatterChance(range, range), 1e-9)
+		assertEquals(0.0, BlastMath.glassShatterChance(range + 0.01, range))
+		val mid = BlastMath.glassShatterChance(range * 0.8, range)
+		assertTrue(mid < 1.0 && mid > BlastConstants.GLASS_EDGE_CHANCE)
+
+		// Near the edge roughly the edge chance of windows break, and the roll is fixed per block and blast.
+		var broke = 0
+		for (i in 0 until 4000) {
+			val pos = Int3(i * 7, 64 + i % 13, -i * 3)
+			val a = BlastMath.glassShatters(pos, 0.37f, range, range)
+			assertEquals(a, BlastMath.glassShatters(pos, 0.37f, range, range))
+			if (a) broke++
+		}
+		assertTrue(abs(broke / 4000.0 - BlastConstants.GLASS_EDGE_CHANCE) < 0.04, "edge share was ${broke / 4000.0}")
+		assertTrue(BlastMath.glassShatters(Int3(1, 2, 3), 0.37f, range * 0.5, range))
+		assertFalse(BlastMath.glassShatters(Int3(1, 2, 3), 0.37f, range * 1.01, range))
+	}
+
+	@Test
+	fun windowGlassMatchesGlassBlocksAndPanes() {
+		for (p in listOf("glass", "glass_pane", "tinted_glass", "red_stained_glass", "light_blue_stained_glass_pane")) {
+			assertTrue(BlastMath.isWindowGlass(p), p)
+		}
+		for (p in listOf("glass_bottle", "glassware_block", "stone", "spyglass_stand")) {
+			assertFalse(BlastMath.isWindowGlass(p), p)
+		}
+	}
 }

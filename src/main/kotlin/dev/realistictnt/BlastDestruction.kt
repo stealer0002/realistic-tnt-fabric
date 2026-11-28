@@ -13,6 +13,9 @@ import dev.realistictnt.core.Int3
 import dev.realistictnt.core.Tuning
 import net.minecraft.core.BlockPos
 import net.minecraft.core.SectionPos
+import net.minecraft.core.registries.BuiltInRegistries
+import net.minecraft.world.level.block.Block
+import net.minecraft.world.level.block.LevelEvent
 import net.minecraft.network.protocol.game.ClientboundLightUpdatePacket
 import net.minecraft.network.protocol.game.ClientboundSetEntityMotionPacket
 import net.minecraft.server.level.ServerLevel
@@ -1159,6 +1162,100 @@ object BlastDestruction {
 		if (dug > 0) {
 			WorldOps.debug { "impacts: ${due.size} came down, $dug blocks dug" }
 		}
+	}
+
+	/** Claude M31: every window-like block in the registry (glass, tinted/stained glass, panes), any namespace. */
+	private val windowBlocks: Set<Block> by lazy {
+		BuiltInRegistries.BLOCK.entrySet()
+			.filter { BlastMath.isWindowGlass(it.key.identifier().path) }
+			.mapTo(HashSet()) { it.value }
+	}
+
+	private fun isWindow(state: BlockState): Boolean = state.block in windowBlocks
+
+	/**
+	 * Claude M31: shatter the windows between [from] and [to] blocks from the blast as the shock front sweeps
+	 * through them, out to the end of the shock range. Only loaded chunks are touched, chunk sections whose
+	 * palette holds no glass are skipped, and at most [BlastConstants.GLASS_PER_TICK] blocks break per call.
+	 * Returns the radius done: [to] when the shell was finished, else [from] (the next tick repeats the
+	 * shell; windows already broken are gone and the per-block roll is fixed, so it always makes progress).
+	 */
+	fun shatterWindows(level: ServerLevel, blast: BlastState, from: Double, to: Double): Double {
+		if (to <= from) return from
+		val range = BlastMath.shockRange(blast.size).toDouble()
+		val cx = blast.center[0]
+		val cy = blast.center[1]
+		val cz = blast.center[2]
+		val minY = level.minY
+		val maxY = level.maxY
+		val dyMax = max(kotlin.math.abs(minY - cy), kotlin.math.abs(maxY + 1 - cy))
+		val from2 = from * from
+		val to2 = to * to
+		// A column closer than this (in 2D) has no block at least `from` away, at any height.
+		val innerFlat = sqrt(max(0.0, from2 - dyMax * dyMax))
+		val chunkSource = level.chunkSource
+		val air = Blocks.AIR.defaultBlockState()
+		var broken = 0
+		var fx = 0
+		val minCx = floor((cx - to) / 16.0).toInt()
+		val maxCx = floor((cx + to) / 16.0).toInt()
+		val minCz = floor((cz - to) / 16.0).toInt()
+		val maxCz = floor((cz + to) / 16.0).toInt()
+		for (chx in minCx..maxCx) {
+			val x0 = chx * 16.0
+			val nearX = max(0.0, max(x0 - cx, cx - (x0 + 16.0)))
+			val farX = max(kotlin.math.abs(x0 - cx), kotlin.math.abs(x0 + 16.0 - cx))
+			for (chz in minCz..maxCz) {
+				val z0 = chz * 16.0
+				val nearZ = max(0.0, max(z0 - cz, cz - (z0 + 16.0)))
+				val farZ = max(kotlin.math.abs(z0 - cz), kotlin.math.abs(z0 + 16.0 - cz))
+				val near2 = nearX * nearX + nearZ * nearZ
+				if (near2 > to2) continue
+				if (sqrt(farX * farX + farZ * farZ) < innerFlat) continue
+				val chunk = chunkSource.getChunkNow(chx, chz) ?: continue
+				val sections = chunk.sections
+				for (si in sections.indices) {
+					val section = sections[si]
+					if (section.hasOnlyAir()) continue
+					val sy0 = (chunk.getMinSectionY() + si) * 16.0
+					val nearY = max(0.0, max(sy0 - cy, cy - (sy0 + 16.0)))
+					if (near2 + nearY * nearY > to2) continue
+					val farY = max(kotlin.math.abs(sy0 - cy), kotlin.math.abs(sy0 + 16.0 - cy))
+					if (farX * farX + farZ * farZ + farY * farY < from2) continue
+					if (!section.getStates().maybeHas { isWindow(it) }) continue
+					val baseY = sy0.toInt()
+					for (ly in 0 until 16) {
+						val y = baseY + ly
+						val dy = y + 0.5 - cy
+						for (lz in 0 until 16) {
+							val z = chz * 16 + lz
+							val dz = z + 0.5 - cz
+							for (lx in 0 until 16) {
+								val state = section.getBlockState(lx, ly, lz)
+								if (!isWindow(state)) continue
+								val x = chx * 16 + lx
+								val dx = x + 0.5 - cx
+								val d2 = dx * dx + dy * dy + dz * dz
+								if (d2 <= from2 || d2 > to2) continue
+								val pos = Int3(x, y, z)
+								if (!BlastMath.glassShatters(pos, blast.seed, sqrt(d2), range)) continue
+								if (fx < BlastConstants.GLASS_FX_PER_TICK) {
+									level.levelEvent(LevelEvent.PARTICLES_DESTROY_BLOCK, BlockPos(x, y, z), Block.getId(state))
+									fx++
+								}
+								WorldOps.setBlockLoadSafe(level, x, y, z, air)
+								if (++broken >= BlastConstants.GLASS_PER_TICK) {
+									WorldOps.debug { "glass: blast=${blast.id} hit the per-tick cap at r=%.1f..%.1f".format(from, to) }
+									return from
+								}
+							}
+						}
+					}
+				}
+			}
+		}
+		if (broken > 0) WorldOps.debug { "glass: blast=${blast.id} r=%.1f..%.1f shattered $broken".format(from, to) }
+		return to
 	}
 
 	fun shockwave(level: ServerLevel, blast: BlastState, front: Double, followedTnt: Set<Int>): List<Int> {

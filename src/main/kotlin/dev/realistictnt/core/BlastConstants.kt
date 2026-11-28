@@ -44,6 +44,19 @@ object BlastConstants {
 	const val DEFAULT_SCORCH: Boolean = true
 	const val DEFAULT_FIRE: Boolean = true
 	const val GLASS_YIELD: Float = 64.0f
+
+	/**
+	 * Claude M31: windows shatter as the shock front sweeps past them, all the way to the end of the shock
+	 * range (real blast waves break glass far beyond the structural damage). Every window inside this share
+	 * of the range breaks; from there the chance falls linearly to [GLASS_EDGE_CHANCE] at the very edge.
+	 */
+	const val GLASS_SURE_FRACTION: Double = 0.6
+	const val GLASS_EDGE_CHANCE: Double = 0.45
+
+	/** Claude M31: per-blast, per-tick caps of the window pass (blocks set, and break particles/sounds). */
+	const val GLASS_PER_TICK: Int = 6000
+	const val GLASS_FX_PER_TICK: Int = 40
+	const val GLASS_SALT: ULong = 0x6C61_7373_5348_4154uL
 	const val SCORCH_PER_TICK: Int = 24
 	const val DEFAULT_KNOCKBACK: Double = 1.35
 	const val BOOM_PITCH: Float = 0.5f

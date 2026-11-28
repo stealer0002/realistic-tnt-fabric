@@ -489,6 +489,10 @@ object BlastEngine {
 				b.hit.addAll(reached)
 				b.shockReached = shockFront
 			}
+			// Claude M31: windows shatter with the shock front, out to the end of the shock range.
+			if (b.glassReached < b.shockReached) {
+				b.glassReached = BlastDestruction.shatterWindows(level, b, b.glassReached, b.shockReached)
+			}
 			lap(7)
 
 			if (b.big && ranRingWork) adaptWorkScale(b, (System.nanoTime() - jobStart) / 1_000_000.0, budgetMs)
@@ -507,7 +511,8 @@ object BlastEngine {
 
 		BlastEffects.sendSync(level, active)
 		blasts.removeAll {
-			val shockDone = it.shockReached >= BlastMath.shockRange(it.size).toDouble() - 1e-3
+			val shockDone = it.shockReached >= BlastMath.shockRange(it.size).toDouble() - 1e-3 &&
+				it.glassReached >= it.shockReached - 1e-3
 			it.dimension == dimension && it.ticks > BlastMath.lifeTicks(it.size) &&
 				((!it.big && shockDone) || (it.passesDone && shockDone) || it.ticks > BlastMath.lifeTicks(it.size) * 3)
 		}

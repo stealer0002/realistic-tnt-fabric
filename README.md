@@ -39,6 +39,7 @@
 
 ### 🕳️ Progressive craters
 - **Multi-stage destruction:** crater carving, raised rims, wall slumping, surface lift, flying debris and secondary fires.
+- **Shattered windows:** glass and panes break as the shockwave sweeps past, all the way to the end of its reach, with a natural falloff near the edge. Cities feel the blast.
 - **Thermal scorching:** blasts cook the ground into `blackstone`, `glass` and `coarse_dirt`.
 - **Deferred megablasts:** chunks that were unloaded during a huge blast get their crater, rim, scorch and fire when they load later, even after a server restart.
 - **Smooth at scale:** adaptive tick budgeting and chunk batching keep `100,000+` TNT from freezing the server.

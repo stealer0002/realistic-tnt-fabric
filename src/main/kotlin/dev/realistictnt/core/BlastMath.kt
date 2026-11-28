@@ -106,6 +106,8 @@ data class BlastState(
 	var passesDone: Boolean = false,
 	/** Furthest radius already swept by entity shockwave damage/knockback, synced with [ShockSync.visibleFront]. */
 	var shockReached: Double = 0.0,
+	/** Claude M31: furthest radius whose windows have been shattered (trails [shockReached] when over budget). */
+	var glassReached: Double = 0.0,
 	/** Whether tick-0 vanilla explosion damage/knockback was deferred to the synchronized shockwave sweep. */
 	var deferVanillaHit: Boolean = big,
 ) {
@@ -188,6 +190,28 @@ object BlastMath {
 
 	fun shockRange(size: Float): Float =
 		size * 3.75f
+
+	/** Claude M31: chance that a window [dist] blocks from the blast shatters when the shock front reaches it. */
+	fun glassShatterChance(dist: Double, range: Double): Double {
+		if (range <= 0.0 || dist > range) return 0.0
+		val sure = range * BlastConstants.GLASS_SURE_FRACTION
+		if (dist <= sure) return 1.0
+		val t = (dist - sure) / (range - sure)
+		return 1.0 - t * (1.0 - BlastConstants.GLASS_EDGE_CHANCE)
+	}
+
+	/** Claude M31: whether the window at [pos] breaks for the blast with [seed]; fixed per block and blast. */
+	fun glassShatters(pos: Int3, seed: Float, dist: Double, range: Double): Boolean {
+		val chance = glassShatterChance(dist, range)
+		if (chance >= 1.0) return true
+		if (chance <= 0.0) return false
+		val roll = unit(mix(pos, BlastConstants.GLASS_SALT), seed.toRawBits().toULong())
+		return roll < chance
+	}
+
+	/** Claude M31: window-like blocks (glass, tinted/stained glass and every glass pane), by registry path. */
+	fun isWindowGlass(path: String): Boolean =
+		path.endsWith("glass") || path.endsWith("glass_pane")
 
 	fun craterRadius(yieldTnt: Float): Double =
 		BlastConstants.CRATER * cbrt(max(yieldTnt, 0.0f).toDouble())
