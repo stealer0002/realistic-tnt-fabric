@@ -232,7 +232,3 @@ Per-pass measurement before the fix: carving at 100–370 ms per tick, lift at 1
 - The `CameraRenderState` the mod reads is the same object Iris mutates (`gameRenderState.levelRenderState.cameraRenderState`), so the view matrix the shader receives already includes the bob. Iris keeps Reverse-Z on during the main pass (it only undoes it for shadows), so the depth handling is unchanged.
 - Tested setup: Iris `1.11.7` + Sodium `0.9.2` (Sodium `0.9.3` refuses to load with Iris `≤ 1.12.0`) and the Bliss shaderpack. The math was verified; an in-game check with Bliss is still pending.
 - Files: `src/client/resources/assets/realistic_tnt/shaders/post/shockwave.fsh` (`tnt_eye`).
-
-## Pending (Phases 4 and 5)
-- Systematic performance benchmarks / profiles and an integration test suite (`GameTest`).
-- Real in-game screenshots, full AI-use disclosure and packaging for release.
