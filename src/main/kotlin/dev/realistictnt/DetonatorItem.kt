@@ -20,6 +20,8 @@ import net.minecraft.sounds.SoundEvents
 import net.minecraft.sounds.SoundSource
 import net.minecraft.world.InteractionHand
 import net.minecraft.world.InteractionResult
+import net.minecraft.world.entity.Entity
+import net.minecraft.world.entity.EquipmentSlot
 import net.minecraft.world.entity.player.Player
 import net.minecraft.world.item.Item
 import net.minecraft.world.item.ItemStack
@@ -29,6 +31,7 @@ import net.minecraft.world.item.component.TooltipDisplay
 import net.minecraft.world.item.context.UseOnContext
 import net.minecraft.world.level.Level
 import java.util.function.Consumer
+import kotlin.math.min
 
 class DetonatorItem(properties: Properties) : Item(properties) {
 
@@ -195,6 +198,40 @@ class DetonatorItem(properties: Properties) : Item(properties) {
 		)
 		WorldOps.debug { "detonator fired: lit=$lit, missing=$missing, unloaded=$unloaded" }
 		return if (lit > 0) InteractionResult.SUCCESS else InteractionResult.CONSUME
+	}
+
+	override fun inventoryTick(stack: ItemStack, level: ServerLevel, entity: Entity, slot: EquipmentSlot?) {
+		if (entity !is ServerPlayer) return
+		if (slot != EquipmentSlot.MAINHAND && slot != EquipmentSlot.OFFHAND) return
+		if (((level.gameTime + entity.id.toLong()) % 20L) != 0L) return
+
+		val links = readLinks(stack)
+		if (links.isEmpty()) return
+		val dim = WorldOps.dimensionId(level)
+		val positions = links.positionsIn(dim)
+		if (positions.isEmpty()) return
+
+		val passiveCap = min(BlastConfig.get().maxFold, 4096)
+		var anyChanged = false
+		for (pos in positions) {
+			if (level.chunkSource.getChunkNow(pos.x shr 4, pos.z shr 4) == null) continue
+			val name = WorldOps.blockName(level, pos.x, pos.y, pos.z)
+			val blockWorth = BlastMath.tntWorth(name) ?: continue
+			val (cluster, clusterWorth) = BlastMath.tntCluster(pos, passiveCap) { p ->
+				WorldOps.blockName(level, p.x, p.y, p.z)
+			}
+			val newWorth = BlastMath.massOf(cluster, clusterWorth, pos, blockWorth)
+				.coerceAtMost(BlastConstants.MAX_YIELD.toLong())
+			val oldWorth = links.worthOf(dim, pos)
+			if (newWorth != oldWorth && (cluster.size < passiveCap || newWorth > oldWorth)) {
+				if (links.setWorth(dim, pos, newWorth)) {
+					anyChanged = true
+				}
+			}
+		}
+		if (anyChanged) {
+			writeLinks(stack, links)
+		}
 	}
 
 	companion object {

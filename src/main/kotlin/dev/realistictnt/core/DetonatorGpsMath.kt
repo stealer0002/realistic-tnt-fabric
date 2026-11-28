@@ -2,11 +2,14 @@ package dev.realistictnt.core
 
 import kotlin.math.PI
 import kotlin.math.atan2
+import kotlin.math.ceil
 import kotlin.math.floor
+import kotlin.math.hypot
 import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.sqrt
 
-/** Pure math for the remote detonator's GPS target selection and directional sector calculation. */
+/** Pure math for the remote detonator's GPS target selection and tactical blast risk assessment. */
 object DetonatorGpsMath {
 	const val STATE_IDLE: Float = 0.0f
 	const val STATE_NO_SIGNAL: Float = 1.0f
@@ -20,7 +23,36 @@ object DetonatorGpsMath {
 	const val DANGER_SAFE_SEISMIC: Float = 2.0f
 	const val DANGER_CAUTION: Float = 3.0f
 	const val DANGER_LETHAL: Float = 4.0f
-	const val LETHAL_DAMAGE_THRESHOLD: Float = 20.0f
+	const val LETHAL_DAMAGE_THRESHOLD: Float = 16.0f
+	private const val FIRE_MARGIN_DAMAGE: Float = 4.0f
+
+	enum class DifficultyScale {
+		PEACEFUL,
+		EASY,
+		NORMAL,
+		HARD,
+	}
+
+	data class EffectiveBlast(
+		val cx: Double,
+		val cy: Double,
+		val cz: Double,
+		val yieldTnt: Float,
+	)
+
+	data class HazardAssessment(
+		val tier: Float,
+		val estimatedDamage: Float,
+		val directDamage: Float,
+		val fallDamage: Float,
+		val fireHazard: Boolean,
+		val inCraterOrRim: Boolean,
+		val maxPush: Double,
+		val nearestDist: Double,
+		val extraDistForCaution: Double,
+		val extraDistForSafe: Double,
+		val combinedYield: Long,
+	)
 
 	private const val TAU: Double = 2.0 * PI
 
@@ -100,43 +132,334 @@ object DetonatorGpsMath {
 		return STATE_DIR_BASE + directionSector(angle).toFloat()
 	}
 
-	/**
-	 * Maps 3D distance and linked TNT yield to safety tier for the antenna LED:
-	 * lethal (`4.0`), damage + knockback impact (`3.0`), or seismic-only safe distance (`2.0`).
-	 */
-	fun dangerForTarget(dist3d: Double, yieldTnt: Long): Float {
-		val y = yieldTnt.coerceAtLeast(1L).toFloat().coerceAtMost(BlastConstants.MAX_YIELD)
-		val size = BlastMath.visualSize(y)
-		val crater = BlastMath.craterRadius(y) * 1.1
-		val effect = BlastMath.shockEffect(dist3d, y, size)
-		return when {
-			dist3d <= crater || (effect != null && effect.first >= LETHAL_DAMAGE_THRESHOLD) -> DANGER_LETHAL
-			effect != null || (y <= BlastConstants.BIG_YIELD && dist3d <= 8.0) -> DANGER_CAUTION
-			else -> DANGER_SAFE_SEISMIC
+	/** Applies Minecraft's difficulty multiplier (`explosion` damage type has `"scaling": "always"`). */
+	fun scaleExplosionDamage(rawDamage: Float, difficulty: DifficultyScale): Float {
+		if (rawDamage <= 0.0f) return 0.0f
+		return when (difficulty) {
+			DifficultyScale.PEACEFUL -> 0.0f
+			DifficultyScale.EASY -> min(rawDamage * 0.5f + 1.0f, rawDamage)
+			DifficultyScale.NORMAL -> rawDamage
+			DifficultyScale.HARD -> rawDamage * 1.5f
 		}
 	}
 
-	/** Returns the highest danger tier among all linked targets in [dimension] for the viewer at ([viewerX], [viewerY], [viewerZ]). */
+	/** Simulates vertical knockback arc + landing margin to estimate fall damage after shockwave launch. */
+	fun estimateFallDamageFromVy(vy: Double): Float {
+		if (vy <= 0.0) return 0.0f
+		var v = vy
+		var height = 0.0
+		var ticks = 0
+		while (v > 0.0 && ticks < 200) {
+			height += v
+			v = (v - 0.08) * 0.98
+			ticks++
+		}
+		val effectiveFall = height + if (vy >= 0.45) 1.5 else 0.0
+		return max(0.0, effectiveFall - 3.0).toFloat()
+	}
+
+	/** Keeps at least a 3-HP (1.5 hearts) or 20% HP survival buffer before allowing YELLOW (`DANGER_CAUTION`). */
+	fun lethalThresholdForHealth(effectiveHealth: Float): Float {
+		val hp = effectiveHealth.coerceAtLeast(1.0f)
+		return max(1.0f, min(hp - 3.0f, hp * 0.80f))
+	}
+
+	/**
+	 * Combines linked TNTs that lie within server explosion merge reach (`craterRadius + 6.0`).
+	 * Touching blocks (`<= 1.5m`) do not add yields because `tntCluster` already measured the shared pile.
+	 */
+	fun mergeLinkedTargets(links: DetonatorLinks, dimension: String): List<EffectiveBlast> {
+		val list = links.positionsIn(dimension)
+		if (list.isEmpty()) return emptyList()
+		val merged = list.map { pos ->
+			val w = links.worthOf(dimension, pos).coerceIn(1L, BlastConstants.MAX_YIELD.toLong()).toFloat()
+			EffectiveBlast(pos.x.toDouble() + 0.5, pos.y.toDouble() + 0.5, pos.z.toDouble() + 0.5, w)
+		}.toMutableList()
+		var changed = true
+		while (changed) {
+			changed = false
+			outer@ for (i in merged.indices) {
+				for (j in (i + 1) until merged.size) {
+					val a = merged[i]
+					val b = merged[j]
+					val dx = a.cx - b.cx
+					val dy = a.cy - b.cy
+					val dz = a.cz - b.cz
+					val dist = sqrt(dx * dx + dy * dy + dz * dz)
+					val reach = BlastMath.craterRadius(max(a.yieldTnt, b.yieldTnt)) + 6.0
+					if (dist <= reach) {
+						val newYield = if (dist <= 1.5) {
+							max(a.yieldTnt, b.yieldTnt)
+						} else {
+							min(a.yieldTnt + b.yieldTnt, BlastConstants.MAX_YIELD)
+						}
+						val wSum = max(a.yieldTnt + b.yieldTnt, 1.0f)
+						merged[i] = EffectiveBlast(
+							cx = (a.cx * a.yieldTnt + b.cx * b.yieldTnt) / wSum,
+							cy = (a.cy * a.yieldTnt + b.cy * b.yieldTnt) / wSum,
+							cz = (a.cz * a.yieldTnt + b.cz * b.yieldTnt) / wSum,
+							yieldTnt = newYield,
+						)
+						merged.removeAt(j)
+						changed = true
+						break@outer
+					}
+				}
+			}
+		}
+		return merged
+	}
+
+	/** Full hazard envelope radius (shockwave, crater/rim burial, ignition reach, and small-TNT buffer). */
+	fun safeRadiusForBlast(yieldTnt: Float, tuning: Tuning = BlastConfig.get()): Double {
+		val size = BlastMath.visualSize(yieldTnt)
+		val craterRim = if (yieldTnt > BlastConstants.BIG_YIELD) {
+			BlastMath.craterRadius(yieldTnt) * BlastConstants.RIM_REACH
+		} else {
+			BlastMath.craterRadius(yieldTnt) * 1.1
+		}
+		val fire = BlastMath.firesTo(yieldTnt, size, tuning)
+		val smallFallback = if (yieldTnt <= BlastConstants.BIG_YIELD) 8.0 else 0.0
+		return max(max(BlastMath.shockRange(size).toDouble(), fire), max(craterRim, smallFallback)) + 2.0
+	}
+
+	/**
+	 * Evaluates true survival risk across all linked targets in [dimension], accounting for blast merging,
+	 * cumulative multi-blast damage, difficulty scaling, current player HP + absorption, upward launch fall
+	 * damage, crater/rim burial, fire hazard, and exact retreat distances.
+	 */
+	fun assessDanger(
+		links: DetonatorLinks,
+		dimension: String,
+		viewerX: Double,
+		viewerY: Double,
+		viewerZ: Double,
+		effectiveHealth: Float = 20.0f,
+		difficulty: DifficultyScale = DifficultyScale.NORMAL,
+		tuning: Tuning = BlastConfig.get(),
+	): HazardAssessment {
+		if (links.isEmpty()) {
+			return HazardAssessment(
+				tier = DANGER_IDLE,
+				estimatedDamage = 0.0f,
+				directDamage = 0.0f,
+				fallDamage = 0.0f,
+				fireHazard = false,
+				inCraterOrRim = false,
+				maxPush = 0.0,
+				nearestDist = 0.0,
+				extraDistForCaution = 0.0,
+				extraDistForSafe = 0.0,
+				combinedYield = 0L,
+			)
+		}
+		val merged = mergeLinkedTargets(links, dimension)
+		if (merged.isEmpty()) {
+			return HazardAssessment(
+				tier = DANGER_NO_SIGNAL,
+				estimatedDamage = 0.0f,
+				directDamage = 0.0f,
+				fallDamage = 0.0f,
+				fireHazard = false,
+				inCraterOrRim = false,
+				maxPush = 0.0,
+				nearestDist = Double.POSITIVE_INFINITY,
+				extraDistForCaution = 0.0,
+				extraDistForSafe = 0.0,
+				combinedYield = 0L,
+			)
+		}
+		return assessMerged(
+			merged = merged,
+			viewerX = viewerX,
+			viewerY = viewerY,
+			viewerZ = viewerZ,
+			effectiveHealth = effectiveHealth,
+			difficulty = difficulty,
+			tuning = tuning,
+			computeRetreat = true,
+		)
+	}
+
+	private fun assessMerged(
+		merged: List<EffectiveBlast>,
+		viewerX: Double,
+		viewerY: Double,
+		viewerZ: Double,
+		effectiveHealth: Float,
+		difficulty: DifficultyScale,
+		tuning: Tuning,
+		computeRetreat: Boolean,
+	): HazardAssessment {
+		var totalDirect = 0.0f
+		var totalFall = 0.0f
+		var fireHazard = false
+		var inCraterOrRim = false
+		var anyImpact = false
+		var maxPush = 0.0
+		var nearestDist = Double.POSITIVE_INFINITY
+		var extraDistForSafe = 0.0
+		var combinedYield = 0L
+		var worstBlast = merged[0]
+		var worstWeight = -1.0
+
+		for (b in merged) {
+			val dx = viewerX - b.cx
+			val dy = viewerY - b.cy
+			val dz = viewerZ - b.cz
+			val dist3d = sqrt(dx * dx + dy * dy + dz * dz)
+			if (dist3d < nearestDist) nearestDist = dist3d
+			combinedYield = (combinedYield + b.yieldTnt.toLong()).coerceAtMost(BlastConstants.MAX_YIELD.toLong())
+
+			val size = BlastMath.visualSize(b.yieldTnt)
+			val rimReach = if (b.yieldTnt > BlastConstants.BIG_YIELD) {
+				BlastMath.craterRadius(b.yieldTnt) * BlastConstants.RIM_REACH
+			} else {
+				BlastMath.craterRadius(b.yieldTnt) * 1.1
+			}
+			if (dist3d <= rimReach) {
+				inCraterOrRim = true
+			}
+
+			val effect = BlastMath.shockEffect(dist3d, b.yieldTnt, size)
+			var localDangerScore = if (dist3d <= rimReach) 10_000.0 else 0.0
+			if (effect != null) {
+				anyImpact = true
+				val (rawDmg, push) = effect
+				if (push > maxPush) maxPush = push
+				val scaledDmg = if (rawDmg >= 0.5f) scaleExplosionDamage(rawDmg, difficulty) else 0.0f
+				totalDirect += scaledDmg
+				val vec = BlastMath.throwVec(
+					doubleArrayOf(b.cx, b.cy, b.cz),
+					doubleArrayOf(viewerX, viewerY, viewerZ),
+					push,
+				)
+				val fallDmg = estimateFallDamageFromVy(vec[1])
+				totalFall += fallDmg
+				localDangerScore += scaledDmg.toDouble() + fallDmg.toDouble()
+			} else if (b.yieldTnt <= BlastConstants.BIG_YIELD && dist3d <= 8.0) {
+				anyImpact = true
+				localDangerScore += 1.0
+			}
+
+			val fireReach = BlastMath.firesTo(b.yieldTnt, size, tuning)
+			if (fireReach > 0.0 && dist3d <= fireReach) {
+				fireHazard = true
+				localDangerScore += FIRE_MARGIN_DAMAGE.toDouble()
+			}
+
+			val safeNeed = max(0.0, safeRadiusForBlast(b.yieldTnt, tuning) - dist3d)
+			if (safeNeed > extraDistForSafe) extraDistForSafe = safeNeed
+			if (localDangerScore + safeNeed > worstWeight) {
+				worstWeight = localDangerScore + safeNeed
+				worstBlast = b
+			}
+		}
+
+		val fireExtra = if (fireHazard && difficulty != DifficultyScale.PEACEFUL) FIRE_MARGIN_DAMAGE else 0.0f
+		val estimatedDamage = totalDirect + totalFall + fireExtra
+		val lethalLimit = lethalThresholdForHealth(effectiveHealth)
+		val tier = when {
+			inCraterOrRim || estimatedDamage >= lethalLimit -> DANGER_LETHAL
+			anyImpact || estimatedDamage > 0.0f || fireHazard -> DANGER_CAUTION
+			else -> DANGER_SAFE_SEISMIC
+		}
+
+		var extraDistForCaution = 0.0
+		if (computeRetreat && tier >= DANGER_LETHAL) {
+			val dx = viewerX - worstBlast.cx
+			val dz = viewerZ - worstBlast.cz
+			val horiz = hypot(dx, dz)
+			val ux = if (horiz > 1e-4) dx / horiz else 1.0
+			val uz = if (horiz > 1e-4) dz / horiz else 0.0
+			var hi = max(extraDistForSafe, 1.0)
+			var probe = 0
+			while (probe < 6 && assessMerged(
+					merged,
+					viewerX + ux * hi,
+					viewerY,
+					viewerZ + uz * hi,
+					effectiveHealth,
+					difficulty,
+					tuning,
+					computeRetreat = false,
+				).tier >= DANGER_LETHAL
+			) {
+				hi *= 2.0
+				probe++
+			}
+			var lo = 0.0
+			for (step in 0 until 14) {
+				val mid = 0.5 * (lo + hi)
+				val subTier = assessMerged(
+					merged,
+					viewerX + ux * mid,
+					viewerY,
+					viewerZ + uz * mid,
+					effectiveHealth,
+					difficulty,
+					tuning,
+					computeRetreat = false,
+				).tier
+				if (subTier >= DANGER_LETHAL) lo = mid else hi = mid
+			}
+			extraDistForCaution = ceil(hi)
+		}
+
+		return HazardAssessment(
+			tier = tier,
+			estimatedDamage = estimatedDamage,
+			directDamage = totalDirect,
+			fallDamage = totalFall,
+			fireHazard = fireHazard,
+			inCraterOrRim = inCraterOrRim,
+			maxPush = maxPush,
+			nearestDist = nearestDist,
+			extraDistForCaution = extraDistForCaution,
+			extraDistForSafe = ceil(extraDistForSafe),
+			combinedYield = combinedYield,
+		)
+	}
+
+	/**
+	 * Maps 3D distance and single linked TNT yield to safety tier for the antenna LED (`NORMAL` difficulty,
+	 * full 20 HP reference). Prefer [assessDanger] when player HP, difficulty, and multiple TNTs are known.
+	 */
+	fun dangerForTarget(
+		dist3d: Double,
+		yieldTnt: Long,
+		effectiveHealth: Float = 20.0f,
+		difficulty: DifficultyScale = DifficultyScale.NORMAL,
+	): Float {
+		val y = yieldTnt.coerceAtLeast(1L).toFloat().coerceAtMost(BlastConstants.MAX_YIELD)
+		return assessMerged(
+			merged = listOf(EffectiveBlast(0.0, 0.0, 0.0, y)),
+			viewerX = dist3d,
+			viewerY = 0.0,
+			viewerZ = 0.0,
+			effectiveHealth = effectiveHealth,
+			difficulty = difficulty,
+			tuning = BlastConfig.get(),
+			computeRetreat = false,
+		).tier
+	}
+
+	/** Returns the overall tactical danger tier across all linked targets in [dimension]. */
 	fun dangerStateValue(
 		links: DetonatorLinks,
 		dimension: String,
 		viewerX: Double,
 		viewerY: Double,
 		viewerZ: Double,
-	): Float {
-		if (links.isEmpty()) return DANGER_IDLE
-		val list = links.positionsIn(dimension)
-		if (list.isEmpty()) return DANGER_NO_SIGNAL
-		var worst = DANGER_SAFE_SEISMIC
-		for (pos in list) {
-			val dx = (pos.x.toDouble() + 0.5) - viewerX
-			val dy = (pos.y.toDouble() + 0.5) - viewerY
-			val dz = (pos.z.toDouble() + 0.5) - viewerZ
-			val dist3d = sqrt(dx * dx + dy * dy + dz * dz)
-			val tier = dangerForTarget(dist3d, links.worthOf(dimension, pos))
-			worst = max(worst, tier)
-			if (worst >= DANGER_LETHAL) return DANGER_LETHAL
-		}
-		return worst
-	}
+		effectiveHealth: Float = 20.0f,
+		difficulty: DifficultyScale = DifficultyScale.NORMAL,
+	): Float = assessDanger(
+		links = links,
+		dimension = dimension,
+		viewerX = viewerX,
+		viewerY = viewerY,
+		viewerZ = viewerZ,
+		effectiveHealth = effectiveHealth,
+		difficulty = difficulty,
+	).tier
 }

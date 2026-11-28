@@ -23,6 +23,15 @@ data class DetonatorLinks(
 	fun worthOf(dimension: String, pos: Int3): Long =
 		worthByPos[dimension to pos] ?: 1L
 
+	fun setWorth(dimension: String, pos: Int3, worth: Long): Boolean {
+		if (!contains(dimension, pos)) return false
+		val clamped = worth.coerceAtLeast(1L)
+		val key = dimension to pos
+		if (worthByPos[key] == clamped) return false
+		worthByPos[key] = clamped
+		return true
+	}
+
 	fun toggle(dimension: String, pos: Int3, worth: Long = 1L): ToggleResult {
 		val list = byDim[dimension]
 		if (list != null) {
