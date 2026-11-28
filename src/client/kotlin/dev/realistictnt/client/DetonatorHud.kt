@@ -37,39 +37,39 @@ object DetonatorHud : HudElement {
 		val distStr = if (h.nearestDist.isFinite()) "${h.nearestDist.toInt()}m" else "--"
 
 		val tags = buildList {
-			if (h.inCraterOrRim) add("cratera")
-			if (h.directDamage >= 0.5f) add("onda")
-			if (h.fallDamage >= 0.5f) add("queda")
-			if (h.fireHazard) add("fogo")
+			if (h.inCraterOrRim) add("crater")
+			if (h.directDamage >= 0.5f) add("shock")
+			if (h.fallDamage >= 0.5f) add("fall")
+			if (h.fireHazard) add("fire")
 		}
 		val tagText = if (tags.isEmpty()) "" else " (${tags.joinToString("+")})"
 		val dmgStr = "%.1f".format(h.estimatedDamage)
 
 		val (title, accentColor, borderColor) = when {
 			h.tier == DetonatorGpsMath.DANGER_NO_SIGNAL ->
-				Triple("DETONADOR | SEM SINAL (outra dimensao)", 0xFFFF77FF.toInt(), 0xCCAA44CC.toInt())
+				Triple("DETONATOR | NO SIGNAL (other dimension)", 0xFFFF77FF.toInt(), 0xCCAA44CC.toInt())
 			h.tier >= DetonatorGpsMath.DANGER_LETHAL ->
-				Triple("DETONADOR | ZONA LETAL ($distStr)", 0xFFFF5555.toInt(), 0xCCDD3333.toInt())
+				Triple("DETONATOR | LETHAL ZONE ($distStr)", 0xFFFF5555.toInt(), 0xCCDD3333.toInt())
 			h.tier >= DetonatorGpsMath.DANGER_CAUTION ->
-				Triple("DETONADOR | ZONA AMARELA ($distStr)", 0xFFFFCC33.toInt(), 0xCCDDAA22.toInt())
+				Triple("DETONATOR | CAUTION ZONE ($distStr)", 0xFFFFCC33.toInt(), 0xCCDDAA22.toInt())
 			else ->
-				Triple("DETONADOR | ZONA SEGURA ($distStr)", 0xFF55FF55.toInt(), 0xCC33CC44.toInt())
+				Triple("DETONATOR | SAFE ZONE ($distStr)", 0xFF55FF55.toInt(), 0xCC33CC44.toInt())
 		}
 
 		val detail = when {
 			h.tier == DetonatorGpsMath.DANGER_NO_SIGNAL ->
-				"Alvos vinculados: ${links.total()}"
+				"Linked targets: ${links.total()}"
 			h.tier >= DetonatorGpsMath.DANGER_LETHAL -> {
 				val yellowStep = max(1, ceil(h.extraDistForCaution).toInt())
 				val safeStep = max(yellowStep, ceil(h.extraDistForSafe).toInt())
-				"Dano est.: $dmgStr HP$tagText | Recue +${yellowStep}m (seguro +${safeStep}m)"
+				"Est. dmg: $dmgStr HP$tagText | Back off +${yellowStep}m (safe +${safeStep}m)"
 			}
 			h.tier >= DetonatorGpsMath.DANGER_CAUTION -> {
 				val safeStep = max(1, ceil(h.extraDistForSafe).toInt())
-				"Dano est.: $dmgStr HP$tagText | Seguro +${safeStep}m"
+				"Est. dmg: $dmgStr HP$tagText | Safe +${safeStep}m"
 			}
 			else ->
-				"Abalo sismico | Dano: 0 HP | ${BlastMath.grouped(h.combinedYield)} TNT"
+				"Seismic shake only | Dmg: 0 HP | ${BlastMath.grouped(h.combinedYield)} TNT"
 		}
 
 		val width = gui.guiWidth()
