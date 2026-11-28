@@ -144,7 +144,12 @@ vec3 tnt_eye() {
     if (abs(e.w) < 1e-6) {
         return vec3(0.0);
     }
-    return (InvViewRotMat * vec4(e.xyz / e.w, 0.0)).xyz;
+    // Shaderpack fix (Iris): with a pack active Iris moves view bobbing (and nausea wobble) out of the
+    // projection and into CameraRenderState.viewRotationMatrix, so that matrix gains a translation. The
+    // eye must go through it as a point (w = 1), or the bob offset is lost while every depth point keeps
+    // it; the ray anchor sits ~0.1 block in front of the eye, so the mushroom cloud, fireball and rings
+    // swung around with every step. In vanilla the matrix is a pure rotation and w = 1 changes nothing.
+    return (InvViewRotMat * vec4(e.xyz / e.w, 1.0)).xyz;
 }
 
 float tnt_scale(float size) {
