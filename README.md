@@ -1,58 +1,181 @@
 <p align="center">
-  <img src="src/main/resources/assets/realistic_tnt/icon.png" alt="Realistic TNT" width="180" />
+  <img src="src/main/resources/assets/realistic_tnt/icon.png" alt="Realistic TNT icon" width="128" />
 </p>
 
-# Realistic TNT (Fabric)
+<h1 align="center">Realistic TNT</h1>
 
-**Realistic TNT** overhauls Minecraft explosions with physically inspired craters, synchronized visual and audio shockwaves, real-water tsunamis, tiered high-yield TNT blocks, and a tactical remote detonator — engineered to keep massive detonations smooth at 20 TPS.
+<p align="center">
+  <b>Progressive craters · synced shockwaves · mushroom clouds · real-water tsunamis · TNT up to x1,000,000</b><br/>
+  A Fabric mod for Minecraft Java Edition that keeps megablasts smooth at 20 TPS.
+</p>
 
-> Java Edition (Fabric + Kotlin) port of [stealer0002/horizon-realistic-tnt](https://github.com/stealer0002/horizon-realistic-tnt).
+<p align="center">
+  <a href="https://www.curseforge.com/minecraft/mc-mods/realistic-tnt"><img alt="CurseForge downloads" src="https://img.shields.io/curseforge/dt/1836467?style=for-the-badge&logo=curseforge&logoColor=white&label=CurseForge&color=F16436"></a>
+  <a href="https://github.com/stealer0002/realistic-tnt-fabric/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/stealer0002/realistic-tnt-fabric?style=for-the-badge&logo=github&color=24292f"></a>
+  <img alt="Minecraft 26.3" src="https://img.shields.io/badge/Minecraft-26.3-62B47A?style=for-the-badge">
+  <img alt="Fabric" src="https://img.shields.io/badge/Loader-Fabric-DBD0B4?style=for-the-badge">
+  <img alt="Java 25" src="https://img.shields.io/badge/Java-25-E76F00?style=for-the-badge&logo=openjdk&logoColor=white">
+  <a href="LICENSE"><img alt="MIT License" src="https://img.shields.io/badge/License-MIT-3DA639?style=for-the-badge"></a>
+</p>
 
----
+<p align="center">
+  <a href="https://www.curseforge.com/minecraft/mc-mods/realistic-tnt"><b>⬇️ Download on CurseForge</b></a> ·
+  <a href="https://github.com/stealer0002/realistic-tnt-fabric/releases/latest"><b>📦 GitHub Releases</b></a> ·
+  <a href="#%EF%B8%8F-configuration"><b>⚙️ Configuration</b></a> ·
+  <a href="docs/DEVLOG.md"><b>🛠️ Devlog</b></a>
+</p>
 
-## Key Features
-
-### Progressive Craters & Unlimited Scaling
-- **7 Tiered TNT Blocks:** `TNT x2`, `x10`, `x100`, `x1,000`, `x10,000`, `x100,000`, and `x1,000,000` (with crafting recipes, loot tables, and a dedicated creative tab).
-- **Cluster & Blast Fusion:** Nearby TNT blocks and overlapping blasts automatically merge using cube-root mass scaling.
-- **Multi-Stage Destruction:** Progressive crater carving, raised rims, wall slumping, thermal scorching/cooking (`blackstone`, `glass`, `coarse_dirt`), surface lift, flying debris, and secondary fires.
-- **Deferred Megablasts:** Chunks that were unloaded during huge explosions automatically receive their crater, rim, scorch, and fire when loaded later — even after a server restart.
-- **Smooth Performance:** Adaptive tick budgeting and chunk batching keep huge explosions (even `100,000+` TNT) smooth without freezing the server.
-
-### Synchronized Shockwaves, Shaders & 3D Audio
-- **Native Post-Processing Shader:** Refractive shockwave distortion, Wilson condensation ring, volumetric fireball & mushroom cloud on huge yields, dust skirt, and configurable flash/afterimage *(zero GPU overhead when no blast is active)*.
-- **True Server–Client Sync:** The visible shockwave ring, damage, knockback, camera shake, delayed 3D boom/crack audio (15 custom sounds across 4 tiers), ear ringing, and temporary sound muffling all arrive together.
-- **Photosensitivity Option:** Set `TNT_FLASH=0` in `config/realistic_tnt.conf` to completely disable screen flash and afterimages.
-
-### Real-Water Directional Tsunamis
-- Explosions in or near deep water generate real directional tsunami waves with an opaque foamy water surface shader, coastal flooding, filled basins, runoff, and shoreline erosion.
-
-### Tactical Remote Detonator & Commands
-- **Unlimited-Range Remote Detonator:** Link up to **64 TNTs** and detonate remotely from any distance. Features an animated GPS antenna with distance/lethality LED safety colors and a tactical HUD (accounting for difficulty, HP, fall, fire, and rim risks).
-- **Extended Fuses:** Massive TNT stacks stretch their fuse with a live actionbar countdown and automatic chunk-holding tickets.
-- **Operator Command:** `/tnt <n>` (`1–200,000`, up to 128 blocks away, OP level 2).
+<p align="center">
+  <img src="docs/media/hero_mushroom.jpg" alt="A x1,000,000 TNT mushroom cloud rising over a snowy plain" width="100%" />
+</p>
 
 ---
 
-## Requirements
-- **Minecraft:** `26.3` (Java Edition)
-- **Mod Loader:** **Fabric Loader** `>= 0.20.1`
-- **Java:** `25+`
-- **Required Dependencies:**
-  - [Fabric API](https://www.curseforge.com/minecraft/mc-mods/fabric-api) (`>= 0.167.0+26.3`)
-  - [Fabric Language Kotlin](https://www.curseforge.com/minecraft/mc-mods/fabric-language-kotlin) (`>= 1.14.2+kotlin.2.4.21`)
-- **Side:** Required on **both Client and Server**.
+## 💥 Features
+
+<table>
+<tr>
+<td width="50%" valign="top">
+
+### 🕳️ Progressive craters
+- **Multi-stage destruction:** crater carving, raised rims, wall slumping, surface lift, flying debris and secondary fires.
+- **Thermal scorching:** blasts cook the ground into `blackstone`, `glass` and `coarse_dirt`.
+- **Deferred megablasts:** chunks that were unloaded during a huge blast get their crater, rim, scorch and fire when they load later, even after a server restart.
+- **Smooth at scale:** adaptive tick budgeting and chunk batching keep `100,000+` TNT from freezing the server.
+
+</td>
+<td width="50%" valign="top">
+
+### 🌫️ Shockwaves, clouds & 3D audio
+- **Native post-processing shader:** refractive shock distortion, Wilson condensation ring, volumetric fireball and mushroom cloud, dust skirt, flash and afterimage. It costs nothing when no blast is active.
+- **True server–client sync:** the visible ring, damage, knockback, camera shake and delayed boom all arrive together.
+- **15 custom sounds** across 4 distance tiers, plus ear ringing and temporary sound muffling.
+
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+
+### 🌊 Real-water tsunamis
+- Blasts in or near deep water push **real, directional waves** of water blocks.
+- Coastal flooding, basins that fill up, runoff and shoreline erosion.
+- A foamy curling-crest shader drawn exactly on top of the real water.
+
+</td>
+<td width="50%" valign="top">
+
+### 📡 Tactical remote detonator
+- Link up to **64 TNT** and set them off from **any distance**.
+- Animated GPS antenna with **distance and lethality LEDs**.
+- Tactical HUD that accounts for difficulty, health, fall, fire and rim danger.
+- Big stacks stretch their fuse, with a live action-bar countdown and chunk-holding tickets.
+
+</td>
+</tr>
+</table>
 
 ---
 
-## Configuration (`config/realistic_tnt.conf`)
-Customize debris percentage, lift thresholds, mushroom cloud yield scaling, tsunami height/flooding/shader toggles, deferred chunk destruction, flash intensity (`TNT_FLASH`), shockwave distortion (`TNT_DISTORTION`), and shader quality (`TNT_DETAIL`).
+## 🧨 Seven tiers of TNT
 
-For technical architecture notes and the port changelog, see [docs/DEVLOG.md](docs/DEVLOG.md).
+`TNT x2` · `x10` · `x100` · `x1,000` · `x10,000` · `x100,000` · `x1,000,000`. All of them are craftable and live in their own creative tab. Nearby TNT blocks and overlapping blasts **merge automatically** with cube-root mass scaling, so a pile of small charges behaves like one big one.
+
+<p align="center">
+  <img src="docs/media/tier_x10.jpg" alt="TNT x10" width="32%" />
+  <img src="docs/media/tier_10k.jpg" alt="TNT x10,000" width="32%" />
+  <img src="docs/media/tier_1m.jpg" alt="TNT x1,000,000" width="32%" />
+</p>
 
 ---
 
-## Credits & License
-- Original mod by **stealer0002** ([horizon-realistic-tnt](https://github.com/stealer0002/horizon-realistic-tnt))
+## 📸 Gallery
+
+<table>
+<tr>
+<td align="center" width="50%"><img src="docs/media/fireball_x1.jpg" alt="Fireball of a single TNT" /><br/><sub><i>Fireball of a single TNT</i></sub></td>
+<td align="center" width="50%"><img src="docs/media/debris_fires.jpg" alt="Flying debris and secondary fires" /><br/><sub><i>Flying debris and secondary fires</i></sub></td>
+</tr>
+<tr>
+<td align="center"><img src="docs/media/shockwave_fireball.jpg" alt="Shockwave ring around a fireball" /><br/><sub><i>The shock front leaving the fireball</i></sub></td>
+<td align="center"><img src="docs/media/condensation_ring.jpg" alt="Mushroom cloud with condensation rings" /><br/><sub><i>Condensation rings around the stem</i></sub></td>
+</tr>
+<tr>
+<td align="center"><img src="docs/media/night_mushroom_ring.jpg" alt="Mushroom cloud at night" /><br/><sub><i>Night blast, lit by its own fire</i></sub></td>
+<td align="center"><img src="docs/media/sunset_cloud.jpg" alt="Mushroom cloud at sunset" /><br/><sub><i>Sunset megablast</i></sub></td>
+</tr>
+<tr>
+<td align="center"><img src="docs/media/giant_cloud.jpg" alt="Giant ash cloud towering over a village" /><br/><sub><i>x1,000,000: the cloud swallows the sky</i></sub></td>
+<td align="center"><img src="docs/media/megacrater.jpg" alt="Huge crater with a molten floor" /><br/><sub><i>…and the crater it leaves behind</i></sub></td>
+</tr>
+</table>
+
+---
+
+## 🎨 Shaderpack compatibility
+
+Works with **Iris** shaderpacks. Tested with Iris `1.11.7` + Sodium `0.9.2` and the Bliss shaderpack.
+
+- Since **0.1.1**, the mushroom cloud, fireball and shock rings stay locked to the world while you walk with a shaderpack on, because view bobbing is now handled correctly.
+- Use Sodium `0.9.2`: Sodium `0.9.3` refuses to load next to Iris `≤ 1.12.0`.
+- Without a shaderpack (or without Iris at all), everything renders through the vanilla pipeline.
+
+---
+
+## 📥 Installation
+
+1. Install **[Fabric Loader](https://fabricmc.net/use/) `≥ 0.20.1`** for Minecraft **26.3** (Java **25+**).
+2. Drop these into your `mods/` folder:
+   - **Realistic TNT** ([CurseForge](https://www.curseforge.com/minecraft/mc-mods/realistic-tnt) or [GitHub Releases](https://github.com/stealer0002/realistic-tnt-fabric/releases/latest))
+   - [Fabric API](https://www.curseforge.com/minecraft/mc-mods/fabric-api) `≥ 0.167.0+26.3`
+   - [Fabric Language Kotlin](https://www.curseforge.com/minecraft/mc-mods/fabric-language-kotlin) `≥ 1.14.2+kotlin.2.4.21`
+3. On a server, install it **on both the server and every client**.
+
+**Operator command:** `/tnt <n>` spawns a cluster of `1–200,000` TNT up to 128 blocks away (OP level 2).
+
+---
+
+## ⚙️ Configuration
+
+Everything lives in `config/realistic_tnt.conf` as `KEY = value` lines.
+
+| Key | Default | What it does |
+|---|:---:|---|
+| `TNT_FLASH` | `1.0` | Screen flash and afterimage strength. **Set to `0` for photosensitivity.** |
+| `TNT_DISTORTION` | `1.0` | Strength of the refractive shockwave distortion |
+| `TNT_DETAIL` | `1` | Shader quality: `0` low, `1` normal, `2` high |
+| `MUSHROOM_MIN_YIELD` | `1000` | TNT count where the mushroom cloud starts to form |
+| `MUSHROOM_FULL_YIELD` | `5000` | TNT count for a fully formed mushroom cloud |
+| `DEBRIS_PERCENT` | `5` | Share of destroyed blocks thrown as flying debris |
+| `LIFT_YIELD` | `4.0` | Yield where blasts start lifting the surface |
+| `LIFT_THROWS` | `20` | Max lifted blocks launched as flying debris |
+| `MAX_THROW_SPEED` | `1.6` | Speed cap for thrown blocks |
+| `MAX_FALLING` | `1024` | Cap on falling-block entities |
+| `SCORCH` / `FIRE` | `true` | Thermal scorching / secondary fires |
+| `KNOCKBACK` | `1.35` | Knockback multiplier |
+| `TSUNAMI` | `true` | Water blasts create tsunamis |
+| `TSUNAMI_MIN_YIELD` | `10` | Smallest blast that makes a wave |
+| `TSUNAMI_MAX_HEIGHT` | `18` | Wave height cap, in blocks |
+| `TSUNAMI_FLOOD` | `true` | Coastal flooding and basin filling |
+| `TSUNAMI_SHADER` | `true` | Foamy crest shader on the waves |
+| `DEFERRED_CHUNKS` | `true` | Finish craters in chunks that load later |
+| `HOLD_CHUNKS` | `16` | Max radius, in chunks, kept loaded around a lit blast |
+
+There are also expert keys (`ESCAPE_SPEED`, `MAX_FOLD`, `BREAKS_AT`). Leave them at their defaults unless you know what you are tuning.
+
+---
+
+## 🔨 Building from source
+
+```sh
+./gradlew build          # needs JDK 25; the jar ends up in build/libs/
+```
+
+---
+
+## ❤️ Credits & license
+
+- Original mod by **stealer0002**: [horizon-realistic-tnt](https://github.com/stealer0002/horizon-realistic-tnt)
 - Java Edition / Fabric port by **Gemini 4 Neon**
-- Licensed under the **MIT License** ([LICENSE](LICENSE))
+- Released under the **[MIT License](LICENSE)**
+
+<p align="center"><sub>Light the fuse responsibly. 🧨</sub></p>
