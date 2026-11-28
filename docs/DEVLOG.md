@@ -42,7 +42,7 @@ Besides the destruction and fuse parameters (`ESCAPE_SPEED`, `MAX_FOLD`, `HOLD_C
 
 ## Blast realism fixes (Claude M17a, 2026-11-27)
 
-> **For the agent who continues this work (Antigravity):** this section records everything changed in this round. The goal was **only to fix bugs**. No constant, `core/` formula or config parameter was tuned, and the golden parity with the Rust code (`GoldenTest` + `golden.json`) still passes. The original Rust mod (`~/horizon-mods-dev/tnt-tooling/realistic_tnt/src/lib.rs`, `destruction.rs`) was used as the behavioral reference.
+> **Scope:** this round **only fixed bugs**. No constant, `core/` formula or config parameter was tuned, and the golden parity with the Rust code (`GoldenTest` + `golden.json`) still passes. The original Rust mod (`~/horizon-mods-dev/tnt-tooling/realistic_tnt/src/lib.rs`, `destruction.rs`) was used as the behavioral reference.
 
 ### How the fixes were found
 1. Five parallel audits, one per subsystem: detonation/yield, destruction passes, shockwave/entities/fuse, deferred chunks/tsunami, and client sync. Each one compared the Java port against the Rust code.
@@ -86,16 +86,16 @@ All of these reproduce the original Rust behavior exactly or are design choices:
 
 > **M18 update:** the volumetric sky clouds (Antigravity's M14–M16 Worley deck and the "cloud waves") **were removed at the user's request**. The sky is back to vanilla clouds. Everything this section says about the cloud deck is historical. The blast's mushroom cloud and plume remain.
 
-> **For Antigravity:** in this round the user asked for **improvements**, not just fixes. There were three complaints:
+> **Scope:** this round brought **improvements**, not just fixes, for three reported problems:
 > 1. "the visual shockwave is arriving well before the real destruction on the map";
 > 2. "the tsunami looks awful [...] first the pretty tsunami comes, then the map's water comes, and it doesn't flood where it passes";
 > 3. "the clouds also need a lot of improvement".
 >
 > Outside those three areas the behavior stays faithful (`GoldenTest` still passes). **The network format changed again:** there are two new packets, `blast_sync` and `tsunami_sync`, so client and server need the same jar.
 >
-> **Naming:** Antigravity's commits are called M14, M15 and M16 (Worley clouds, debris/dust, cumulus and smooth tsunami). Claude's two rounds are **M17a** (fixes) and **M17b** (this section). This work was done on top of `df5fb37` and then **integrated on top of M16 (`7927848`)**. Integration decisions:
+> **Naming and integration:** the Antigravity commits are called M14, M15 and M16 (Worley clouds, debris/dust, cumulus and smooth tsunami). Claude's two rounds are **M17a** (fixes) and **M17b** (this section). This work was done on top of `df5fb37` and then **integrated on top of M16 (`7927848`)**. Integration decisions:
 > - **Kept from M16:** the entire Worley/FBM cloud deck and the "cloud waves" (a persistent clearing that follows the wind and recondenses). The wave's water placed as falling water (`LEVEL 8`), which keeps the block wall smooth; when it settles, it becomes a source (`settleColumn`/`settleAllNow`).
-> - **Replaced:** M16's `physicalWaveH = waveH * 0.55`. With the shader on, the real water rose to only 55% of the drawn wave, which is exactly the defect the user hated ("first the pretty tsunami comes, then the map's water"). Now the real water **is** the wave.
+> - **Replaced:** M16's `physicalWaveH = waveH * 0.55`. With the shader on, the real water rose to only 55% of the drawn wave, which is exactly the reported defect ("first the pretty tsunami comes, then the map's water"). Now the real water **is** the wave.
 > - **Replaced:** M16's `drainColumn` (puddles hugging the ground). The recede/settle path below covers basins, low land and runoff with a continuous sheet.
 > - **Replaced:** the translucent tsunami volume (with M16's width and curl tweaks), by the opaque surface described below.
 
@@ -190,7 +190,7 @@ The scenario is a sea 7 blocks deep, with a beach that rises 1 block every 8 up 
 
 ## Smooth big blasts and no volumetric clouds (Claude M18, 2026-11-27)
 
-> **For Antigravity:** the user reported that a 100k blast "can't finish the animation, jumps to the result out of nowhere, the mushroom cloud and shockwave disappear" and asked for it to be optimized. They also asked to **remove the volumetric clouds** from the sky.
+> **Context:** a 100k blast could not finish its animation: it jumped straight to the result, and the mushroom cloud and shockwave disappeared. This round optimizes big blasts and **removes the volumetric clouds** from the sky.
 
 ### Measurement (dev server, flat world, `tnt_x100000`)
 | | Before | After |
@@ -225,7 +225,7 @@ Per-pass measurement before the fix: carving at 100–370 ms per tick, lift at 1
 
 ## Iris shaderpack fix (Claude M30, 2026-11-28, release 0.1.1)
 
-> **For Antigravity:** the user reported the "classic" bug where, with an Iris shaderpack active, the mushroom cloud moves around as you walk.
+> **Context:** with an Iris shaderpack active, the mushroom cloud moved around as you walked.
 
 - **Cause:** with a shaderpack active, Iris (`MixinModelViewBobbing`, checked in Iris `1.11.7+mc26.3`) takes view bobbing (and the nausea wobble) out of the projection matrix and applies it to `CameraRenderState.viewRotationMatrix` (`mulLocal(bobStack)`) right before `LevelRenderer.render`. That matrix then gains a translation. `tnt_eye()` in `shockwave.fsh` transformed the eye with `w = 0`, dropping that translation while every depth-reconstructed point kept it. The ray anchor sits about 0.1 block in front of the eye, so the view rays were off by tens of degrees, and the mushroom cloud, fireball and rings swung around with every step.
 - **Fix:** the eye now goes through the inverse view matrix as a point (`w = 1`). In vanilla that matrix is a pure rotation, so nothing changes there. A JOML check of the shader's math (vanilla: bob in the projection; Iris: bob in the view matrix) gave a ray error of **42° before and 0° after** under Iris, and 0° in vanilla in both cases.
