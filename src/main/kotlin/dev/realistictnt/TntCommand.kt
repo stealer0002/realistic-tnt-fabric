@@ -3,6 +3,7 @@ package dev.realistictnt
 import com.mojang.brigadier.CommandDispatcher
 import com.mojang.brigadier.arguments.IntegerArgumentType
 import dev.realistictnt.core.BlastConstants
+import dev.realistictnt.core.BlastMath
 import net.minecraft.commands.CommandSourceStack
 import net.minecraft.commands.Commands
 import net.minecraft.core.BlockPos
@@ -53,7 +54,17 @@ object TntCommand {
 			return 0
 		}
 		val radius = 4.0f * cbrt(n.toFloat())
-		val y = if (airburst) loc.y + 3.0 else loc.y
+		val y = if (airburst) BlastMath.airburstPointY(loc.y) else loc.y
+		if (airburst) {
+			val burstPos = BlockPos.containing(loc.x, y, loc.z)
+			val burstSpace = level.getBlockState(burstPos)
+			if (!BlastMath.isClearAirburstPoint(burstSpace.isAir, burstSpace.fluidState.isEmpty) ||
+				!level.worldBorder.isWithinBounds(burstPos)
+			) {
+				source.sendFailure(Component.literal("The airburst point is blocked; aim at a clear spot above the terrain."))
+				return 0
+			}
+		}
 		val explode = {
 			level.explode(
 				null,

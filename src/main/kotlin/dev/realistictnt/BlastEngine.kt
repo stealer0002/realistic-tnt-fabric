@@ -5,6 +5,7 @@ import dev.realistictnt.core.BlastConstants
 import dev.realistictnt.core.BlastMath
 import dev.realistictnt.core.BlastState
 import dev.realistictnt.core.DeferredBlastMath
+import dev.realistictnt.core.Int2
 import dev.realistictnt.core.Int3
 import dev.realistictnt.core.ShockSync
 import dev.realistictnt.core.Trail
@@ -18,6 +19,7 @@ import net.minecraft.world.entity.item.PrimedTnt
 import net.minecraft.world.level.block.Blocks
 import net.minecraft.world.level.block.state.BlockState
 import net.minecraft.world.level.chunk.LevelChunk
+import net.minecraft.world.level.levelgen.Heightmap
 import net.minecraft.world.phys.Vec3
 import kotlin.math.cbrt
 import kotlin.math.max
@@ -76,18 +78,20 @@ object BlastEngine {
 		val mutableBlocks = rawBlocks.toMutableList()
 		val dimension = WorldOps.dimensionId(level)
 		val centerArr = doubleArrayOf(center.x, center.y, center.z)
-		if (airburst.get()) {
+		val airburstMode = airburst.get()
+		if (airburstMode) {
 			// Airbursts disturb only the surface skin, leaving the deeper ground intact.
+			val surfaces = HashMap<Int2, Int?>()
 			mutableBlocks.removeIf { pos ->
-				var surfaceY = Int.MIN_VALUE
-				val scanTop = max(pos.y, kotlin.math.floor(center.y).toInt())
-				for (y in scanTop downTo (scanTop - 64)) {
-					if (!BlastMath.isOpen(WorldOps.blockName(level, pos.x, y, pos.z))) {
-						surfaceY = y
-						break
-					}
+				val column = Int2(pos.x, pos.z)
+				val surfaceHeight = if (surfaces.containsKey(column)) {
+					surfaces[column]
+				} else {
+					level.chunkSource.getChunkNow(pos.x shr 4, pos.z shr 4)
+						?.getHeight(Heightmap.Types.WORLD_SURFACE, pos.x and 15, pos.z and 15)
+						.also { surfaces[column] = it }
 				}
-				surfaceY != Int.MIN_VALUE && pos.y < surfaceY - 1
+				!BlastMath.keepsAirburstSurfaceBlock(pos.y, surfaceHeight)
 			}
 		}
 		val cell = BlastMath.cellOf(centerArr)
@@ -114,6 +118,7 @@ object BlastEngine {
 		val deferVanillaFromSource = source is PrimedTnt
 		val existing = blasts.firstOrNull { BlastMath.joins(it, dimension, centerArr) }
 		if (existing != null) {
+			existing.airburst = existing.airburst || airburstMode
 			existing.yieldTnt = min(existing.yieldTnt + added, BlastConstants.MAX_YIELD)
 			existing.size = BlastMath.visualSize(existing.yieldTnt)
 			existing.big = existing.big || existing.yieldTnt > BlastConstants.BIG_YIELD
@@ -129,9 +134,10 @@ object BlastEngine {
 						existing.size,
 						tuning,
 						existing.buried,
+						existing.airburst,
 					).uid
 				} else {
-					data.updateExisting(existing.deferredUid, existing.yieldTnt, existing.size, tuning)
+					data.updateExisting(existing.deferredUid, existing.yieldTnt, existing.size, tuning, existing.airburst)
 				}
 			}
 			if (BlastMath.digsOver(existing, centerArr)) {
@@ -272,6 +278,7 @@ object BlastEngine {
 				size,
 				tuning,
 				buried,
+				airburstMode,
 			).uid
 		} else {
 			0L
@@ -292,6 +299,7 @@ object BlastEngine {
 			deferredUid = deferredUid,
 			buried = buried,
 			deferVanillaHit = deferVanillaHit,
+			airburst = airburstMode,
 		)
 		blasts.add(blast)
 		BlastEffects.onBlastCreated(level, blast, crumbs)

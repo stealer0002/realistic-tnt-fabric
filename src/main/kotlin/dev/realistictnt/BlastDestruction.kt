@@ -277,6 +277,7 @@ object BlastDestruction {
 		x: Int,
 		z: Int,
 		buried: Boolean = false,
+		depth: Int = BlastConstants.LIFT_DEPTH,
 	): Int {
 		val r = BlastMath.columnDistance(center, x, z)
 		val (_, basePush) = BlastMath.shockEffect(r, yieldTnt, size) ?: return 0
@@ -288,7 +289,7 @@ object BlastDestruction {
 		val lx = x and 15
 		val lz = z and 15
 		val top = chunk.getHeight(Heightmap.Types.WORLD_SURFACE, lx, lz) + 1
-		val bottom = top - BlastConstants.LIFT_DEPTH
+		val bottom = top - depth
 		val minY = chunk.minY
 		val maxY = chunk.maxY
 		val highestSec = chunk.highestFilledSectionIndex
@@ -395,7 +396,12 @@ object BlastDestruction {
 
 				var colClearedLo = Int.MAX_VALUE
 				var colClearedHi = Int.MIN_VALUE
-				val carveLow = max(low, minY)
+				val airburstFloor = if (blast.airburst) {
+					BlastMath.airburstSurfaceFloor(minY, chunk.getHeight(Heightmap.Types.WORLD_SURFACE, lx, lz))
+				} else {
+					minY
+				}
+				val carveLow = max(low, airburstFloor)
 				val carveHigh = min(high, highestFilledY)
 				if (carveLow <= carveHigh) {
 					for (secIdx in chunk.getSectionIndex(carveLow)..chunk.getSectionIndex(carveHigh)) {
@@ -421,7 +427,7 @@ object BlastDestruction {
 					fused && melt < 0.5 -> obsidian
 					else -> null
 				}
-				if (core != null && (low - 1) in minY..maxY) {
+				if (core != null && (low - 1) in airburstFloor..maxY) {
 					val secIdx = chunk.getSectionIndex(low - 1)
 					val belowState = sections[secIdx].getBlockState(lx, (low - 1) and 15, lz)
 					if (!WorldOps.isIndestructible(belowState) && belowState.`is`(BlockTags.BASE_STONE_OVERWORLD)) {
@@ -429,7 +435,7 @@ object BlastDestruction {
 						changedHere++
 					}
 				}
-				for (y in max(low - 2, minY)..min(low - 1, maxY)) {
+				for (y in max(low - 2, airburstFloor)..min(low - 1, maxY)) {
 					val secIdx = chunk.getSectionIndex(y)
 					val st = sections[secIdx].getBlockState(lx, y and 15, lz)
 					if (st.isAir || WorldOps.isIndestructible(st)) continue
@@ -749,11 +755,12 @@ object BlastDestruction {
 				}
 
 				val top = chunk.getHeight(Heightmap.Types.WORLD_SURFACE, lx, lz) + 1
-				val bottom = top - BlastConstants.LIFT_DEPTH
-				// Top-down early-stop: halt immediately at the first resisting block instead of scanning 40 blocks.
+				val liftDepth = if (blast.airburst) BlastMath.AIRBURST_TERRAIN_DEPTH else BlastConstants.LIFT_DEPTH
+				val bottom = top - liftDepth
+				// Top-down early-stop: halt at the first resisting block within this blast's lift depth.
 				var low = 0
 				var high = Int.MIN_VALUE
-				for (idx in (BlastConstants.LIFT_DEPTH - 1) downTo 0) {
+				for (idx in (liftDepth - 1) downTo 0) {
 					val y = bottom + idx
 					if (y !in minY..maxY) break
 					if (y > highestFilledY) {
@@ -946,7 +953,12 @@ object BlastDestruction {
 				val rough = BlastMath.unit(BlastMath.mix(Int3(x, 7, z), blastId), 0uL)
 				val (low, high) = BlastMath.craterSpan(r, radius, center[1], rough, floorY) ?: continue
 
-				val carveLow = max(low, minY)
+				val airburstFloor = if (record.airburst) {
+					BlastMath.airburstSurfaceFloor(minY, chunk.getHeight(Heightmap.Types.WORLD_SURFACE, lx, lz))
+				} else {
+					minY
+				}
+				val carveLow = max(low, airburstFloor)
 				val carveHigh = min(high, highestFilledY)
 				if (carveLow <= carveHigh) {
 					val startSec = chunk.getSectionIndex(carveLow)
@@ -977,7 +989,7 @@ object BlastDestruction {
 					fused && melt < 0.5 -> obsidian
 					else -> null
 				}
-				if (core != null && (low - 1) in minY..maxY) {
+				if (core != null && (low - 1) in airburstFloor..maxY) {
 					val sec = sections[chunk.getSectionIndex(low - 1)]
 					val ly = (low - 1) and 15
 					val belowState = sec.getBlockState(lx, ly, lz)
@@ -990,7 +1002,7 @@ object BlastDestruction {
 					}
 				}
 
-				val bakeStart = max(low - 2, minY)
+				val bakeStart = max(low - 2, airburstFloor)
 				val bakeEnd = min(low - 1, maxY)
 				for (y in bakeStart..bakeEnd) {
 					val sec = sections[chunk.getSectionIndex(y)]
@@ -1109,6 +1121,7 @@ object BlastDestruction {
 					x,
 					z,
 					record.buried,
+					if (record.airburst) BlastMath.AIRBURST_TERRAIN_DEPTH else BlastConstants.LIFT_DEPTH,
 				)
 			}
 		}

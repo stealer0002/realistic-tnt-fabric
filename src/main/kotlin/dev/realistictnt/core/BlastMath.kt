@@ -110,6 +110,8 @@ data class BlastState(
 	var glassReached: Double = 0.0,
 	/** Whether tick-0 vanilla explosion damage/knockback was deferred to the synchronized shockwave sweep. */
 	var deferVanillaHit: Boolean = big,
+	/** Keep aerial bursts shallow in both live and deferred terrain passes. */
+	var airburst: Boolean = false,
 ) {
 	fun origin(): DoubleArray {
 		val y = ground ?: (center[1] - size.toDouble() * 0.45)
@@ -146,6 +148,19 @@ data class FuseState(
 )
 
 object BlastMath {
+	const val AIRBURST_TERRAIN_DEPTH: Int = 2
+
+	fun airburstPointY(hitY: Double): Double = hitY + 3.0
+
+	fun isClearAirburstPoint(isAir: Boolean, fluidEmpty: Boolean): Boolean = isAir && fluidEmpty
+
+	fun airburstSurfaceFloor(minBuildY: Int, surfaceHeight: Int): Int =
+		max(minBuildY, surfaceHeight - BlastMath.AIRBURST_TERRAIN_DEPTH)
+
+	/** Heightmap height is one above the top solid block; retain that block and one below it. */
+	fun keepsAirburstSurfaceBlock(blockY: Int, surfaceHeight: Int?): Boolean =
+		surfaceHeight != null && blockY >= surfaceHeight - AIRBURST_TERRAIN_DEPTH
+
 	private const val TAU: Double = 2.0 * PI
 
 	fun mix(pos: IntArray, salt: ULong): ULong =
