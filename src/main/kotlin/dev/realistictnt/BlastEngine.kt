@@ -361,6 +361,7 @@ object BlastEngine {
 
 	fun onLevelTick(level: ServerLevel, deadlineNs: Long = System.nanoTime() + BlastConstants.TOTAL_MOD_TICK_BUDGET_NS) {
 		BlastDestruction.tickShardSounds(level)
+		WorldOps.tickTrackedDebrisImpacts(level)
 		val dimension = WorldOps.dimensionId(level)
 		val tuning = BlastConfig.get()
 		val active = mutableListOf<BlastState>()
@@ -497,20 +498,6 @@ object BlastEngine {
 			}
 			lap(6)
 
-			val nowTick = b.ticks
-			val due = ArrayList<dev.realistictnt.core.Impact>(BlastConstants.MAX_IMPACTS_PER_BLAST_TICK)
-			val waiting = ArrayList<dev.realistictnt.core.Impact>(b.impacts.size)
-			for (impact in b.impacts) {
-				if (impact.due <= nowTick && due.size < BlastConstants.MAX_IMPACTS_PER_BLAST_TICK) {
-					due.add(impact)
-				} else {
-					waiting.add(impact)
-				}
-			}
-			b.impacts.clear()
-			b.impacts.addAll(waiting)
-			BlastDestruction.impacts(level, due)
-
 			b.passesDone = b.carved >= carveEnd &&
 				(b.yieldTnt < tuning.liftYield || b.lifted >= liftTo) &&
 				b.rimmed >= rimTo &&
@@ -559,11 +546,12 @@ object BlastEngine {
 			}
 		}
 
+		processDueImpacts(level, active)
 		BlastEffects.sendSync(level, active)
 		val expired = blasts.filter {
 			val shockDone = it.shockReached >= BlastMath.shockRange(it.size).toDouble() - 1e-3 &&
 				it.glassReached >= it.shockReached - 1e-3
-			val remove = it.dimension == dimension && it.ticks > BlastMath.lifeTicks(it.size) &&
+			val remove = it.dimension == dimension && it.impacts.isEmpty() && it.ticks > BlastMath.lifeTicks(it.size) &&
 				((!it.big && shockDone) || (it.passesDone && shockDone) || it.ticks > BlastMath.lifeTicks(it.size) * 3)
 			if (remove) WaveReactions.forget(it.id)
 			remove
@@ -593,7 +581,57 @@ object BlastEngine {
 		if (!blast.big || incoming.isEmpty()) return
 		val room = (BlastConstants.MAX_IMPACTS - blast.impacts.size).coerceAtLeast(0)
 		if (room > 0) {
-			blast.impacts.addAll(incoming.asSequence().filter(BlastMath::isLargeDebrisImpact).take(room))
+			for (impact in incoming.asSequence().filter(BlastMath::isLargeDebrisImpact).take(room)) {
+				if (blast.impacts.none { it === impact }) blast.impacts.add(impact)
+			}
+		}
+	}
+
+	internal fun reservePendingImpact(blast: BlastState, predicted: dev.realistictnt.core.Impact): dev.realistictnt.core.Impact? {
+		if (!blast.big || !BlastMath.isLargeDebrisImpact(predicted)) return null
+		val pending = predicted.copy(due = Int.MAX_VALUE)
+		addImpacts(blast, listOf(pending))
+		return pending.takeIf { queued -> blast.impacts.any { it === queued } }
+	}
+
+	fun confirmPendingImpact(
+		blastId: Long,
+		dimension: String,
+		pending: dev.realistictnt.core.Impact,
+		x: Double,
+		y: Double,
+		z: Double,
+	): Boolean {
+		val blast = blasts.firstOrNull { it.id == blastId && it.dimension == dimension } ?: return false
+		val index = blast.impacts.indexOfFirst { it === pending }
+		if (index < 0) return false
+		blast.impacts[index] = dev.realistictnt.core.Impact(blast.ticks, x, y, z, pending.radius)
+		return true
+	}
+
+	fun cancelPendingImpact(blastId: Long, dimension: String, pending: dev.realistictnt.core.Impact) {
+		blasts.firstOrNull { it.id == blastId && it.dimension == dimension }?.impacts?.removeAll { it === pending }
+	}
+
+	private fun processDueImpacts(level: ServerLevel, active: List<BlastState>) {
+		if (active.isEmpty()) return
+		var remaining = BlastConstants.MAX_IMPACTS_PER_LEVEL_TICK
+		val start = (level.gameTime % active.size).toInt()
+		for (offset in active.indices) {
+			if (remaining <= 0) break
+			val blast = active[(start + offset) % active.size]
+			val due = ArrayList<dev.realistictnt.core.Impact>(BlastConstants.MAX_IMPACTS_PER_BLAST_TICK)
+			val waiting = ArrayList<dev.realistictnt.core.Impact>(blast.impacts.size)
+			val perBlastLimit = min(BlastConstants.MAX_IMPACTS_PER_BLAST_TICK, remaining)
+			for (impact in blast.impacts) {
+				if (impact.due <= blast.ticks && due.size < perBlastLimit) due.add(impact) else waiting.add(impact)
+			}
+			blast.impacts.clear()
+			blast.impacts.addAll(waiting)
+			if (due.isNotEmpty()) {
+				BlastDestruction.impacts(level, due)
+				remaining -= due.size
+			}
 		}
 	}
 

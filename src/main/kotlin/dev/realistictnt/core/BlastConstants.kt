@@ -110,6 +110,9 @@ object BlastConstants {
 	const val IMPACT_SPEED: Double = 0.6
 	const val LARGE_DEBRIS_IMPACT_RADIUS: Double = 2.0
 	const val MAX_IMPACTS_PER_BLAST_TICK: Int = 4
+	const val MAX_IMPACTS_PER_LEVEL_TICK: Int = 8
+	const val MAX_TRACKED_IMPACT_ENTITIES: Int = 400
+	const val IMPACT_ENTITY_MAX_AGE_TICKS: Long = 300L
 
 	const val COMMAND_REACH: Double = 128.0
 	const val COMMAND_MAX_YIELD: Int = 200_000

@@ -75,6 +75,13 @@ class BlastMathTest {
 	}
 
 	@Test
+	fun debrisLandingTicketCanOnlyBeClaimedOnce() {
+		val ticket = DebrisImpactTicket(Impact(Int.MAX_VALUE, 1.0, 64.0, 1.0, 2.0))
+		assertTrue(ticket.claim())
+		assertFalse(ticket.claim())
+	}
+
+	@Test
 	fun shockwaveSparesDropsAndExperience() {
 		assertFalse(BlastMath.feelsShockwave("minecraft:item"))
 		assertFalse(BlastMath.feelsShockwave("minecraft:experience_orb"))

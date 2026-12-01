@@ -143,15 +143,32 @@ object BlastDestruction {
 						val vx = out[0].coerceIn(-maxSpeed, maxSpeed)
 						val vy = (out[1] + 0.4 + 0.5 * BlastMath.unit(seed, 2uL)).coerceIn(-maxSpeed, maxSpeed)
 						val vz = out[2].coerceIn(-maxSpeed, maxSpeed)
-						if (WorldOps.spawnFallingBlock(level, bakedState, fx, fy, fz, vx, vy, vz, dropItem = false, hurts = true)) {
-							BlastMath.predict(
-								doubleArrayOf(fx, fy, fz),
-								doubleArrayOf(vx, vy, vz),
-								base[1],
-								blast.ticks,
-								blast.center,
-								blast.yieldTnt
-							)?.takeIf(BlastMath::isLargeDebrisImpact)?.let { impacts.add(it) }
+						val predicted = BlastMath.predict(
+							doubleArrayOf(fx, fy, fz),
+							doubleArrayOf(vx, vy, vz),
+							base[1],
+							blast.ticks,
+							blast.center,
+							blast.yieldTnt
+						)?.takeIf(BlastMath::isLargeDebrisImpact)
+						var pending = predicted?.let { BlastEngine.reservePendingImpact(blast, it) }
+						val spawned = if (pending != null) {
+							if (WorldOps.spawnTrackedFallingBlock(
+									level, bakedState, fx, fy, fz, vx, vy, vz,
+								dropItem = false, hurts = true, blast = blast, pendingImpact = pending
+								)
+							) {
+								true
+							} else {
+								BlastEngine.cancelPendingImpact(blast.id, blast.dimension, pending)
+								pending = null
+								WorldOps.spawnFallingBlock(level, bakedState, fx, fy, fz, vx, vy, vz, dropItem = false, hurts = true)
+							}
+						} else {
+							WorldOps.spawnFallingBlock(level, bakedState, fx, fy, fz, vx, vy, vz, dropItem = false, hurts = true)
+						}
+						if (spawned) {
+							pending?.let { impacts.add(it) }
 						}
 						if (count % 3 == 0) {
 							BlastEffects.onEjectaPuff(level, fx, fy, fz)
@@ -870,19 +887,36 @@ object BlastDestruction {
 				val vx = out[0].coerceIn(-maxSpeed, maxSpeed)
 				val vy = (out[1] + 0.25 + 0.45 * BlastMath.unit(seed, 1uL)).coerceIn(-maxSpeed, maxSpeed)
 				val vz = out[2].coerceIn(-maxSpeed, maxSpeed)
-				if (WorldOps.spawnFallingBlock(level, cand.state, ax, ay, az, vx, vy, vz, dropItem = false, hurts = false)) {
+				val predicted = if ((thrown + 1) % 2 == 0) {
+					BlastMath.predict(
+						doubleArrayOf(ax, ay, az),
+						doubleArrayOf(vx, vy, vz),
+						baseY,
+						blast.ticks,
+						blast.center,
+						blast.yieldTnt
+					)?.takeIf(BlastMath::isLargeDebrisImpact)
+				} else null
+				var pending = predicted?.let { BlastEngine.reservePendingImpact(blast, it) }
+				val spawned = if (pending != null) {
+					if (WorldOps.spawnTrackedFallingBlock(
+							level, cand.state, ax, ay, az, vx, vy, vz,
+							dropItem = false, hurts = false, blast = blast, pendingImpact = pending
+						)
+					) {
+						true
+					} else {
+						BlastEngine.cancelPendingImpact(blast.id, blast.dimension, pending)
+						pending = null
+						WorldOps.spawnFallingBlock(level, cand.state, ax, ay, az, vx, vy, vz, dropItem = false, hurts = false)
+					}
+				} else {
+					WorldOps.spawnFallingBlock(level, cand.state, ax, ay, az, vx, vy, vz, dropItem = false, hurts = false)
+				}
+				if (spawned) {
 					thrown++
 					refused = 0
-					if (thrown % 2 == 0) {
-						BlastMath.predict(
-							doubleArrayOf(ax, ay, az),
-							doubleArrayOf(vx, vy, vz),
-							baseY,
-							blast.ticks,
-							blast.center,
-							blast.yieldTnt
-						)?.takeIf(BlastMath::isLargeDebrisImpact)?.let { impacts.add(it) }
-					}
+					pending?.let { impacts.add(it) }
 				} else {
 					refused++
 				}
@@ -1161,6 +1195,7 @@ object BlastDestruction {
 			val iz = floor(impact.z).toInt()
 			val top = WorldOps.surfaceHeight(level, Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, ix, iz) ?: continue
 			val reach = ceil(impact.radius).toInt()
+			var impactDug = 0
 			for (x in ix - reach..ix + reach) {
 				for (z in iz - reach..iz + reach) {
 					val d = BlastMath.columnDistance(doubleArrayOf(impact.x, impact.y, impact.z), x, z) / impact.radius
@@ -1172,12 +1207,18 @@ object BlastDestruction {
 						if (!st.hasBlockEntity() && !WorldOps.isIndestructible(st) &&
 							(st.`is`(BlockTags.DIRT) || st.`is`(BlockTags.SAND) || st.`is`(BlockTags.BASE_STONE_OVERWORLD))
 						) {
-							if (WorldOps.setBlockNoNotify(level, x, y, z, air)) dug++
+							if (WorldOps.setBlockNoNotify(level, x, y, z, air)) {
+								dug++
+								impactDug++
+							}
 						}
 					}
 				}
 			}
 			BlastEffects.onImpactPuff(level, impact.x, top.toDouble(), impact.z, impact.radius)
+			WorldOps.debug {
+				"secondary crater center=$ix,${floor(impact.y).toInt()},$iz radius=${impact.radius} dug=$impactDug"
+			}
 		}
 		if (dug > 0) {
 			WorldOps.debug { "impacts: ${due.size} came down, $dug blocks dug" }

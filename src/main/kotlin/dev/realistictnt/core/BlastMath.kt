@@ -15,6 +15,7 @@ import kotlin.math.roundToInt
 import kotlin.math.roundToLong
 import kotlin.math.sin
 import kotlin.math.sqrt
+import java.util.concurrent.atomic.AtomicBoolean
 
 data class Int3(val x: Int, val y: Int, val z: Int)
 
@@ -48,6 +49,12 @@ data class Impact(
 	val z: Double,
 	val radius: Double,
 )
+
+class DebrisImpactTicket(val pendingImpact: Impact) {
+	private val claimed = AtomicBoolean(false)
+
+	fun claim(): Boolean = claimed.compareAndSet(false, true)
+}
 
 data class Scorched(
 	val plants: MutableList<Int3> = mutableListOf(),

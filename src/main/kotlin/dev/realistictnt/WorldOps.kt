@@ -1,8 +1,12 @@
 package dev.realistictnt
 
 import dev.realistictnt.core.BlastConfig
+import dev.realistictnt.core.BlastConstants
 import dev.realistictnt.core.BlastMath
+import dev.realistictnt.core.BlastState
 import dev.realistictnt.core.Cover
+import dev.realistictnt.core.DebrisImpactTicket
+import dev.realistictnt.core.Impact
 import dev.realistictnt.core.Int3
 import dev.realistictnt.mixin.FallingBlockEntityInvoker
 import net.minecraft.core.BlockPos
@@ -24,6 +28,7 @@ import net.minecraft.world.level.block.state.properties.BlockStateProperties
 import net.minecraft.world.level.chunk.LevelChunk
 import net.minecraft.world.level.levelgen.Heightmap
 import java.lang.ref.WeakReference
+import java.util.WeakHashMap
 import java.util.concurrent.ConcurrentHashMap
 
 object WorldOps {
@@ -63,6 +68,13 @@ object WorldOps {
 		NO_NOTIFY_FLAGS or Block.UPDATE_SKIP_ON_PLACE
 
 	private val trackedFalling: MutableMap<String, MutableList<WeakReference<FallingBlockEntity>>> = HashMap()
+	private data class TrackedDebrisImpact(
+		val dimension: String,
+		val blastId: Long,
+		val ticket: DebrisImpactTicket,
+		val expiresAt: Long,
+	)
+	private val trackedDebrisImpacts = WeakHashMap<FallingBlockEntity, TrackedDebrisImpact>()
 
 	fun debug(message: () -> String) {
 		if (debugEnabled) {
@@ -264,6 +276,49 @@ object WorldOps {
 		dropItem: Boolean,
 		hurts: Boolean,
 	): Boolean {
+		return spawnFallingBlockInternal(level, state, x, y, z, vx, vy, vz, dropItem, hurts, null)
+	}
+
+	fun spawnTrackedFallingBlock(
+		level: ServerLevel,
+		state: BlockState,
+		x: Double,
+		y: Double,
+		z: Double,
+		vx: Double,
+		vy: Double,
+		vz: Double,
+		dropItem: Boolean,
+		hurts: Boolean,
+		blast: BlastState,
+		pendingImpact: Impact,
+	): Boolean {
+		if (trackedDebrisImpacts.size >= BlastConstants.MAX_TRACKED_IMPACT_ENTITIES) return false
+		val pending = pendingImpact.takeIf { it.due == Int.MAX_VALUE } ?: return false
+		return spawnFallingBlockInternal(
+			level, state, x, y, z, vx, vy, vz, dropItem, hurts,
+			TrackedDebrisImpact(
+				dimension = blast.dimension,
+				blastId = blast.id,
+				ticket = DebrisImpactTicket(pending),
+				expiresAt = level.gameTime + BlastConstants.IMPACT_ENTITY_MAX_AGE_TICKS,
+			),
+		)
+	}
+
+	private fun spawnFallingBlockInternal(
+		level: ServerLevel,
+		state: BlockState,
+		x: Double,
+		y: Double,
+		z: Double,
+		vx: Double,
+		vy: Double,
+		vz: Double,
+		dropItem: Boolean,
+		hurts: Boolean,
+		impact: TrackedDebrisImpact?,
+	): Boolean {
 		val cx = kotlin.math.floor(x).toInt() shr 4
 		val cz = kotlin.math.floor(z).toInt() shr 4
 		if (level.chunkSource.getChunkNow(cx, cz) == null) return false
@@ -291,7 +346,49 @@ object WorldOps {
 		entity.setDeltaMovement(vx, vy, vz)
 		if (!level.addFreshEntity(entity)) return false
 		list.add(WeakReference(entity))
+		if (impact != null) trackedDebrisImpacts[entity] = impact
 		return true
+	}
+
+	fun onTrackedDebrisLanding(entity: FallingBlockEntity, pos: BlockPos) {
+		val tracked = trackedDebrisImpacts.remove(entity) ?: return
+		if (!tracked.ticket.claim()) return
+		val level = entity.level() as? ServerLevel ?: run {
+			BlastEngine.cancelPendingImpact(tracked.blastId, tracked.dimension, tracked.ticket.pendingImpact)
+			return
+		}
+		if (dimensionId(level) != tracked.dimension) {
+			BlastEngine.cancelPendingImpact(tracked.blastId, tracked.dimension, tracked.ticket.pendingImpact)
+			return
+		}
+		if (level.chunkSource.getChunkNow(pos.x shr 4, pos.z shr 4) == null || !level.isInWorldBounds(pos)) {
+			BlastEngine.cancelPendingImpact(tracked.blastId, tracked.dimension, tracked.ticket.pendingImpact)
+			return
+		}
+		if (BlastEngine.confirmPendingImpact(
+			tracked.blastId,
+			tracked.dimension,
+			tracked.ticket.pendingImpact,
+			pos.x + 0.5,
+			pos.y.toDouble(),
+			pos.z + 0.5,
+		)) {
+			debug { "large debris landed blast=${tracked.blastId} at=${pos.x},${pos.y},${pos.z} radius=${tracked.ticket.pendingImpact.radius}" }
+		}
+	}
+
+	fun tickTrackedDebrisImpacts(level: ServerLevel) {
+		val dimension = dimensionId(level)
+		val now = level.gameTime
+		val iterator = trackedDebrisImpacts.entries.iterator()
+		while (iterator.hasNext()) {
+			val (entity, tracked) = iterator.next()
+			if (tracked.dimension != dimension || (!entity.isRemoved && now < tracked.expiresAt)) continue
+			iterator.remove()
+			if (tracked.ticket.claim()) {
+				BlastEngine.cancelPendingImpact(tracked.blastId, tracked.dimension, tracked.ticket.pendingImpact)
+			}
+		}
 	}
 
 	fun lightValuedBlock(
@@ -365,9 +462,11 @@ object WorldOps {
 
 	fun clearDimension(dimension: String) {
 		trackedFalling.remove(dimension)
+		trackedDebrisImpacts.entries.removeIf { it.value.dimension == dimension }
 	}
 
 	fun clearAll() {
 		trackedFalling.clear()
+		trackedDebrisImpacts.clear()
 	}
 }
