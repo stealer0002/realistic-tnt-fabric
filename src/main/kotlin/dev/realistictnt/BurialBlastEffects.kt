@@ -6,36 +6,29 @@ import net.minecraft.world.level.levelgen.Heightmap
 
 /** Small, client-visible surface response for blasts already classified as buried. */
 object BurialBlastEffects {
-	private const val MAX_COLUMNS = 64
-	private const val MAX_JETS = 8
+	private const val JET_LAYERS = 3
+
+	/** Vertical particle centers used to make the bounded debris jet read upward despite symmetric puff velocity. */
+	internal fun jetLayerHeights(surfaceY: Int, size: Float): List<Int> {
+		val layers = (size / 4.0f).toInt().coerceIn(2, JET_LAYERS)
+		return (1..layers).map { surfaceY + it }
+	}
 
 	fun onBuriedBlast(level: ServerLevel, center: Int3, clusterTopY: Int, size: Float) {
-		val radius = (size * 0.75f).toInt().coerceIn(2, 8)
-		val step = if (radius <= 4) 1 else 2
-		var scanned = 0
-		var dusted = 0
-		var jets = 0
-		for (dx in -radius..radius step step) {
-			for (dz in -radius..radius step step) {
-				if (dx * dx + dz * dz > radius * radius || scanned >= MAX_COLUMNS) continue
-				scanned++
-				val x = center.x + dx
-				val z = center.z + dz
-				// getChunkNow inside surfaceHeight avoids loading or generating distant chunks.
-				val surfaceY = WorldOps.surfaceHeight(level, Heightmap.Types.WORLD_SURFACE, x, z) ?: continue
-				if (surfaceY <= clusterTopY) continue
-				val surfaceState = WorldOps.blockState(level, x, surfaceY - 1, z) ?: continue
-				if (surfaceState.isAir || !surfaceState.fluidState.isEmpty) continue
-				if (dusted < 24) {
-					BlastEffects.onGroundDust(level, surfaceState, x + 0.5, surfaceY.toDouble(), z + 0.5, 1.3)
-					dusted++
-				}
-				if (jets < MAX_JETS && scanned % 7 == 0) {
-					BlastEffects.onLiftCrumbs(level, surfaceState, x + 0.5, surfaceY.toDouble(), z + 0.5)
-					BlastEffects.onEjectaPuff(level, x + 0.5, surfaceY.toDouble() + 0.2, z + 0.5)
-					jets++
-				}
-			}
+		val x = center.x
+		val z = center.z
+		// This single center column is the one directly above the buried TNT; getChunkNow
+		// inside surfaceHeight avoids loading or generating an unloaded chunk.
+		val surfaceY = WorldOps.surfaceHeight(level, Heightmap.Types.WORLD_SURFACE, x, z) ?: return
+		if (surfaceY <= clusterTopY) return
+		val surfaceState = WorldOps.blockState(level, x, surfaceY - 1, z) ?: return
+		if (surfaceState.isAir || !surfaceState.fluidState.isEmpty) return
+
+		BlastEffects.onGroundDust(level, surfaceState, x + 0.5, surfaceY - 0.25, z + 0.5, 1.3)
+		val layerHeights = jetLayerHeights(surfaceY, size)
+		for (layerY in layerHeights) {
+			BlastEffects.onLiftCrumbs(level, surfaceState, x + 0.5, layerY - 0.6, z + 0.5)
 		}
+		BlastEffects.onEjectaPuff(level, x + 0.5, surfaceY + layerHeights.size + 0.5, z + 0.5)
 	}
 }
