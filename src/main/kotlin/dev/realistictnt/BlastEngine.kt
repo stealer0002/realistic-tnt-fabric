@@ -81,6 +81,9 @@ object BlastEngine {
 		}
 
 		val added = min(ownYield + foldedWorth.toFloat(), BlastConstants.MAX_YIELD)
+		if (buried) {
+			BurialBlastEffects.onBuriedBlast(level, cell, clusterTopY, BlastMath.visualSize(added))
+		}
 		val deferVanillaFromSource = source is PrimedTnt
 		val existing = blasts.firstOrNull { BlastMath.joins(it, dimension, centerArr) }
 		if (existing != null) {
