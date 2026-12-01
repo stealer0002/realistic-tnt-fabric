@@ -39,6 +39,7 @@ object RealisticTnt : ModInitializer {
 			DeferredBlastEngine.onChunkLoad(level, chunk)
 		}
 		ServerChunkEvents.CHUNK_UNLOAD.register { level, chunk ->
+			BlastEngine.onChunkUnload(level, chunk)
 			TsunamiEngine.onChunkUnload(level, chunk)
 		}
 		ServerChunkEvents.FULL_CHUNK_STATUS_CHANGE.register { level, chunk, _, newStatus ->

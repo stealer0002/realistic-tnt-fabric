@@ -684,6 +684,7 @@ object ClientBlastManager {
 			}
 			PuffKind.SPLASH -> ParticleTypes.SPLASH
 			PuffKind.CLOUD -> ParticleTypes.CLOUD
+			PuffKind.BUBBLE -> ParticleTypes.BUBBLE
 		}
 		val rand = level.random
 		if (puff.count <= 0) {

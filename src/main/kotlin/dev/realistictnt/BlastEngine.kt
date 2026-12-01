@@ -17,6 +17,7 @@ import net.minecraft.world.entity.LivingEntity
 import net.minecraft.world.entity.item.PrimedTnt
 import net.minecraft.world.level.block.Blocks
 import net.minecraft.world.level.block.state.BlockState
+import net.minecraft.world.level.chunk.LevelChunk
 import net.minecraft.world.phys.Vec3
 import kotlin.math.cbrt
 import kotlin.math.max
@@ -261,7 +262,7 @@ object BlastEngine {
 		}
 
 		if (blasts.size >= BlastConstants.MAX_BLASTS) {
-			blasts.removeAt(0)
+			UnderwaterBlastEffects.onBlastRemoved(blasts.removeAt(0).id)
 		}
 		val deferredUid = if (big && tuning.deferredChunks) {
 			DeferredBlastData.get(level).recordNew(
@@ -294,6 +295,7 @@ object BlastEngine {
 		)
 		blasts.add(blast)
 		BlastEffects.onBlastCreated(level, blast, crumbs)
+		UnderwaterBlastEffects.onBlastCreated(level, blast)
 		TsunamiEngine.trySpawnFromBlast(level, blast)
 		WorldOps.debug { "detonate dim=$dimension yield=$added big=$big buried=$buried folded=${folded.size} thrown=$thrown" }
 		return DetonateOutcome(kept, added, big, deferVanillaHit)
@@ -358,6 +360,7 @@ object BlastEngine {
 			if (b.dimension != dimension) continue
 			b.ticks += 1
 			active.add(b)
+			UnderwaterBlastEffects.onBlastTick(level, b)
 		}
 		if (active.isEmpty()) return
 
@@ -548,11 +551,16 @@ object BlastEngine {
 		}
 
 		BlastEffects.sendSync(level, active)
-		blasts.removeAll {
+		val expired = blasts.filter {
 			val shockDone = it.shockReached >= BlastMath.shockRange(it.size).toDouble() - 1e-3 &&
 				it.glassReached >= it.shockReached - 1e-3
 			it.dimension == dimension && it.ticks > BlastMath.lifeTicks(it.size) &&
 				((!it.big && shockDone) || (it.passesDone && shockDone) || it.ticks > BlastMath.lifeTicks(it.size) * 3)
+		}
+		if (expired.isNotEmpty()) {
+			val expiredIds = expired.mapTo(HashSet()) { it.id }
+			blasts.removeAll { it.id in expiredIds }
+			expiredIds.forEach(UnderwaterBlastEffects::onBlastRemoved)
 		}
 	}
 
@@ -581,11 +589,17 @@ object BlastEngine {
 	fun onLevelUnload(level: ServerLevel) {
 		val dim = WorldOps.dimensionId(level)
 		blasts.removeAll { it.dimension == dim }
+		UnderwaterBlastEffects.onLevelUnload(level)
 		WorldOps.clearDimension(dim)
 	}
 
 	fun onServerStopping() {
 		blasts.clear()
+		UnderwaterBlastEffects.onServerStopping()
 		WorldOps.clearAll()
+	}
+
+	fun onChunkUnload(level: ServerLevel, chunk: LevelChunk) {
+		UnderwaterBlastEffects.onChunkUnload(level, chunk)
 	}
 }

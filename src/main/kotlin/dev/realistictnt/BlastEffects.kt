@@ -180,6 +180,51 @@ object BlastEffects {
 		}
 	}
 
+	fun onUnderwaterBubble(level: ServerLevel, x: Double, y: Double, z: Double) {
+		sendPuff(
+			level,
+			PuffKind.BUBBLE,
+			x,
+			y,
+			z,
+			sx = 0.0f,
+			sy = 1.0f,
+			sz = 0.0f,
+			speed = 0.12f,
+			count = 0,
+		)
+	}
+
+	fun onUnderwaterRupture(level: ServerLevel, x: Double, surfaceY: Double, z: Double) {
+		// Four deterministic upward splashes form a narrow water column without placing any fluid blocks.
+		for (step in 0..3) {
+			sendPuff(
+				level,
+				PuffKind.SPLASH,
+				x,
+				surfaceY + step * 1.25,
+				z,
+				sx = 0.0f,
+				sy = 1.0f,
+				sz = 0.0f,
+				speed = 0.38f,
+				count = 0,
+			)
+		}
+		sendPuff(
+			level,
+			PuffKind.CLOUD,
+			x,
+			surfaceY + 1.8,
+			z,
+			sx = 1.1f,
+			sy = 0.35f,
+			sz = 1.1f,
+			speed = 0.08f,
+			count = 10,
+		)
+	}
+
 	fun onBlastCreated(level: ServerLevel, blast: BlastState, crumbStates: List<BlockState> = emptyList()) {
 		val spawnReach = max(512.0, BlastMath.shockRange(blast.size).toDouble() * 6.5)
 		val payload = BlastSpawnPayload(
