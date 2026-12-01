@@ -114,11 +114,11 @@
 
 ## 🎨 Shaderpack compatibility
 
-Works with **Iris** shaderpacks. Cloud sky displacement has pack-specific reference-height profiles for several packs; testing covers the stated pack versions, not every variant. See [0.1.3 development notes](docs/README-0.1.3.md) for effective default modes and heights.
+Works with **Iris** shaderpacks (optional dependency gated by `IrisMixinPlugin`). For `Bliss`, `Chocapic13`, `Complementary Reimagined`, `Complementary Unbound`, `Photon`, `Sildur's Vibrant`, `Solas`, and `AstraLex`, Realistic TNT patches Iris-transformed fragment shaders with per-frame blast-wave uniforms so 3D volumetric/planar clouds part and compress directly around the shockwave. Unpatched packs with a resolved sky layer fall back to horizontal screen-space cloud displacement (`shockwave.fsh`), and testing covers the stated pack versions, not every variant. See [0.1.3 development notes](docs/README-0.1.3.md) for details, effective default modes, and heights.
 
 - Since **0.1.1**, the mushroom cloud, fireball and shock rings stay locked to the world while you walk with a shaderpack on, because view bobbing is now handled correctly.
 - Use Sodium `0.9.2`: Sodium `0.9.3` refuses to load next to Iris `≤ 1.12.0`.
-- Without a shaderpack (or without Iris at all), everything renders through the vanilla pipeline.
+- Without a shaderpack (or without Iris at all), everything renders through the vanilla pipeline, including the upgraded `clouds.vsh` vertex shockwave displacement.
 
 ---
 

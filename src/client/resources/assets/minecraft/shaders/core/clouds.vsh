@@ -18,12 +18,12 @@ vec3 wavePush(vec3 pos, vec4 centerFront, vec2 sizeFade) {
     if (sizeFade.x <= 0.0 || sizeFade.y <= 0.0) return vec3(0.0);
     vec3 delta = pos - centerFront.xyz;
     float distanceToBlast = length(delta);
-    float reach = sizeFade.x * 3.75;
+    float reach = max(sizeFade.x * 6.0, 48.0);
     float behind = centerFront.w - distanceToBlast;
-    float width = max(16.0, sizeFade.x * 0.65);
-    if (behind <= 0.0 || behind >= 3.0 * width || distanceToBlast >= reach) return vec3(0.0);
-    float pulse = smoothstep(0.0, width, behind) * (1.0 - smoothstep(width, 3.0 * width, behind));
-    float displacement = min(48.0, sizeFade.x * 0.26) * (1.0 - smoothstep(0.45 * reach, reach, distanceToBlast));
+    float width = max(24.0, sizeFade.x * 0.95);
+    if (behind <= 0.0 || behind >= 5.5 * width || distanceToBlast >= reach) return vec3(0.0);
+    float pulse = smoothstep(0.0, width, behind) * (1.0 - smoothstep(width, 5.5 * width, behind));
+    float displacement = min(96.0, sizeFade.x * 0.65) * (1.0 - smoothstep(0.45 * reach, reach, distanceToBlast));
     return delta / max(distanceToBlast, 1.0) * (sizeFade.y * pulse * displacement);
 }
 

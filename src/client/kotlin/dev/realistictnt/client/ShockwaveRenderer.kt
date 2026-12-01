@@ -286,9 +286,9 @@ object ShockwaveRenderer {
 				val v = slots[i]
 				builder.putVec4(v[0], v[1], v[2], v[3])
 			}
-			// Shaderpack cloud displacement only runs when a profile can identify a safe layer.
+			// Shaderpack cloud displacement only runs when a profile can identify a safe layer and the pack is not natively patched.
 			val packSky = cloudProfile.layer?.isFinite() == true
-			builder.putVec4(ClientBlastManager.impactIntensity(), if (packSky) 1f else 0f,
+			builder.putVec4(ClientBlastManager.impactIntensity(), if (packSky && !cloudProfile.nativePatched) 1f else 0f,
 				if (packSky) cloudProfile.layer!! - camPos.y.toFloat() else 0f, 0f)
 			// Tsunami slots (vec4 #13..#34, 11 vec4 per slot)
 			for (slot in 0 until 2) {

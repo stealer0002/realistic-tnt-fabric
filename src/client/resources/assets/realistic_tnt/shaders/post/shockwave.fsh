@@ -952,23 +952,25 @@ vec4 tnt_tsunami_march(vec3 dir, float scene_dist, vec3 eye, float jitter, out f
 // the displaced cloud sample on a world-anchored plane. A depth check at both
 // ends prevents sweeping roofs, terrain or the player's surroundings into the sky.
 vec2 packCloudOffset(vec3 dir, vec3 eye, TntBlast b) {
-    if (abs(dir.y) < 0.001) return vec2(0.0);
+    if (dir.y <= 0.03) return vec2(0.0);
     float t = (ImpactParams.z - eye.y) / dir.y;
     if (t <= 1.0) return vec2(0.0);
     vec3 point = dir * t;
     vec3 center = b.c + vec3(0.0, b.grounded > 0.5 ? 0.5 : 0.45 * b.s, 0.0);
     vec3 delta = point - center;
     float dist = length(delta);
-    float reach = 3.75 * b.s;
-    float width = max(16.0, 0.65 * b.s);
+    float reach = max(6.0 * b.s, 48.0);
+    float width = max(24.0, 0.95 * b.s);
     float behind = b.front - dist;
-    if (dist >= reach || behind <= 0.0 || behind >= 3.0 * width) return vec2(0.0);
-    float pulse = smoothstep(0.0, width, behind) * (1.0 - smoothstep(width, 3.0 * width, behind));
-    float strength = min(48.0, b.s * 0.26) * (1.0 - smoothstep(0.45 * reach, reach, dist));
-    vec3 source = point + eye - delta * (pulse * strength / max(dist, 1.0));
+    if (dist >= reach || behind <= 0.0 || behind >= 5.5 * width) return vec2(0.0);
+    float pulse = smoothstep(0.0, width, behind) * (1.0 - smoothstep(width, 5.5 * width, behind));
+    float strength = min(96.0, b.s * 0.65) * (1.0 - smoothstep(0.45 * reach, reach, dist));
+    float horizon = smoothstep(0.03, 0.14, dir.y);
+    vec3 horiz = vec3(delta.x, 0.0, delta.z);
+    vec3 source = point + eye - horiz * (pulse * strength * horizon / max(length(horiz), 1.0));
     vec4 projected = ProjMat * (ViewRotMat * vec4(source, 1.0));
     if (projected.w <= 0.0) return vec2(0.0);
-    return clamp(0.5 + 0.5 * projected.xy / projected.w - texCoord, vec2(-0.075), vec2(0.075));
+    return clamp(0.5 + 0.5 * projected.xy / projected.w - texCoord, vec2(-0.14), vec2(0.14));
 }
 
 void main() {

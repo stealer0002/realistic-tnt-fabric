@@ -6,12 +6,14 @@ import dev.realistictnt.client.compat.BlissClouds
 import dev.realistictnt.client.compat.ChocapicClouds
 import dev.realistictnt.client.compat.ComplementaryReimaginedClouds
 import dev.realistictnt.client.compat.ComplementaryUnboundClouds
+import dev.realistictnt.client.compat.IrisCloudShaderPatcher
 import dev.realistictnt.client.compat.PackCloudProfile
 import dev.realistictnt.client.compat.PhotonClouds
 import dev.realistictnt.client.compat.SildurClouds
 import dev.realistictnt.client.compat.SolasClouds
 import net.fabricmc.loader.api.FabricLoader
 import java.lang.reflect.Method
+import java.util.EnumMap
 import java.util.Optional
 
 /** Optional Iris 1.11.7 access. Reflection uses its named public API, so Iris remains an optional dependency. */
@@ -21,6 +23,8 @@ internal object IrisCloudCompat {
 		val profileName: String,
 		val layer: Float?,
 		val options: Map<String, String>,
+		val nativePatched: Boolean = false,
+		val patchedRules: List<String> = emptyList(),
 	)
 
 	private data class CachedPack(
@@ -33,6 +37,8 @@ internal object IrisCloudCompat {
 		var layerOverworld: Boolean = false,
 		var layerResolved: Boolean = false,
 		var layer: Float? = null,
+		var nativePatched: Boolean = false,
+		var patchedRules: List<String> = emptyList(),
 		var snapshot: Snapshot? = null,
 	)
 
@@ -74,10 +80,22 @@ internal object IrisCloudCompat {
 	private val currentPack: Method? by lazy {
 		irisClass?.getMethod("getCurrentPack")
 	}
+	private val patchShaderTypeFragment: Any? by lazy(LazyThreadSafetyMode.PUBLICATION) {
+		if (!FabricLoader.getInstance().isModLoaded("iris")) null
+		else try {
+			Class.forName("net.irisshaders.iris.pipeline.transform.PatchShaderType").getField("FRAGMENT").get(null)
+		} catch (e: ReflectiveOperationException) {
+			warnOnce("Iris PatchShaderType.FRAGMENT lookup failed", e)
+			null
+		}
+	}
 
-	private val vanillaSnapshot = Snapshot(null, "Vanilla", null, emptyMap())
+	private val vanillaSnapshot = Snapshot(null, "Vanilla", null, emptyMap(), false, emptyList())
 	@Volatile private var cachedPack: CachedPack? = null
 	@Volatile private var lastSnapshot = vanillaSnapshot
+	@Volatile private var lastCompilingPackInstance: Any? = null
+	@Volatile private var lastCompilingPackName: String? = null
+	private val rememberedPackRules = HashMap<String, MutableSet<String>>()
 
 	/** Cheap active-pack check used by the vanilla cloud route. */
 	fun active(): Boolean = try {
@@ -87,21 +105,67 @@ internal object IrisCloudCompat {
 		false
 	}
 
+	@JvmStatic
+	@Synchronized
+	fun onTransformInternal(programName: String, result: Map<*, *>?): Map<*, *>? {
+		if (result == null) return null
+		val packName = activePackNameOrNull()
+		beginCompileIfPackChanged(packName)
+		val fragmentKey = patchShaderTypeFragment ?: return result
+		val frag = result[fragmentKey] as? String ?: return result
+		val patchResult = IrisCloudShaderPatcher.patchFragment(programName, frag)
+		if (!patchResult.patched) return result
+		if (packName != null) {
+			rememberedPackRules.getOrPut(packName) { LinkedHashSet() }.addAll(patchResult.matchedRules)
+			IrisCloudShaderPatcher.markPackPatched(packName, patchResult.matchedRules)
+		}
+		@Suppress("UNCHECKED_CAST")
+		return try {
+			(result as MutableMap<Any?, Any?>)[fragmentKey] = patchResult.source
+			result
+		} catch (_: UnsupportedOperationException) {
+			val copy = EnumMap(result as Map<out Enum<*>, Any?>) as MutableMap<Any?, Any?>
+			copy[fragmentKey] = patchResult.source
+			copy
+		}
+	}
+
+	@JvmStatic
+	@Synchronized
+	fun onTransformReturn(programName: String, result: Map<*, *>?) {
+		if (result == null) return
+		val packName = activePackNameOrNull() ?: return
+		beginCompileIfPackChanged(packName)
+		val fragmentKey = patchShaderTypeFragment ?: return
+		val frag = result[fragmentKey] as? String ?: return
+		if (!IrisCloudShaderPatcher.containsPatchedMarker(frag)) return
+		if (!IrisCloudShaderPatcher.isPackNativelyPatched(packName)) {
+			val rules = rememberedPackRules[packName]?.takeIf { it.isNotEmpty() } ?: setOf("cached:$programName")
+			IrisCloudShaderPatcher.markPackPatched(packName, rules)
+		}
+	}
+
 	@Synchronized
 	fun snapshot(vanillaHeight: Float, overworldSky: Boolean): Snapshot {
-		if (!active()) return vanillaSnapshot.also { lastSnapshot = it }
-		val handle = try {
-			(currentPack?.invoke(null) as? Optional<*>)?.orElse(null)
-		} catch (e: ReflectiveOperationException) {
-			warnOnce("Iris current-pack lookup failed", e)
-			null
-		} ?: return Snapshot("Unknown Iris pack", "Generic", vanillaHeight.takeIf { overworldSky && it.isFinite() }, emptyMap())
-			.also { lastSnapshot = it }
+		if (!active()) {
+			cachedPack?.let { IrisCloudShaderPatcher.clearPackState(it.name) }
+			lastCompilingPackName?.let { IrisCloudShaderPatcher.clearPackState(it) }
+			cachedPack = null
+			lastCompilingPackInstance = null
+			lastCompilingPackName = null
+			return vanillaSnapshot.also { lastSnapshot = it }
+		}
+		val handle = currentPackHandle()
+			?: return Snapshot("Unknown Iris pack", "Generic", vanillaHeight.takeIf { overworldSky && it.isFinite() }, emptyMap(), false, emptyList())
+				.also { lastSnapshot = it }
 
 		var selected = cachedPack
 		if (selected?.instance !== handle) {
 			val name = stripFormatting(runCatching { currentPackName?.invoke(null) as? String }.getOrNull().orEmpty())
 			val activeName = name.ifBlank { "Unknown Iris pack" }
+			if (selected != null && selected.name != activeName) {
+				IrisCloudShaderPatcher.clearPackState(selected.name)
+			}
 			val options = readEffectiveOptions(handle)
 			val matched = profiles.firstOrNull { (_, profile) -> profile.matches(activeName.lowercase()) }
 			selected = CachedPack(
@@ -116,20 +180,36 @@ internal object IrisCloudCompat {
 		}
 
 		val resolved = selected ?: return lastSnapshot
-		if (!resolved.layerResolved || resolved.layerHeightInput != vanillaHeight || resolved.layerOverworld != overworldSky) {
-			resolved.layerHeightInput = vanillaHeight
-			resolved.layerOverworld = overworldSky
-			resolved.layer = if (!overworldSky || !vanillaHeight.isFinite()) null else if (resolved.profile == null) {
-				vanillaHeight
-			} else {
-				try { resolved.profile.layer(resolved.options, vanillaHeight) }
-				catch (e: RuntimeException) {
-					warnOnce("Cloud layer lookup failed for ${resolved.name}", e)
-					null
+		val livePatched = IrisCloudShaderPatcher.isPackNativelyPatched(resolved.name)
+		val liveRules = IrisCloudShaderPatcher.patchedRulesFor(resolved.name)
+		val layerDirty = !resolved.layerResolved || resolved.layerHeightInput != vanillaHeight || resolved.layerOverworld != overworldSky
+		val patchDirty = livePatched != resolved.nativePatched || liveRules.size != resolved.patchedRules.size ||
+			(liveRules.isNotEmpty() && !resolved.patchedRules.containsAll(liveRules))
+		if (layerDirty || patchDirty || resolved.snapshot == null) {
+			if (layerDirty) {
+				resolved.layerHeightInput = vanillaHeight
+				resolved.layerOverworld = overworldSky
+				resolved.layer = if (!overworldSky || !vanillaHeight.isFinite()) null else if (resolved.profile == null) {
+					vanillaHeight
+				} else {
+					try { resolved.profile.layer(resolved.options, vanillaHeight) }
+					catch (e: RuntimeException) {
+						warnOnce("Cloud layer lookup failed for ${resolved.name}", e)
+						null
+					}
 				}
+				resolved.layerResolved = true
 			}
-			resolved.layerResolved = true
-			resolved.snapshot = Snapshot(resolved.name, resolved.profileName, resolved.layer, resolved.options)
+			resolved.nativePatched = livePatched
+			resolved.patchedRules = liveRules.sorted()
+			resolved.snapshot = Snapshot(
+				resolved.name,
+				resolved.profileName,
+				resolved.layer,
+				resolved.options,
+				resolved.nativePatched,
+				resolved.patchedRules,
+			)
 		}
 		return (resolved.snapshot ?: lastSnapshot).also { lastSnapshot = it }
 	}
@@ -142,7 +222,37 @@ internal object IrisCloudCompat {
 		"profile" to lastSnapshot.profileName,
 		"activeLayerY" to lastSnapshot.layer,
 		"effectiveOptions" to lastSnapshot.options,
+		"nativeCloudPatch" to lastSnapshot.nativePatched,
+		"patchedCloudRules" to lastSnapshot.patchedRules,
 	)
+
+	private fun currentPackHandle(): Any? = try {
+		(currentPack?.invoke(null) as? Optional<*>)?.orElse(null)
+	} catch (e: ReflectiveOperationException) {
+		warnOnce("Iris current-pack lookup failed", e)
+		null
+	}
+
+	private fun activePackNameOrNull(): String? {
+		val raw = runCatching { currentPackName?.invoke(null) as? String }.getOrNull() ?: return null
+		val cleaned = stripFormatting(raw)
+		if (cleaned.isBlank() || cleaned == "(off)") return null
+		return cleaned
+	}
+
+	private fun beginCompileIfPackChanged(packName: String?) {
+		val handle = currentPackHandle() ?: return
+		if (handle !== lastCompilingPackInstance) {
+			lastCompilingPackName?.let { prev ->
+				if (prev != packName) IrisCloudShaderPatcher.clearPackState(prev)
+			}
+			if (packName != null) {
+				IrisCloudShaderPatcher.clearPackState(packName)
+			}
+			lastCompilingPackInstance = handle
+			lastCompilingPackName = packName
+		}
+	}
 
 	private fun readEffectiveOptions(pack: Any): Map<String, String> {
 		return try {
