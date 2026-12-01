@@ -522,11 +522,12 @@ object BlastEngine {
 			val range = BlastMath.shockRange(b.size).toDouble()
 			val shockFront = ShockSync.entityShockFront(speed, b.ticks, b.destructionFront, range, b.shockReached)
 			if (shockFront != null) {
+				val previousShockFront = b.shockReached
 				val reached = BlastDestruction.shockwave(level, b, shockFront, followedTnt)
 				b.hit.addAll(reached)
+				WaveReactions.advance(level, b, previousShockFront, shockFront, followedTnt)
 				b.shockReached = shockFront
 			}
-			WaveReactions.advance(level, b, b.shockReached, followedTnt)
 			// Claude M31: windows shatter with the shock front, out to the end of the shock range.
 			if (b.glassReached < b.shockReached) {
 				b.glassReached = BlastDestruction.shatterWindows(level, b, b.glassReached, b.shockReached)
@@ -551,8 +552,7 @@ object BlastEngine {
 		BlastEffects.sendSync(level, active)
 		val expired = blasts.filter {
 			val shockDone = it.shockReached >= BlastMath.shockRange(it.size).toDouble() - 1e-3 &&
-				it.glassReached >= it.shockReached - 1e-3 &&
-				WaveReactions.isCaughtUp(it.id, it.shockReached)
+				it.glassReached >= it.shockReached - 1e-3
 			val remove = it.dimension == dimension && it.impacts.isEmpty() && it.ticks > BlastMath.lifeTicks(it.size) &&
 				((!it.big && shockDone) || (it.passesDone && shockDone) || it.ticks > BlastMath.lifeTicks(it.size) * 3)
 			if (remove) WaveReactions.forget(it.id)

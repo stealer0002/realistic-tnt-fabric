@@ -22,7 +22,10 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sqrt
 
-/** Bounded, loaded-section-only reactions as the physical shock front crosses the shell. */
+/**
+ * Bounded, loaded-section-only reactions as the physical shock front crosses the shell.
+ * Each call covers only this tick's interval; work beyond its budgets is dropped, never queued late.
+ */
 object WaveReactions {
 	const val MAX_REACTION_RANGE: Double = 32.0
 	private const val BLOCK_STATE_CHECKS_PER_TICK = 16_384
@@ -48,17 +51,11 @@ object WaveReactions {
 		val chunks: MutableMap<Long, LevelChunk?> = HashMap(),
 	)
 
-	private val sweeps = HashMap<Long, Sweep>()
 	private val reactedEntities = HashMap<Long, MutableSet<Int>>()
-	private val reached = HashMap<Long, Double>()
 
-	fun advance(level: ServerLevel, blast: BlastState, front: Double, followedTnt: Set<Int>) {
-		val from = reached[blast.id] ?: 0.0
-		if (blast.id !in sweeps && effectiveRange(front) <= from) return
-		val sweep = sweeps.getOrPut(blast.id) {
-			val to = min(max(from, front), MAX_REACTION_RANGE)
-			Sweep(from, to, shellSections(level, blast.center, from, to))
-		}
+	fun advance(level: ServerLevel, blast: BlastState, previousFront: Double, front: Double, followedTnt: Set<Int>) {
+		val interval = crossingInterval(previousFront, front) ?: return
+		val sweep = Sweep(interval.first, interval.second, shellSections(level, blast.center, interval.first, interval.second))
 		var paletteChecks = 0
 		var blockChecks = 0
 		var blocksLit = 0
@@ -147,10 +144,6 @@ object WaveReactions {
 			sweep.entitySection++
 		}
 
-		if (sweep.blockSection >= sweep.sections.size && sweep.entitySection >= sweep.sections.size) {
-			reached[blast.id] = sweep.to
-			sweeps.remove(blast.id)
-		}
 	}
 
 	private data class QueryResult(val checks: Int, val reactions: Int)
@@ -256,14 +249,15 @@ object WaveReactions {
 
 	internal fun effectiveRange(front: Double): Double = min(front, MAX_REACTION_RANGE)
 
+	internal fun crossingInterval(previousFront: Double, front: Double): Pair<Double, Double>? {
+		val from = effectiveRange(previousFront)
+		val to = effectiveRange(front)
+		return if (to > from) from to to else null
+	}
+
 	internal fun crossed(from: Double, to: Double, distance: Double): Boolean = distance > from && distance <= to
 
-	fun isCaughtUp(blastId: Long, front: Double): Boolean =
-		blastId !in sweeps && (reached[blastId] ?: 0.0) >= effectiveRange(front)
-
 	fun forget(blastId: Long) {
-		sweeps.remove(blastId)
-		reached.remove(blastId)
 		reactedEntities.remove(blastId)
 	}
 }
