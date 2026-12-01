@@ -9,10 +9,16 @@ object FacadeMath {
 		path == "stone_bricks" || path == "deepslate_bricks" || path == "nether_bricks" ||
 			path == "polished_blackstone_bricks" -> Material.MASONRY_CRACKABLE
 		path == "bricks" || path == "mud_bricks" || path == "cobblestone" ||
-			path == "mossy_cobblestone" || path == "cobbled_deepslate" -> Material.MASONRY_FRAGILE
-		path.endsWith("_door") || path.endsWith("_fence") || path.endsWith("_fence_gate") -> Material.WOOD_FIXTURE
+			path == "mossy_cobblestone" || path == "cobbled_deepslate" || path == "nether_brick_fence" -> Material.MASONRY_FRAGILE
+		woodPrefix(path) && (path.endsWith("_door") || path.endsWith("_fence") || path.endsWith("_fence_gate")) ->
+			Material.WOOD_FIXTURE
 		else -> Material.OTHER
 	}
+
+	private fun woodPrefix(path: String): Boolean = listOf(
+		"oak_", "spruce_", "birch_", "jungle_", "acacia_", "dark_oak_", "mangrove_",
+		"cherry_", "bamboo_", "crimson_", "warped_",
+	).any(path::startsWith)
 
 	/** Crackable brickwork scars in the outer front and is removed in the stronger inner front. */
 	fun damage(material: Material, dist: Double, range: Double, roll: Double): Damage {

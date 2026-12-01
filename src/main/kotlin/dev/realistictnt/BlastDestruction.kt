@@ -1349,7 +1349,7 @@ object BlastDestruction {
 											else -> state
 										}
 										FacadeMath.Damage.REMOVE -> state.fluidState.createLegacyBlock()
-											FacadeMath.Damage.NONE -> state
+										FacadeMath.Damage.NONE -> state
 									}
 									if (replacement == state || !WorldOps.setBlockLoadSafe(level, x, y, z, replacement)) continue
 									if (fx < BlastConstants.GLASS_FX_PER_TICK) {

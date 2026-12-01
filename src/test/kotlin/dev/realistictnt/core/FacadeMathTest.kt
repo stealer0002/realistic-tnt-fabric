@@ -20,6 +20,8 @@ class FacadeMathTest {
 		assertEquals(FacadeMath.Damage.REMOVE, FacadeMath.damage(FacadeMath.material("bricks"), 70.0, 100.0, 0.0))
 		assertEquals(FacadeMath.Material.WOOD_FIXTURE, FacadeMath.material("oak_fence"))
 		assertEquals(FacadeMath.Damage.REMOVE, FacadeMath.damage(FacadeMath.material("oak_fence"), 40.0, 100.0, 0.0))
+		assertEquals(FacadeMath.Material.OTHER, FacadeMath.material("iron_door"))
+		assertEquals(FacadeMath.Material.MASONRY_FRAGILE, FacadeMath.material("nether_brick_fence"))
 		assertEquals(FacadeMath.Damage.NONE, FacadeMath.damage(FacadeMath.material("obsidian"), 1.0, 100.0, 0.0))
 	}
 
