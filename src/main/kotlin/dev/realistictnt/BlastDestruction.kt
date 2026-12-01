@@ -150,7 +150,7 @@ object BlastDestruction {
 							blast.ticks,
 							blast.center,
 							blast.yieldTnt
-						)?.takeIf(BlastMath::isLargeDebrisImpact)
+						)?.let(BlastMath::impactForLargeFallingBlock)
 						var pending = predicted?.let { BlastEngine.reservePendingImpact(blast, it) }
 						val spawned = if (pending != null) {
 							if (WorldOps.spawnTrackedFallingBlock(
@@ -895,7 +895,7 @@ object BlastDestruction {
 						blast.ticks,
 						blast.center,
 						blast.yieldTnt
-					)?.takeIf(BlastMath::isLargeDebrisImpact)
+					)?.let(BlastMath::impactForLargeFallingBlock)
 				} else null
 				var pending = predicted?.let { BlastEngine.reservePendingImpact(blast, it) }
 				val spawned = if (pending != null) {

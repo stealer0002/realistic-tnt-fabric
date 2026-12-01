@@ -800,6 +800,19 @@ object BlastMath {
 		impact.x.isFinite() && impact.y.isFinite() && impact.z.isFinite() &&
 		impact.radius.isFinite() && impact.radius in BlastConstants.LARGE_DEBRIS_IMPACT_RADIUS..3.0
 
+	/**
+	 * A qualifying simulated trajectory belongs to a full FallingBlockEntity, not a particle crumb.
+	 * Give that block the minimum small-crater radius while keeping the existing 2..3 block bound.
+	 */
+	internal fun impactForLargeFallingBlock(predicted: Impact?): Impact? {
+		if (predicted == null) return null
+		if (!predicted.x.isFinite() || !predicted.y.isFinite() || !predicted.z.isFinite() ||
+			!predicted.radius.isFinite() || predicted.radius !in 1.0..3.0
+		) return null
+		return predicted.copy(radius = max(predicted.radius, BlastConstants.LARGE_DEBRIS_IMPACT_RADIUS))
+			.takeIf(::isLargeDebrisImpact)
+	}
+
 	private val FRAGILE_EXACT = setOf(
 		"short_grass", "grass", "tall_grass", "fern", "large_fern", "dead_bush", "bush",
 		"firefly_bush", "short_dry_grass", "tall_dry_grass", "vine", "snow", "sweet_berry_bush",

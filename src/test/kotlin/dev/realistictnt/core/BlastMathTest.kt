@@ -75,6 +75,39 @@ class BlastMathTest {
 	}
 
 	@Test
+	fun qualifyingFallingBlockTrajectoriesGetSmallBoundedCraterRadius() {
+		val predicted = Impact(Int.MAX_VALUE, 10.5, 64.0, -3.5, 1.7)
+		val eligible = BlastMath.impactForLargeFallingBlock(predicted)
+		assertNotNull(eligible)
+		assertEquals(2.0, eligible.radius)
+		assertTrue(BlastMath.isLargeDebrisImpact(eligible))
+
+		val capped = BlastMath.impactForLargeFallingBlock(predicted.copy(radius = 2.8))
+		assertEquals(2.8, capped?.radius)
+		assertNull(BlastMath.impactForLargeFallingBlock(predicted.copy(x = Double.NaN)))
+		assertNull(BlastMath.impactForLargeFallingBlock(predicted.copy(radius = -0.5)))
+		assertNull(BlastMath.impactForLargeFallingBlock(predicted.copy(radius = 3.01)))
+		assertNull(BlastMath.impactForLargeFallingBlock(null))
+
+		// Realistic 100-TNT lift trajectory loses speed to air drag so predict() returns radius < 2.0
+		val center = doubleArrayOf(6000.5, 64.0, 6000.5)
+		val simulated = BlastMath.predict(
+			at = doubleArrayOf(6025.5, 63.0, 6001.5),
+			velocity = doubleArrayOf(0.9, 0.8, 0.05),
+			ground = 64.0,
+			tick = 2,
+			center = center,
+			yieldTnt = 100.0f,
+		)
+		assertNotNull(simulated)
+		assertTrue(simulated.radius < BlastConstants.LARGE_DEBRIS_IMPACT_RADIUS)
+		val promoted = BlastMath.impactForLargeFallingBlock(simulated)
+		assertNotNull(promoted)
+		assertEquals(BlastConstants.LARGE_DEBRIS_IMPACT_RADIUS, promoted.radius)
+		assertTrue(BlastMath.isLargeDebrisImpact(promoted))
+	}
+
+	@Test
 	fun debrisLandingTicketCanOnlyBeClaimedOnce() {
 		val ticket = DebrisImpactTicket(Impact(Int.MAX_VALUE, 1.0, 64.0, 1.0, 2.0))
 		assertTrue(ticket.claim())
