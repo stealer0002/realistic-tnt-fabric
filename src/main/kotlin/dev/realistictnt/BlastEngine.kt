@@ -530,6 +530,7 @@ object BlastEngine {
 				b.hit.addAll(reached)
 				b.shockReached = shockFront
 			}
+			WaveReactions.advance(level, b, b.shockReached, followedTnt)
 			// Claude M31: windows shatter with the shock front, out to the end of the shock range.
 			if (b.glassReached < b.shockReached) {
 				b.glassReached = BlastDestruction.shatterWindows(level, b, b.glassReached, b.shockReached)
@@ -554,8 +555,10 @@ object BlastEngine {
 		val expired = blasts.filter {
 			val shockDone = it.shockReached >= BlastMath.shockRange(it.size).toDouble() - 1e-3 &&
 				it.glassReached >= it.shockReached - 1e-3
-			it.dimension == dimension && it.ticks > BlastMath.lifeTicks(it.size) &&
+			val remove = it.dimension == dimension && it.ticks > BlastMath.lifeTicks(it.size) &&
 				((!it.big && shockDone) || (it.passesDone && shockDone) || it.ticks > BlastMath.lifeTicks(it.size) * 3)
+			if (remove) WaveReactions.forget(it.id)
+			remove
 		}
 		if (expired.isNotEmpty()) {
 			val expiredIds = expired.mapTo(HashSet()) { it.id }
@@ -588,12 +591,17 @@ object BlastEngine {
 
 	fun onLevelUnload(level: ServerLevel) {
 		val dim = WorldOps.dimensionId(level)
-		blasts.removeAll { it.dimension == dim }
+		blasts.removeAll {
+			if (it.dimension != dim) return@removeAll false
+			WaveReactions.forget(it.id)
+			true
+		}
 		UnderwaterBlastEffects.onLevelUnload(level)
 		WorldOps.clearDimension(dim)
 	}
 
 	fun onServerStopping() {
+		blasts.forEach { WaveReactions.forget(it.id) }
 		blasts.clear()
 		UnderwaterBlastEffects.onServerStopping()
 		WorldOps.clearAll()
