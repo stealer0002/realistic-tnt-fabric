@@ -65,6 +65,16 @@ class BlastMathTest {
 	}
 
 	@Test
+	fun onlyLargeFiniteDebrisImpactsQualifyForSecondaryCraters() {
+		assertFalse(BlastMath.isLargeDebrisImpact(Impact(0, 1.0, 64.0, 1.0, 1.99)))
+		assertTrue(BlastMath.isLargeDebrisImpact(Impact(0, 1.0, 64.0, 1.0, 2.0)))
+		assertTrue(BlastMath.isLargeDebrisImpact(Impact(0, 1.0, 64.0, 1.0, 3.0)))
+		assertFalse(BlastMath.isLargeDebrisImpact(Impact(0, 1.0, 64.0, 1.0, 3.01)))
+		assertFalse(BlastMath.isLargeDebrisImpact(Impact(0, Double.NaN, 64.0, 1.0, 2.0)))
+		assertFalse(BlastMath.isLargeDebrisImpact(Impact(0, 1.0, 64.0, 1.0, Double.POSITIVE_INFINITY)))
+	}
+
+	@Test
 	fun shockwaveSparesDropsAndExperience() {
 		assertFalse(BlastMath.feelsShockwave("minecraft:item"))
 		assertFalse(BlastMath.feelsShockwave("minecraft:experience_orb"))

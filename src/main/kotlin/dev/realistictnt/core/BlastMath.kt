@@ -771,6 +771,11 @@ object BlastMath {
 		return null
 	}
 
+	/** Large debris uses the existing impact path only when its predicted crater stays small and bounded. */
+	fun isLargeDebrisImpact(impact: Impact): Boolean =
+		impact.x.isFinite() && impact.y.isFinite() && impact.z.isFinite() &&
+		impact.radius.isFinite() && impact.radius in BlastConstants.LARGE_DEBRIS_IMPACT_RADIUS..3.0
+
 	private val FRAGILE_EXACT = setOf(
 		"short_grass", "grass", "tall_grass", "fern", "large_fern", "dead_bush", "bush",
 		"firefly_bush", "short_dry_grass", "tall_dry_grass", "vine", "snow", "sweet_berry_bush",

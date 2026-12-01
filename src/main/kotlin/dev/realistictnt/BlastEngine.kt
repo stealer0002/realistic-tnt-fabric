@@ -487,7 +487,15 @@ object BlastEngine {
 			lap(6)
 
 			val nowTick = b.ticks
-			val (due, waiting) = b.impacts.partition { it.due <= nowTick }
+			val due = ArrayList<dev.realistictnt.core.Impact>(BlastConstants.MAX_IMPACTS_PER_BLAST_TICK)
+			val waiting = ArrayList<dev.realistictnt.core.Impact>(b.impacts.size)
+			for (impact in b.impacts) {
+				if (impact.due <= nowTick && due.size < BlastConstants.MAX_IMPACTS_PER_BLAST_TICK) {
+					due.add(impact)
+				} else {
+					waiting.add(impact)
+				}
+			}
 			b.impacts.clear()
 			b.impacts.addAll(waiting)
 			BlastDestruction.impacts(level, due)
@@ -563,10 +571,10 @@ object BlastEngine {
 	}
 
 	private fun addImpacts(blast: BlastState, incoming: List<dev.realistictnt.core.Impact>) {
-		if (incoming.isEmpty()) return
+		if (!blast.big || incoming.isEmpty()) return
 		val room = (BlastConstants.MAX_IMPACTS - blast.impacts.size).coerceAtLeast(0)
 		if (room > 0) {
-			blast.impacts.addAll(incoming.take(room))
+			blast.impacts.addAll(incoming.asSequence().filter(BlastMath::isLargeDebrisImpact).take(room))
 		}
 	}
 

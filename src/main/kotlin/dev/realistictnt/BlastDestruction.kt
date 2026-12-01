@@ -148,7 +148,7 @@ object BlastDestruction {
 								blast.ticks,
 								blast.center,
 								blast.yieldTnt
-							)?.let { impacts.add(it) }
+							)?.takeIf(BlastMath::isLargeDebrisImpact)?.let { impacts.add(it) }
 						}
 						if (count % 3 == 0) {
 							BlastEffects.onEjectaPuff(level, fx, fy, fz)
@@ -871,7 +871,7 @@ object BlastDestruction {
 							blast.ticks,
 							blast.center,
 							blast.yieldTnt
-						)?.let { impacts.add(it) }
+						)?.takeIf(BlastMath::isLargeDebrisImpact)?.let { impacts.add(it) }
 					}
 				} else {
 					refused++
@@ -1139,7 +1139,8 @@ object BlastDestruction {
 		if (due.isEmpty()) return
 		val air = Blocks.AIR.defaultBlockState()
 		var dug = 0
-		for (impact in due) {
+		for (impact in due.take(BlastConstants.MAX_IMPACTS_PER_BLAST_TICK)) {
+			if (!BlastMath.isLargeDebrisImpact(impact)) continue
 			val ix = floor(impact.x).toInt()
 			val iz = floor(impact.z).toInt()
 			val top = WorldOps.surfaceHeight(level, Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, ix, iz) ?: continue
@@ -1152,7 +1153,7 @@ object BlastDestruction {
 					if (depth <= 0) continue
 					for (y in (top - depth) until top) {
 						val st = WorldOps.blockState(level, x, y, z) ?: continue
-						if (!WorldOps.isIndestructible(st) &&
+						if (!st.hasBlockEntity() && !WorldOps.isIndestructible(st) &&
 							(st.`is`(BlockTags.DIRT) || st.`is`(BlockTags.SAND) || st.`is`(BlockTags.BASE_STONE_OVERWORLD))
 						) {
 							if (WorldOps.setBlockNoNotify(level, x, y, z, air)) dug++
