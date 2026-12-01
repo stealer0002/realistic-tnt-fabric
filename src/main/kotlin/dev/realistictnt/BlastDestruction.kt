@@ -6,6 +6,7 @@ import net.minecraft.world.level.block.state.properties.BlockStateProperties
 import dev.realistictnt.core.BlastConfig
 import dev.realistictnt.core.BlastConstants
 import dev.realistictnt.core.BlastMath
+import dev.realistictnt.core.FacadeMath
 import dev.realistictnt.core.BlastState
 import dev.realistictnt.core.Cover
 import dev.realistictnt.core.CoverKind
@@ -1175,12 +1176,18 @@ object BlastDestruction {
 			.mapTo(HashSet()) { it.value }
 	}
 
-	private val facadeFixtures: Set<Block> by lazy {
-		BuiltInRegistries.BLOCK.entrySet().filter {
-			val id = it.key.identifier()
-			id.namespace == "minecraft" && (id.path in setOf("lantern", "soul_lantern", "flower_pot") ||
-				id.path.startsWith("potted_") || id.path.endsWith("_hanging_sign"))
-		}.mapTo(HashSet()) { it.value }
+	private data class FacadeBlocks(val fixtures: Set<Block>, val materials: Map<Block, FacadeMath.Material>)
+	private val facadeBlocks: FacadeBlocks by lazy {
+		val fixtures = HashSet<Block>()
+		val materials = HashMap<Block, FacadeMath.Material>()
+		for (entry in BuiltInRegistries.BLOCK.entrySet()) {
+			val id = entry.key.identifier()
+			if (id.namespace == "minecraft" && (id.path in setOf("lantern", "soul_lantern", "flower_pot") ||
+				id.path.startsWith("potted_") || id.path.endsWith("_hanging_sign"))) fixtures.add(entry.value)
+			val material = if (id.namespace == "minecraft") FacadeMath.material(id.path) else FacadeMath.Material.OTHER
+			if (material != FacadeMath.Material.OTHER) materials[entry.value] = material
+		}
+		FacadeBlocks(fixtures, materials)
 	}
 
 	private data class ShardLanding(val pos: BlockPos, val tick: Long)
@@ -1300,7 +1307,7 @@ object BlastDestruction {
 					if (near2 + nearY * nearY > to2) continue
 					val farY = max(kotlin.math.abs(sy0 - cy), kotlin.math.abs(sy0 + 16.0 - cy))
 					if (farX * farX + farZ * farZ + farY * farY < from2) continue
-					if (!section.getStates().maybeHas { isWindow(it) || it.block in facadeFixtures || canReactToGust(it) }) continue
+					if (!section.getStates().maybeHas { isWindow(it) || it.block in facadeBlocks.fixtures || it.block in facadeBlocks.materials || canReactToGust(it) }) continue
 					val baseY = sy0.toInt()
 					for (ly in 0 until 16) {
 						val y = baseY + ly
@@ -1312,19 +1319,44 @@ object BlastDestruction {
 								val state = section.getBlockState(lx, ly, lz)
 								if (state.isAir) continue
 								val glass = isWindow(state)
-								val fixture = state.block in facadeFixtures
-								if (!glass && !fixture && !canReactToGust(state)) continue
+								val fixture = state.block in facadeBlocks.fixtures
+								val facadeMaterial = facadeBlocks.materials[state.block]
+								if (!glass && !fixture && facadeMaterial == null && !canReactToGust(state)) continue
 								val x = chx * 16 + lx
 								val dx = x + 0.5 - cx
 								val d2 = dx * dx + dy * dy + dz * dz
 								if (d2 <= from2 || d2 > to2) continue
 								val pos = Int3(x, y, z)
 								if (!BlastMath.glassShatters(pos, blast.seed, sqrt(d2), range)) continue
-								if (!glass && !fixture) {
+								if (!glass && !fixture && facadeMaterial == null) {
 									if (gustReaction(level, state, pos, fx < BlastConstants.GLASS_FX_PER_TICK)) {
 										fx++
 										if (++broken >= BlastConstants.GLASS_PER_TICK) return from
 									}
+									continue
+								}
+								if (!glass && !fixture) {
+									val outcome = FacadeMath.damage(
+										facadeMaterial!!, sqrt(d2), range,
+										BlastMath.unit(BlastMath.mix(pos, blast.id.toULong()), 3uL),
+									)
+									val replacement = when (outcome) {
+										FacadeMath.Damage.CRACK -> when (state.block) {
+											Blocks.STONE_BRICKS -> Blocks.CRACKED_STONE_BRICKS.defaultBlockState()
+										Blocks.DEEPSLATE_BRICKS -> Blocks.CRACKED_DEEPSLATE_BRICKS.defaultBlockState()
+										Blocks.NETHER_BRICKS -> Blocks.CRACKED_NETHER_BRICKS.defaultBlockState()
+										Blocks.POLISHED_BLACKSTONE_BRICKS -> Blocks.CRACKED_POLISHED_BLACKSTONE_BRICKS.defaultBlockState()
+											else -> state
+										}
+										FacadeMath.Damage.REMOVE -> state.fluidState.createLegacyBlock()
+											FacadeMath.Damage.NONE -> state
+									}
+									if (replacement == state || !WorldOps.setBlockLoadSafe(level, x, y, z, replacement)) continue
+									if (fx < BlastConstants.GLASS_FX_PER_TICK) {
+										level.levelEvent(LevelEvent.PARTICLES_DESTROY_BLOCK, BlockPos(x, y, z), Block.getId(state))
+										fx++
+									}
+									if (++broken >= BlastConstants.GLASS_PER_TICK) return from
 									continue
 								}
 								if (!glass && BlastMath.unit(BlastMath.mix(pos, blast.id.toULong()), 1uL) > 0.24) continue
