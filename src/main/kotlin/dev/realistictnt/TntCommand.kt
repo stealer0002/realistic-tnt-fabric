@@ -17,6 +17,16 @@ object TntCommand {
 			Commands.literal("tnt")
 				.requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
 				.then(
+					Commands.literal("air")
+						.then(
+							Commands.argument("n", IntegerArgumentType.integer(1, BlastConstants.COMMAND_MAX_YIELD))
+								.executes { ctx ->
+									val n = IntegerArgumentType.getInteger(ctx, "n")
+									execute(ctx.source, n, airburst = true)
+								}
+						)
+				)
+				.then(
 					Commands.argument("n", IntegerArgumentType.integer(1, BlastConstants.COMMAND_MAX_YIELD))
 						.executes { ctx ->
 							val n = IntegerArgumentType.getInteger(ctx, "n")
@@ -26,7 +36,7 @@ object TntCommand {
 		)
 	}
 
-	private fun execute(source: CommandSourceStack, n: Int): Int {
+	private fun execute(source: CommandSourceStack, n: Int, airburst: Boolean = false): Int {
 		val player = source.player ?: run {
 			source.sendFailure(Component.literal("This command requires a player."))
 			return 0
@@ -43,15 +53,19 @@ object TntCommand {
 			return 0
 		}
 		val radius = 4.0f * cbrt(n.toFloat())
-		level.explode(
-			null,
-			loc.x,
-			loc.y,
-			loc.z,
-			radius,
-			false,
-			Level.ExplosionInteraction.TNT
-		)
+		val y = if (airburst) loc.y + 3.0 else loc.y
+		val explode = {
+			level.explode(
+				null,
+				loc.x,
+				y,
+				loc.z,
+				radius,
+				false,
+				Level.ExplosionInteraction.TNT
+			)
+		}
+		if (airburst) BlastEngine.withAirburst(explode) else explode()
 		return 1
 	}
 }

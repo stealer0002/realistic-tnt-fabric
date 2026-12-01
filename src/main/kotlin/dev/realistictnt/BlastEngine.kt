@@ -23,6 +23,18 @@ import kotlin.math.max
 import kotlin.math.min
 
 object BlastEngine {
+	private val airburst = ThreadLocal.withInitial { false }
+
+	fun <T> withAirburst(action: () -> T): T {
+		val previous = airburst.get()
+		airburst.set(true)
+		return try {
+			action()
+		} finally {
+			airburst.set(previous)
+		}
+	}
+
 	data class DetonateOutcome(
 		val blocks: MutableList<BlockPos>,
 		val yieldTnt: Float,
@@ -63,6 +75,20 @@ object BlastEngine {
 		val mutableBlocks = rawBlocks.toMutableList()
 		val dimension = WorldOps.dimensionId(level)
 		val centerArr = doubleArrayOf(center.x, center.y, center.z)
+		if (airburst.get()) {
+			// Airbursts disturb only the surface skin, leaving the deeper ground intact.
+			mutableBlocks.removeIf { pos ->
+				var surfaceY = Int.MIN_VALUE
+				val scanTop = max(pos.y, kotlin.math.floor(center.y).toInt())
+				for (y in scanTop downTo (scanTop - 64)) {
+					if (!BlastMath.isOpen(WorldOps.blockName(level, pos.x, y, pos.z))) {
+						surfaceY = y
+						break
+					}
+				}
+				surfaceY != Int.MIN_VALUE && pos.y < surfaceY - 1
+			}
+		}
 		val cell = BlastMath.cellOf(centerArr)
 
 		val (folded, foldedWorth) = BlastMath.tntCluster(cell, BlastConfig.get().maxFold) { p ->
