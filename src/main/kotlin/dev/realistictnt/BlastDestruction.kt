@@ -19,6 +19,7 @@ import net.minecraft.core.BlockPos
 import net.minecraft.core.SectionPos
 import net.minecraft.core.registries.BuiltInRegistries
 import net.minecraft.world.level.block.Block
+import net.minecraft.world.level.block.DoorBlock
 import net.minecraft.world.level.block.LevelEvent
 import net.minecraft.network.protocol.game.ClientboundLightUpdatePacket
 import net.minecraft.network.protocol.game.ClientboundSetEntityMotionPacket
@@ -30,6 +31,7 @@ import net.minecraft.world.entity.LivingEntity
 import net.minecraft.world.level.ChunkPos
 import net.minecraft.world.level.block.Blocks
 import net.minecraft.world.level.block.state.BlockState
+import net.minecraft.world.level.block.state.properties.DoubleBlockHalf
 import net.minecraft.world.level.chunk.LevelChunk
 import net.minecraft.world.level.levelgen.Heightmap
 import net.minecraft.world.phys.AABB
@@ -1258,6 +1260,32 @@ object BlastDestruction {
 
 	private fun isWindow(state: BlockState): Boolean = state.block in windowBlocks
 
+	private fun removeFacadeBlock(level: ServerLevel, pos: BlockPos, state: BlockState): List<Pair<BlockPos, BlockState>>? {
+		val primary = FacadeMath.Edit(pos, state)
+		var mate: FacadeMath.Edit<BlockPos, BlockState>? = null
+		if (state.block is DoorBlock && state.`is`(BlockTags.WOODEN_DOORS)) {
+			val half = state.getValue(BlockStateProperties.DOUBLE_BLOCK_HALF)
+			val isLower = half == DoubleBlockHalf.LOWER
+			val matePos = if (isLower) pos.above() else pos.below()
+			val mateState = WorldOps.blockState(level, matePos.x, matePos.y, matePos.z) ?: return null
+			val expectedHalf = if (isLower) DoubleBlockHalf.UPPER else DoubleBlockHalf.LOWER
+			if (mateState.block == state.block &&
+				mateState.getValue(BlockStateProperties.DOUBLE_BLOCK_HALF) == expectedHalf) {
+				mate = FacadeMath.Edit(matePos, mateState)
+			}
+		}
+
+		val originalStates = listOfNotNull(primary, mate).map { it.pos to it.state }
+		val edits = FacadeMath.writePair(
+			primary,
+			mate,
+			{ it.fluidState.createLegacyBlock() },
+			{ targetPos, replacement -> WorldOps.setBlockLoadSafe(level, targetPos.x, targetPos.y, targetPos.z, replacement) },
+			{ targetPos, replacement -> WorldOps.blockState(level, targetPos.x, targetPos.y, targetPos.z) == replacement },
+		) ?: return null
+		return if (edits == originalStates.size) originalStates else null
+	}
+
 	/**
 	 * Claude M31: shatter the windows between [from] and [to] blocks from the blast as the shock front sweeps
 	 * through them, out to the end of the shock range. Only loaded chunks are touched, chunk sections whose
@@ -1327,7 +1355,8 @@ object BlastDestruction {
 								val d2 = dx * dx + dy * dy + dz * dz
 								if (d2 <= from2 || d2 > to2) continue
 								val pos = Int3(x, y, z)
-								if (!BlastMath.glassShatters(pos, blast.seed, sqrt(d2), range)) continue
+								val dist = sqrt(d2)
+								if (!BlastMath.glassShatters(pos, blast.seed, dist, range)) continue
 								if (!glass && !fixture && facadeMaterial == null) {
 									if (gustReaction(level, state, pos, fx < BlastConstants.GLASS_FX_PER_TICK)) {
 										fx++
@@ -1337,7 +1366,7 @@ object BlastDestruction {
 								}
 								if (!glass && !fixture) {
 									val outcome = FacadeMath.damage(
-										facadeMaterial!!, sqrt(d2), range,
+										facadeMaterial!!, dist, range,
 										BlastMath.unit(BlastMath.mix(pos, blast.id.toULong()), 3uL),
 									)
 									val replacement = when (outcome) {
@@ -1351,12 +1380,23 @@ object BlastDestruction {
 										FacadeMath.Damage.REMOVE -> state.fluidState.createLegacyBlock()
 										FacadeMath.Damage.NONE -> state
 									}
-									if (replacement == state || !WorldOps.setBlockLoadSafe(level, x, y, z, replacement)) continue
-									if (fx < BlastConstants.GLASS_FX_PER_TICK) {
-										level.levelEvent(LevelEvent.PARTICLES_DESTROY_BLOCK, BlockPos(x, y, z), Block.getId(state))
-										fx++
+									if (replacement == state) continue
+									val edits = if (outcome == FacadeMath.Damage.REMOVE) {
+										if (!FacadeMath.fitsSweepBudget(broken, if (state.block is DoorBlock && state.`is`(BlockTags.WOODEN_DOORS)) 2 else 1,
+												BlastConstants.GLASS_PER_TICK)) return from
+										removeFacadeBlock(level, BlockPos(x, y, z), state)
+									} else {
+										if (!WorldOps.setBlockLoadSafe(level, x, y, z, replacement)) null
+										else listOf(BlockPos(x, y, z) to state)
+									} ?: continue
+									for ((editedPos, oldState) in edits) {
+										if (fx < BlastConstants.GLASS_FX_PER_TICK) {
+											level.levelEvent(LevelEvent.PARTICLES_DESTROY_BLOCK, editedPos, Block.getId(oldState))
+											fx++
+										}
 									}
-									if (++broken >= BlastConstants.GLASS_PER_TICK) return from
+									broken += edits.size
+									if (broken >= BlastConstants.GLASS_PER_TICK) return from
 									continue
 								}
 								if (!glass && BlastMath.unit(BlastMath.mix(pos, blast.id.toULong()), 1uL) > 0.24) continue

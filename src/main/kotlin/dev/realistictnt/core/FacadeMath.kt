@@ -4,6 +4,34 @@ package dev.realistictnt.core
 object FacadeMath {
 	enum class Material { MASONRY_CRACKABLE, MASONRY_FRAGILE, WOOD_FIXTURE, OTHER }
 	enum class Damage { NONE, CRACK, REMOVE }
+	data class Edit<P, S>(val pos: P, val state: S)
+
+	fun fitsSweepBudget(processed: Int, edits: Int, cap: Int): Boolean =
+		processed >= 0 && edits > 0 && cap >= 0 && processed + edits <= cap
+
+	/** Apply a paired edit mate-first; tolerate neighbor updates that already applied either replacement. */
+	fun <P, S> writePair(
+		primary: Edit<P, S>,
+		mate: Edit<P, S>?,
+		replacement: (S) -> S,
+		write: (P, S) -> Boolean,
+		isApplied: (P, S) -> Boolean,
+	): Int? {
+		if (mate == null) {
+			val target = replacement(primary.state)
+			return if (write(primary.pos, target) || isApplied(primary.pos, target)) 1 else null
+		}
+
+		val mateTarget = replacement(mate.state)
+		if (!write(mate.pos, mateTarget) && !isApplied(mate.pos, mateTarget)) return null
+		val primaryTarget = replacement(primary.state)
+		if (write(primary.pos, primaryTarget) || isApplied(primary.pos, primaryTarget)) return 2
+
+		// A failed primary write must not leave the already-removed mate detached.
+		val restored = write(mate.pos, mate.state) || isApplied(mate.pos, mate.state)
+		check(restored) { "Could not restore paired facade block after failed write" }
+		return null
+	}
 
 	fun material(path: String): Material = when {
 		path == "stone_bricks" || path == "deepslate_bricks" || path == "nether_bricks" ||
