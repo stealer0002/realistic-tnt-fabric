@@ -41,6 +41,7 @@ object ShockwaveRenderer {
 			BindGroupLayout.builder()
 				.withUniform("InSampler", UniformType.COMBINED_IMAGE_SAMPLER)
 				.withUniform("DepthSampler", UniformType.COMBINED_IMAGE_SAMPLER)
+				.withUniform("OpaqueDepthSampler", UniformType.COMBINED_IMAGE_SAMPLER)
 				.withUniform("ShockwaveUniforms", UniformType.UNIFORM_BUFFER)
 				.build()
 		)
@@ -64,6 +65,55 @@ object ShockwaveRenderer {
 	private var scratchFormat: GpuFormat? = null
 	private var uboRing: MappableRingBuffer? = null
 
+	private var opaqueDepth: GpuTexture? = null
+	private var opaqueView: GpuTextureView? = null
+	private var depthSource: GpuTexture? = null
+	private var depthCaptureFailed = false
+	private var capturedThisFrame = false
+
+	@JvmStatic
+	fun beginFrame() { capturedThisFrame = false }
+
+	@JvmStatic
+	fun needsOpaqueDepth(): Boolean {
+		val level = Minecraft.getInstance().level ?: return false
+		return !depthCaptureFailed && compiledReady && ClientBlastManager.hasActiveBlasts(level.dimension().identifier().toString())
+	}
+
+	@JvmStatic
+	fun captureOpaqueDepth(target: com.mojang.blaze3d.pipeline.RenderTarget) {
+		try {
+			copyOpaqueDepth(target)
+		} catch (e: RuntimeException) {
+			releaseOpaqueDepth()
+			depthCaptureFailed = true
+			RealisticTnt.LOGGER.warn("Opaque depth capture unavailable; using final world depth until shader reload", e)
+		}
+	}
+
+	private fun copyOpaqueDepth(target: com.mojang.blaze3d.pipeline.RenderTarget) {
+		val source = target.getDepthTexture() ?: return
+		val device = RenderSystem.getDevice()
+		if (source !== depthSource) {
+			releaseOpaqueDepth()
+			opaqueDepth = device.createTexture("realistic_tnt:opaque_depth",
+				GpuTexture.USAGE_COPY_DST or GpuTexture.USAGE_TEXTURE_BINDING, source.format, target.width, target.height, 1, 1)
+			opaqueView = device.createTextureView(opaqueDepth!!)
+			depthSource = source
+		}
+		device.createCommandEncoder().copyTextureToTexture(source, opaqueDepth!!, 0, 0, 0, 0, 0, target.width, target.height)
+		capturedThisFrame = true
+	}
+
+	private fun releaseOpaqueDepth() {
+		opaqueView?.close()
+		opaqueDepth?.close()
+		opaqueView = null
+		opaqueDepth = null
+		depthSource = null
+		capturedThisFrame = false
+	}
+
 	private var failedLogged = false
 	private var compiledLogged = false
 
@@ -81,6 +131,7 @@ object ShockwaveRenderer {
 
 	@JvmStatic
 	fun onShadersReloaded() {
+		depthCaptureFailed = false
 		failedLogged = false
 		compiledLogged = false
 		compiledReady = false
@@ -118,7 +169,7 @@ object ShockwaveRenderer {
 		// (and its full-screen colour copy) is skipped entirely and vanilla clouds draw as usual.
 		val hasBlasts = ClientBlastManager.hasActiveBlasts(dimension)
 		val hasTsunamis = tuning.tsunamiShader && ClientBlastManager.hasActiveTsunamis(dimension)
-		if (!hasBlasts && !hasTsunamis) return
+		if (!hasBlasts && !hasTsunamis && ClientBlastManager.impactIntensity() * tuning.tntDistortion <= 0.001f) return
 
 		val compiled: CompiledRenderPipeline = try {
 			RenderSystem.getCompiledPipelineNullable(PIPELINE)
@@ -193,6 +244,10 @@ object ShockwaveRenderer {
 		val zZeroToOne = if (device.deviceInfo.isZZeroToOne) 1.0f else 0.0f
 		val tuning = BlastConfig.get()
 		val skyState = levelState.skyRenderState
+		val cloudProfile = IrisCloudCompat.snapshot(
+			levelState.cloudHeight,
+			skyState.skybox == DimensionType.Skybox.OVERWORLD,
+		)
 		val (sunX, sunY, sunZ) = if (skyState.skybox == DimensionType.Skybox.OVERWORLD) {
 			val a = skyState.sunAngle.toDouble()
 			Triple(-sin(a).toFloat(), cos(a).toFloat(), 0.0f)
@@ -231,8 +286,10 @@ object ShockwaveRenderer {
 				val v = slots[i]
 				builder.putVec4(v[0], v[1], v[2], v[3])
 			}
-			// CloudParams (vec4 #12): reserved, the volumetric weather clouds were removed (Claude M18)
-			builder.putVec4(0.0f, 0.0f, 0.0f, 0.0f)
+			// Shaderpack cloud displacement only runs when a profile can identify a safe layer.
+			val packSky = cloudProfile.layer?.isFinite() == true
+			builder.putVec4(ClientBlastManager.impactIntensity(), if (packSky) 1f else 0f,
+				if (packSky) cloudProfile.layer!! - camPos.y.toFloat() else 0f, 0f)
 			// Tsunami slots (vec4 #13..#34, 11 vec4 per slot)
 			for (slot in 0 until 2) {
 				val entry = activeWaves.getOrNull(slot)
@@ -290,6 +347,8 @@ object ShockwaveRenderer {
 			RenderSystem.bindDefaultUniforms(pass)
 			pass.setUniform("InSampler", dstView, samplers.getClampToEdge(FilterMode.LINEAR))
 			pass.setUniform("DepthSampler", depthView, samplers.getClampToEdge(FilterMode.NEAREST))
+			val opaque = if (capturedThisFrame && target.getDepthTexture() === depthSource) opaqueView else null
+			pass.setUniform("OpaqueDepthSampler", opaque ?: depthView, samplers.getClampToEdge(FilterMode.NEAREST))
 			pass.setUniform("ShockwaveUniforms", ubo)
 			pass.draw(3, 1, 0, 0)
 		}
@@ -316,6 +375,7 @@ object ShockwaveRenderer {
 
 	@JvmStatic
 	fun close() {
+		releaseOpaqueDepth()
 		scratchView?.close()
 		scratchView = null
 		scratchTex?.close()

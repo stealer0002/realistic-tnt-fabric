@@ -27,6 +27,31 @@ import java.lang.ref.WeakReference
 import java.util.concurrent.ConcurrentHashMap
 
 object WorldOps {
+
+	/** Nearby solid terrain between the listener and the blast, sampled at eye height. */
+	fun hasBlastCover(entity: Entity, center: DoubleArray, optical: Boolean = false): Boolean {
+		val level = entity.level()
+		val eye = entity.eyePosition
+		val delta = net.minecraft.world.phys.Vec3(center[0], center[1], center[2]).subtract(eye)
+		val length = delta.length()
+		if (length <= 0.75) return false
+		val end = eye.add(delta.scale(minOf(24.0, length - 0.75) / length))
+		val startPos = BlockPos.containing(eye)
+		val endPos = BlockPos.containing(end)
+		for (cx in (minOf(startPos.x, endPos.x) shr 4)..(maxOf(startPos.x, endPos.x) shr 4))
+			for (cz in (minOf(startPos.z, endPos.z) shr 4)..(maxOf(startPos.z, endPos.z) shr 4))
+				if (!level.hasChunk(cx, cz)) return false
+		val ray = object : net.minecraft.world.level.ClipContext(eye, end,
+			net.minecraft.world.level.ClipContext.Block.COLLIDER, net.minecraft.world.level.ClipContext.Fluid.NONE, entity) {
+			override fun getBlockShape(state: BlockState, world: net.minecraft.world.level.BlockGetter, pos: BlockPos): net.minecraft.world.phys.shapes.VoxelShape {
+				if (optical && BlastMath.isWindowGlass(BuiltInRegistries.BLOCK.getKey(state.block).path))
+					return net.minecraft.world.phys.shapes.Shapes.empty()
+				return super.getBlockShape(state, world, pos)
+			}
+		}
+		return level.clip(ray).type == net.minecraft.world.phys.HitResult.Type.BLOCK
+	}
+
 	private val debugEnabled: Boolean = System.getenv("REALISTIC_TNT_DEBUG") != null
 
 	val debugOn: Boolean get() = debugEnabled

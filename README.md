@@ -114,7 +114,7 @@
 
 ## 🎨 Shaderpack compatibility
 
-Works with **Iris** shaderpacks. Tested with Iris `1.11.7` + Sodium `0.9.2` and the Bliss shaderpack.
+Works with **Iris** shaderpacks. Cloud sky displacement has pack-specific reference-height profiles for several packs; testing covers the stated pack versions, not every variant. See [0.1.3 development notes](docs/README-0.1.3.md) for effective default modes and heights.
 
 - Since **0.1.1**, the mushroom cloud, fireball and shock rings stay locked to the world while you walk with a shaderpack on, because view bobbing is now handled correctly.
 - Use Sodium `0.9.2`: Sodium `0.9.3` refuses to load next to Iris `≤ 1.12.0`.

@@ -1,5 +1,8 @@
 package dev.realistictnt
 
+import net.minecraft.world.level.block.AbstractCandleBlock
+import net.minecraft.world.level.block.CampfireBlock
+import net.minecraft.world.level.block.state.properties.BlockStateProperties
 import dev.realistictnt.core.BlastConfig
 import dev.realistictnt.core.BlastConstants
 import dev.realistictnt.core.BlastMath
@@ -1171,6 +1174,80 @@ object BlastDestruction {
 			.mapTo(HashSet()) { it.value }
 	}
 
+	private val facadeFixtures: Set<Block> by lazy {
+		BuiltInRegistries.BLOCK.entrySet().filter {
+			val id = it.key.identifier()
+			id.namespace == "minecraft" && (id.path in setOf("lantern", "soul_lantern", "flower_pot") ||
+				id.path.startsWith("potted_") || id.path.endsWith("_hanging_sign"))
+		}.mapTo(HashSet()) { it.value }
+	}
+
+	private data class ShardLanding(val pos: BlockPos, val tick: Long)
+	private val landings = java.util.WeakHashMap<ServerLevel, MutableList<ShardLanding>>()
+
+	fun tickShardSounds(level: ServerLevel) {
+		landings[level]?.removeAll { hit ->
+			if (hit.tick > level.gameTime) return@removeAll false
+			val p = hit.pos
+			val floor = level.chunkSource.getChunkNow(p.x shr 4, p.z shr 4)?.getBlockState(p)
+			if (floor != null && floor.fluidState.isEmpty && !floor.getCollisionShape(level, p).isEmpty)
+				level.playSound(null, p.x + 0.5, p.y + 1.0, p.z + 0.5, net.minecraft.sounds.SoundEvents.GLASS_BREAK,
+					net.minecraft.sounds.SoundSource.BLOCKS, 0.32f, 1.65f)
+			true
+		}
+	}
+
+	private fun facadePuff(level: ServerLevel, pos: BlockPos, dx: Double, dz: Double, state: BlockState) {
+		val step = if (kotlin.math.abs(dx) >= kotlin.math.abs(dz))
+			net.minecraft.core.Direction.fromAxisAndDirection(net.minecraft.core.Direction.Axis.X,
+				if (dx >= 0) net.minecraft.core.Direction.AxisDirection.POSITIVE else net.minecraft.core.Direction.AxisDirection.NEGATIVE)
+		else if (dz >= 0) net.minecraft.core.Direction.SOUTH else net.minecraft.core.Direction.NORTH
+		val outside = pos.relative(step)
+		val chunk = level.chunkSource.getChunkNow(outside.x shr 4, outside.z shr 4) ?: return
+		if (!chunk.getBlockState(outside).isAir) return
+		val x = outside.x + 0.5
+		val z = outside.z + 0.5
+		level.sendParticles(net.minecraft.core.particles.ParticleTypes.POOF, x, pos.y + 0.5, z, 4, 0.3, 0.2, 0.3, 0.04)
+		level.sendParticles(net.minecraft.core.particles.BlockParticleOption(net.minecraft.core.particles.ParticleTypes.BLOCK, state),
+			x, pos.y + 0.3, z, 5, 0.25, 0.1, 0.25, 0.03)
+		val queue = landings.getOrPut(level) { mutableListOf() }
+		if (queue.size >= 64) return
+		for (drop in 1..96) {
+			val below = outside.below(drop)
+			if (below.y < level.minY) break
+			val floor = chunk.getBlockState(below)
+			if (!floor.fluidState.isEmpty) break
+			if (!floor.getCollisionShape(level, below).isEmpty) {
+				queue.add(ShardLanding(below, level.gameTime + sqrt(drop * 25.0).toLong()))
+				break
+			}
+		}
+	}
+
+	// Read the live state so retries of a budget-limited shell are idempotent.
+	private fun canReactToGust(state: BlockState): Boolean = when {
+		state.block is AbstractCandleBlock || state.block is CampfireBlock -> state.getValue(BlockStateProperties.LIT)
+		state.block is net.minecraft.world.level.block.TrapDoorBlock && state.`is`(BlockTags.WOODEN_TRAPDOORS) -> !state.getValue(BlockStateProperties.OPEN) &&
+			!state.getValue(BlockStateProperties.POWERED) && !state.getValue(BlockStateProperties.WATERLOGGED)
+		else -> false
+	}
+
+	private fun gustReaction(level: ServerLevel, state: BlockState, pos: Int3, showEffect: Boolean): Boolean {
+		val hatch = state.`is`(BlockTags.WOODEN_TRAPDOORS)
+		val changed = if (hatch) state.setValue(BlockStateProperties.OPEN, true)
+			else state.setValue(BlockStateProperties.LIT, false)
+		if (!WorldOps.setBlockLoadSafe(level, pos.x, pos.y, pos.z, changed)) return false
+		if (showEffect) {
+			val x = pos.x + 0.5
+			val y = pos.y + 0.65
+			val z = pos.z + 0.5
+			if (!hatch) level.sendParticles(net.minecraft.core.particles.ParticleTypes.SMOKE, x, y, z, 3, 0.12, 0.08, 0.12, 0.02)
+			val sound = if (hatch) net.minecraft.sounds.SoundEvents.WOODEN_TRAPDOOR_OPEN else net.minecraft.sounds.SoundEvents.FIRE_EXTINGUISH
+			level.playSound(null, x, y, z, sound, net.minecraft.sounds.SoundSource.BLOCKS, 0.4f, 1.1f)
+		}
+		return true
+	}
+
 	private fun isWindow(state: BlockState): Boolean = state.block in windowBlocks
 
 	/**
@@ -1194,9 +1271,9 @@ object BlastDestruction {
 		// A column closer than this (in 2D) has no block at least `from` away, at any height.
 		val innerFlat = sqrt(max(0.0, from2 - dyMax * dyMax))
 		val chunkSource = level.chunkSource
-		val air = Blocks.AIR.defaultBlockState()
 		var broken = 0
 		var fx = 0
+		var puffs = 0
 		val minCx = floor((cx - to) / 16.0).toInt()
 		val maxCx = floor((cx + to) / 16.0).toInt()
 		val minCz = floor((cz - to) / 16.0).toInt()
@@ -1222,7 +1299,7 @@ object BlastDestruction {
 					if (near2 + nearY * nearY > to2) continue
 					val farY = max(kotlin.math.abs(sy0 - cy), kotlin.math.abs(sy0 + 16.0 - cy))
 					if (farX * farX + farZ * farZ + farY * farY < from2) continue
-					if (!section.getStates().maybeHas { isWindow(it) }) continue
+					if (!section.getStates().maybeHas { isWindow(it) || it.block in facadeFixtures || canReactToGust(it) }) continue
 					val baseY = sy0.toInt()
 					for (ly in 0 until 16) {
 						val y = baseY + ly
@@ -1232,18 +1309,33 @@ object BlastDestruction {
 							val dz = z + 0.5 - cz
 							for (lx in 0 until 16) {
 								val state = section.getBlockState(lx, ly, lz)
-								if (!isWindow(state)) continue
+								if (state.isAir) continue
+								val glass = isWindow(state)
+								val fixture = state.block in facadeFixtures
+								if (!glass && !fixture && !canReactToGust(state)) continue
 								val x = chx * 16 + lx
 								val dx = x + 0.5 - cx
 								val d2 = dx * dx + dy * dy + dz * dz
 								if (d2 <= from2 || d2 > to2) continue
 								val pos = Int3(x, y, z)
 								if (!BlastMath.glassShatters(pos, blast.seed, sqrt(d2), range)) continue
+								if (!glass && !fixture) {
+									if (gustReaction(level, state, pos, fx < BlastConstants.GLASS_FX_PER_TICK)) {
+										fx++
+										if (++broken >= BlastConstants.GLASS_PER_TICK) return from
+									}
+									continue
+								}
+								if (!glass && BlastMath.unit(BlastMath.mix(pos, blast.id.toULong()), 1uL) > 0.24) continue
+								if (!WorldOps.setBlockLoadSafe(level, x, y, z, state.fluidState.createLegacyBlock())) continue
+								if (glass && puffs < 4 && BlastMath.unit(BlastMath.mix(pos, blast.id.toULong()), 2uL) < 0.09) {
+									facadePuff(level, BlockPos(x, y, z), dx, dz, state)
+									puffs++
+								}
 								if (fx < BlastConstants.GLASS_FX_PER_TICK) {
 									level.levelEvent(LevelEvent.PARTICLES_DESTROY_BLOCK, BlockPos(x, y, z), Block.getId(state))
 									fx++
 								}
-								WorldOps.setBlockLoadSafe(level, x, y, z, air)
 								if (++broken >= BlastConstants.GLASS_PER_TICK) {
 									WorldOps.debug { "glass: blast=${blast.id} hit the per-tick cap at r=%.1f..%.1f".format(from, to) }
 									return from
@@ -1284,7 +1376,10 @@ object BlastDestruction {
 			reached.add(id)
 			val kind = WorldOps.entityKind(entity)
 			if (!BlastMath.feelsShockwave(kind)) continue
-			val (damage, push) = BlastMath.shockEffect(dist, blast.yieldTnt, blast.size) ?: continue
+			val (rawDamage, rawPush) = BlastMath.shockEffect(dist, blast.yieldTnt, blast.size) ?: continue
+			val covered = entity is LivingEntity && WorldOps.hasBlastCover(entity, blast.center)
+			val damage = if (covered) rawDamage * 0.25f else rawDamage
+			val push = if (covered) rawPush * 0.2 else rawPush
 			if (damage >= 0.5f) {
 				val cooldown = entity.invulnerableTime
 				entity.invulnerableTime = 0
@@ -1301,6 +1396,9 @@ object BlastDestruction {
 			entity.push(v[0], v[1], v[2])
 			if (entity is ServerPlayer) {
 				entity.connection.send(ClientboundSetEntityMotionPacket(entity))
+				if (!entity.isSpectator && net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking.canSend(entity, ShockImpactPayload.TYPE)) {
+					net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking.send(entity, ShockImpactPayload((push / 3.9).toFloat().coerceIn(0f, 1f)))
+				}
 			}
 		}
 		return reached

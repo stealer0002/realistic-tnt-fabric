@@ -1,6 +1,7 @@
 package dev.realistictnt.client
 
 import dev.realistictnt.BlastPuffPayload
+import dev.realistictnt.ShockImpactPayload
 import dev.realistictnt.BlastSpawnPayload
 import dev.realistictnt.BlastSyncPayload
 import dev.realistictnt.TsunamiSyncPayload
@@ -20,6 +21,9 @@ object RealisticTntClient : ClientModInitializer {
 		RangeSelectItemModelProperties.ID_MAPPER.put(DetonatorGpsProperty.ID, DetonatorGpsProperty.MAP_CODEC)
 		RangeSelectItemModelProperties.ID_MAPPER.put(DetonatorDangerProperty.ID, DetonatorDangerProperty.MAP_CODEC)
 		HudElementRegistry.attachElementAfter(VanillaHudElements.HOTBAR, DetonatorHud.ID, DetonatorHud)
+		ClientPlayNetworking.registerGlobalReceiver(ShockImpactPayload.TYPE) { payload, context ->
+			context.client().execute { ClientBlastManager.onShockImpact(payload.strength) }
+		}
 		ClientPlayNetworking.registerGlobalReceiver(BlastSpawnPayload.TYPE) { payload, context ->
 			context.client().execute {
 				ClientBlastManager.onBlastSpawn(context.client(), payload)

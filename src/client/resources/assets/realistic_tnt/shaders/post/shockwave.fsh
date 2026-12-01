@@ -5,6 +5,7 @@
 
 uniform sampler2D InSampler;
 uniform sampler2D DepthSampler;
+uniform sampler2D OpaqueDepthSampler;
 
 layout(std140) uniform ShockwaveUniforms {
     mat4 ViewRotMat;
@@ -22,7 +23,7 @@ layout(std140) uniform ShockwaveUniforms {
     vec4 Blast1Meta;
     vec4 Blast2PosAge;
     vec4 Blast2Meta;
-    vec4 CloudParams;         // reserved (the volumetric weather clouds were removed in Claude M18)
+    vec4 ImpactParams;        // x = local shock impulse after cover and time decay
     vec4 Tsunami0PosAge;      // xyz = center - cameraPos (y = seaLevel - camY), w = ageSecs
     vec4 Tsunami0Params;      // x = peakHeight, y = speed, z = startRadius, w = travelDist
     vec4 Tsunami0Meta;        // x = thickness, y = seed, z = shaderEnabled, w = fade (0 = empty, 1 = full)
@@ -62,6 +63,7 @@ struct TntBlast {
     float s;
     float seed;
     float grounded;
+    float flashVisibility;
     // Claude M17: radius of the shock ring, clocked on server ticks and held at the real destruction.
     float front;
 };
@@ -88,21 +90,27 @@ float tnt_fall(float lo, float hi, float x) {
     return 1.0 - smoothstep(lo, hi, x);
 }
 
-float tnt_hash(vec3 p) {
-    vec3 q = fract(p * vec3(0.1031, 0.1030, 0.0973));
-    q = q + vec3(dot(q, q.yxz + vec3(33.33)));
-    return fract((q.x + q.y) * q.z);
+// Four lattice corners at the same Z. Share the fractional coordinates
+// across corners and both Z planes of the trilinear interpolation.
+vec4 tnt_hash_plane(vec4 x, vec4 y, float z) {
+    vec4 d = x * (y + 33.33) + y * (x + 33.33) + z * (z + 33.33);
+    return fract(((x + d) + (y + d)) * (z + d));
 }
 
 float tnt_noise(vec3 p) {
     vec3 i = floor(p);
+    const vec3 scale = vec3(0.1031, 0.1030, 0.0973);
+    vec3 lo = fract(i * scale);
+    vec3 hi = fract((i + 1.0) * scale);
+    vec4 x = vec4(lo.x, hi.x, lo.x, hi.x);
+    vec4 y = vec4(lo.yy, hi.yy);
+    vec4 a = tnt_hash_plane(x, y, lo.z);
+    vec4 b = tnt_hash_plane(x, y, hi.z);
     vec3 f = fract(p);
-    vec3 u = f * f * (vec3(3.0) - 2.0 * f);
-    float x00 = mix(tnt_hash(i), tnt_hash(i + vec3(1.0, 0.0, 0.0)), u.x);
-    float x10 = mix(tnt_hash(i + vec3(0.0, 1.0, 0.0)), tnt_hash(i + vec3(1.0, 1.0, 0.0)), u.x);
-    float x01 = mix(tnt_hash(i + vec3(0.0, 0.0, 1.0)), tnt_hash(i + vec3(1.0, 0.0, 1.0)), u.x);
-    float x11 = mix(tnt_hash(i + vec3(0.0, 1.0, 1.0)), tnt_hash(i + vec3(1.0, 1.0, 1.0)), u.x);
-    return mix(mix(x00, x10, u.y), mix(x01, x11, u.y), u.z);
+    vec3 u = f * f * (3.0 - 2.0 * f);
+    vec2 nearRow = mix(a.xz, a.yw, u.x);
+    vec2 farRow = mix(b.xz, b.yw, u.x);
+    return mix(mix(nearRow.x, nearRow.y, u.y), mix(farRow.x, farRow.y, u.y), u.z);
 }
 
 // Dual-lobe Henyey-Greenstein phase (forward silver lining + a little back-scatter), normalised to ~1.
@@ -152,6 +160,25 @@ vec3 tnt_eye() {
     return (InvViewRotMat * vec4(e.xyz / e.w, 1.0)).xyz;
 }
 
+// Validate only the bilinear sky-warp footprint. OpaqueDepthSampler falls back
+// to raw depth when no pre-translucency copy is available; equality is valid.
+bool skyFootprint(vec2 uv) {
+    vec2 size = max(ResolutionAndConfig.xy, vec2(1.0));
+    vec2 texelPos = uv * size - 0.5;
+    ivec2 base = ivec2(floor(texelPos));
+    ivec2 limit = ivec2(size) - ivec2(1);
+    if (any(lessThan(base, ivec2(0))) || any(greaterThan(base + ivec2(1), limit))) return false;
+    for (int y = 0; y <= 1; y++) {
+        for (int x = 0; x <= 1; x++) {
+            ivec2 p = base + ivec2(x, y);
+            float raw = texelFetch(DepthSampler, p, 0).r;
+            float opaque = texelFetch(OpaqueDepthSampler, p, 0).r;
+            if (abs(raw - opaque) > 0.00002 || raw > 0.0001 || opaque > 0.0001) return false;
+        }
+    }
+    return true;
+}
+
 float tnt_scale(float size) {
     return sqrt(max(size / TNT_BASE_SIZE, 1.0));
 }
@@ -187,7 +214,8 @@ TntBlast tnt_blast(int k, vec3 eye) {
     b.t = a.w / tnt_scale(p.x);
     b.s = p.x;
     b.seed = p.y;
-    b.grounded = p.z;
+    b.grounded = mod(p.z, 2.0);
+    b.flashVisibility = p.z >= 2.0 ? 0.04 : 1.0;
     b.front = max(p.w - 1.0, 0.0);
     return b;
 }
@@ -225,6 +253,15 @@ vec3 tnt_shape(vec3 q, TntBlast b, TntCloud cl, int octaves) {
     float torus = length(tube * vec2(1.0, 1.08)) / (cl.rc * 0.49);
     float e = mix(ball, torus, cl.vortex);
 
+    float br = b.s * (0.5 + 0.7 * cl.grow);
+    float be = length(vec3(q.x, q.y * 1.8, q.z)) / br;
+    // Noise can lower puff by at most 0.7. Outside all four envelopes
+    // density is zero even at maximum displacement, so skip warp and fBm.
+    if (ball > 1.751 && be > 1.701 &&
+        (cl.mushroom == 0.0 || (e > 1.751 &&
+         (rr > cl.rs * 2.661 || q.y < -0.401 || q.y > cl.yc + cl.rc * 0.1)))) {
+        return vec3(0.0);
+    }
     vec2 turned = vec2(dot(tube, vec2(cl.roll.x, -cl.roll.y)), dot(tube, cl.roll.yx));
     vec2 unit = q.xz / max(rr, 0.001 * b.s);
     float weight = 0.5 * cl.vortex * tnt_fall(1.0, 1.65, torus) * smoothstep(0.03, 0.2, rr / cl.rc);
@@ -239,8 +276,6 @@ vec3 tnt_shape(vec3 q, TntBlast b, TntCloud cl, int octaves) {
     float cap = tnt_fall(0.55, 1.05, e + puff) * (0.6 + 0.6 * n) * cl.mushroom;
     float span = smoothstep(-0.4, 0.5, q.y) * tnt_fall(cl.yc - cl.rc * 0.4, cl.yc + cl.rc * 0.1, q.y);
     float stem = tnt_fall(cl.rs * 0.8, cl.rs * 1.4, rr + puff * cl.rs * 1.8) * span * 0.8 * cl.mushroom;
-    float br = b.s * (0.5 + 0.7 * cl.grow);
-    float be = length(vec3(q.x, q.y * 1.8, q.z)) / br;
     float low = tnt_fall(0.75, 1.0, be + puff) * 0.75 * exp(-b.t / 5.0);
     float fireball = tnt_fall(0.55, 1.05, ball + puff) * (0.6 + 0.6 * n) * exp(-burn / 0.85);
     float density = max(max(cap, stem), max(low, fireball));
@@ -288,6 +323,11 @@ vec4 tnt_march(vec3 dir, float max_dist, TntBlast b, float jitter) {
     float crown = cl.yc + cl.rc * 0.85;
     float radius = max(crown * 0.5, cl.rc * 1.2) + b.s * 0.6;
     vec3 centre = b.c + vec3(0.0, crown * 0.5, 0.0);
+    float drift = cl.mushroom * smoothstep(1.5, 10.0, b.t) * b.s * 0.45;
+    // The shear ranges from zero at the base to drift at the cap.
+    // Center the bounding sphere halfway along that displacement.
+    centre.xz += vec2(0.8, 0.6) * (0.5 * drift);
+    radius += 0.5 * drift;
     float along = dot(centre, dir);
     float h = along * along - dot(centre, centre) + radius * radius;
     if (h <= 0.0) {
@@ -300,7 +340,10 @@ vec4 tnt_march(vec3 dir, float max_dist, TntBlast b, float jitter) {
         return vec4(0.0);
     }
     int detail = int(round(SunDirAndDetail.w));
-    int count = 16 + 8 * detail;
+    int maxSteps = 16 + 8 * detail;
+    // Short chords (silhouette or terrain occlusion) need fewer samples
+    // to maintain the same spatial resolution as rays across the cloud.
+    int count = int(clamp(ceil(float(maxSteps) * (t1 - t0) / (radius * 1.25)), 8.0, float(maxSteps)));
     int primaryOct = (detail >= 2) ? 4 : 3;
     float dt = (t1 - t0) / float(count);
     float sigma = 1.5 / (1.0 + b.t * 0.3) * tnt_fall(TNT_LIFE * 0.45, TNT_LIFE, b.t);
@@ -326,6 +369,7 @@ vec4 tnt_march(vec3 dir, float max_dist, TntBlast b, float jitter) {
     for (int i = 0; i < count; i++) {
         float tt = t0 + (float(i) + jitter) * dt;
         vec3 q = dir * tt - b.c;
+        q.xz -= vec2(0.8, 0.6) * drift * smoothstep(0.0, cl.yc + cl.rc, q.y);
         if (q.y < minY || q.y > maxY || dot(q.xz, q.xz) > maxR2) {
             continue;
         }
@@ -904,6 +948,29 @@ vec4 tnt_tsunami_march(vec3 dir, float scene_dist, vec3 eye, float jitter, out f
     return best;
 }
 
+// Shaderpacks composite their weather into the sky before this pass. Backtrack
+// the displaced cloud sample on a world-anchored plane. A depth check at both
+// ends prevents sweeping roofs, terrain or the player's surroundings into the sky.
+vec2 packCloudOffset(vec3 dir, vec3 eye, TntBlast b) {
+    if (abs(dir.y) < 0.001) return vec2(0.0);
+    float t = (ImpactParams.z - eye.y) / dir.y;
+    if (t <= 1.0) return vec2(0.0);
+    vec3 point = dir * t;
+    vec3 center = b.c + vec3(0.0, b.grounded > 0.5 ? 0.5 : 0.45 * b.s, 0.0);
+    vec3 delta = point - center;
+    float dist = length(delta);
+    float reach = 3.75 * b.s;
+    float width = max(16.0, 0.65 * b.s);
+    float behind = b.front - dist;
+    if (dist >= reach || behind <= 0.0 || behind >= 3.0 * width) return vec2(0.0);
+    float pulse = smoothstep(0.0, width, behind) * (1.0 - smoothstep(width, 3.0 * width, behind));
+    float strength = min(48.0, b.s * 0.26) * (1.0 - smoothstep(0.45 * reach, reach, dist));
+    vec3 source = point + eye - delta * (pulse * strength / max(dist, 1.0));
+    vec4 projected = ProjMat * (ViewRotMat * vec4(source, 1.0));
+    if (projected.w <= 0.0) return vec2(0.0);
+    return clamp(0.5 + 0.5 * projected.xy / projected.w - texCoord, vec2(-0.075), vec2(0.075));
+}
+
 void main() {
     vec4 baseColor = texture(InSampler, texCoord);
     bool busy = false;
@@ -913,7 +980,8 @@ void main() {
         }
     }
     bool anyTsunami = tnt_tsunami_live(0) || tnt_tsunami_live(1);
-    if (!busy && !anyTsunami) {
+    float hit = clamp(ImpactParams.x * ResolutionAndConfig.w, 0.0, 1.0);
+    if (!busy && !anyTsunami && hit <= 0.001) {
         fragColor = baseColor;
         return;
     }
@@ -929,21 +997,34 @@ void main() {
         scene_dist = length(tnt_view_position(texCoord, rawDepth) - eye);
     }
 
+    float opaqueDepth = busy ? texture(OpaqueDepthSampler, texCoord).r : rawDepth;
+    bool translucent = rawDepth > opaqueDepth + 0.000001;
+    float blastDist = translucent ? (opaqueDepth > 0.0001
+        ? length(tnt_view_position(texCoord, opaqueDepth) - eye) : 1.0e6) : scene_dist;
+
     vec2 offset = vec2(0.0);
     float crest = 0.0;
     vec2 haze = vec2(0.0);
+    vec2 cloudOffset = vec2(0.0);
     for (int k = 0; k < 3; k++) {
         if (tnt_live(k)) {
             TntBlast b = tnt_blast(k, eye);
             vec3 bend = tnt_shock(texCoord, dir, scene_dist, ground, b, eye);
             haze += tnt_heat_haze(dir, scene_dist, b);
+            if (ImpactParams.y > 0.5 && ResolutionAndConfig.w > 0.0001 && !ground) {
+                cloudOffset += packCloudOffset(dir, eye, b) * ResolutionAndConfig.w;
+            }
             offset += bend.xy;
             crest += bend.z;
         }
     }
 
     vec3 colour = baseColor.rgb;
-    vec2 heated_uv = texCoord - haze;
+    vec2 heated_uv = texCoord - haze - (texCoord - 0.5) * (0.024 * hit);
+    if (dot(cloudOffset, cloudOffset) > 1e-12) {
+        vec2 sampleUV = heated_uv + cloudOffset;
+        if (skyFootprint(texCoord) && skyFootprint(sampleUV)) heated_uv = sampleUV;
+    }
     if (crest > 0.001) {
         vec2 lo = vec2(0.001);
         vec2 hi = vec2(0.999);
@@ -951,7 +1032,7 @@ void main() {
         float green = texture(InSampler, clamp(heated_uv - offset, lo, hi)).g;
         float blue = texture(InSampler, clamp(heated_uv - offset * 1.18, lo, hi)).b;
         colour = vec3(red, green, blue) + vec3(0.92, 0.96, 1.0) * (crest * 0.08);
-    } else if (dot(haze, haze) > 1e-12) {
+    } else if (hit > 0.001 || dot(haze, haze) > 1e-12 || dot(cloudOffset, cloudOffset) > 1e-12) {
         colour = texture(InSampler, clamp(heated_uv, vec2(0.0), vec2(1.0))).rgb;
     }
 
@@ -979,30 +1060,36 @@ void main() {
             }
             if (flashCfg > 0.0001) {
                 float far = length(b.c) / (b.s * 15.0);
-                float intensity = flashCfg / (1.0 + far * far);
+                float intensity = b.flashVisibility * flashCfg / (1.0 + far * far);
                 flash = max(flash, intensity * (0.95 * exp(-b.t / 0.11) + 0.18 * exp(-b.t / 0.28)));
                 afterimage = max(afterimage, intensity * smoothstep(0.04, 0.36, b.age) * exp(-b.age / 1.30));
             }
 
-            float vapor = tnt_vapor(dir, scene_dist, b);
+            vec3 beforeBlast = colour;
+            float vapor = tnt_vapor(dir, blastDist, b);
             colour = mix(colour, vec3(0.92, 0.96, 1.0), vapor);
             if (b.grounded > 0.5) {
-                vec4 dust = tnt_dust(dir, scene_dist, b, jitter);
+                vec4 dust = tnt_dust(dir, blastDist, b, jitter);
                 colour = colour * (1.0 - dust.a) + dust.rgb;
             }
-            vec4 ring_far = tnt_ring(dir, scene_dist, b, jitter, false);
+            vec4 ring_far = tnt_ring(dir, blastDist, b, jitter, false);
             colour = colour * (1.0 - ring_far.a) + ring_far.rgb;
-            vec4 cloud = tnt_march(dir, scene_dist, b, jitter);
+            vec4 cloud = tnt_march(dir, blastDist, b, jitter);
             colour = colour * (1.0 - cloud.a) + cloud.rgb;
-            vec4 ring_near = tnt_ring(dir, scene_dist, b, jitter, true);
+            vec4 ring_near = tnt_ring(dir, blastDist, b, jitter, true);
             colour = colour * (1.0 - ring_near.a) + ring_near.rgb;
 
             float along = dot(fire, dir);
             if (along > 0.0) {
-                float nearD = length(fire - dir * min(along, scene_dist));
+                float nearD = length(fire - dir * min(along, blastDist));
                 float r = cl.rc * 1.1;
                 float halo = glow * (1.0 - exp(-b.t / 0.03)) * 0.5 / (1.0 + nearD * nearD / (r * r));
                 colour += vec3(1.0, 0.55, 0.18) * (halo * halo * 1.6 + halo * 0.1);
+            }
+            if (translucent && length(b.c) > scene_dist) {
+                // Retain the window colour already composited by the world renderer.
+                vec3 transmission = mix(vec3(0.55), clamp(baseColor.rgb, 0.0, 1.0), 0.45);
+                colour = beforeBlast + (colour - beforeBlast) * transmission;
             }
         }
     }
@@ -1017,6 +1104,11 @@ void main() {
         float gain = exp2(2.55 * flash - min(afterimage, 1.0) * 1.30);
         vec3 exposedLinear = tnt_decode(colour) * gain + vec3(1.0, 0.94, 0.84) * (flash * 0.95);
         colour = clamp(tnt_encode(exposedLinear), vec3(0.0), vec3(1.0));
+    }
+    if (hit > 0.001) {
+        float edge = smoothstep(0.18, 0.68, length(texCoord - 0.5));
+        float luminance = dot(colour, vec3(0.2126, 0.7152, 0.0722));
+        colour = mix(colour, vec3(luminance), hit * 0.48) * (1.0 - 0.38 * edge * hit);
     }
     fragColor = vec4(colour, 1.0);
 }

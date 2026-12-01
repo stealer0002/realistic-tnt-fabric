@@ -321,6 +321,7 @@ object BlastEngine {
 	fun followedTntIds(): Set<Int> = FuseController.followedTntIds()
 
 	fun onLevelTick(level: ServerLevel, deadlineNs: Long = System.nanoTime() + BlastConstants.TOTAL_MOD_TICK_BUDGET_NS) {
+		BlastDestruction.tickShardSounds(level)
 		val dimension = WorldOps.dimensionId(level)
 		val tuning = BlastConfig.get()
 		val active = mutableListOf<BlastState>()

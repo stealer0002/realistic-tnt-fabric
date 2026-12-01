@@ -5,6 +5,8 @@
 	"client": [
 		"CameraShakeMixin",
 		"GameRendererMixin",
+		"OpaqueDepthMixin",
+		"CloudWaveMixin",
 		"ShaderManagerMixin",
 		"SoundEngineMixin"
 	],

@@ -18,6 +18,7 @@ data class ShownBlast(
 	val grounded: Boolean,
 	/** Claude M17: radius of the visible shock ring (server-synced); negative = derive from age. */
 	val front: Float = -1.0f,
+	val flashCovered: Boolean = false,
 )
 
 data class SoundCue(
@@ -135,7 +136,7 @@ object ClientEffectMath {
 			out[slot * 2 + 1] = floatArrayOf(
 				s.size,
 				s.seed,
-				if (s.grounded) 1.0f else 0.0f,
+				(if (s.grounded) 1.0f else 0.0f) + (if (s.flashCovered) 2.0f else 0.0f),
 				1.0f + front,
 			)
 		}

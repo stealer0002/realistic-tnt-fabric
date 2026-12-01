@@ -31,6 +31,9 @@ import net.minecraft.core.particles.ParticleOptions
 import net.minecraft.core.particles.ParticleTypes
 import net.minecraft.core.registries.BuiltInRegistries
 import net.minecraft.resources.Identifier
+import net.minecraft.world.level.ClipContext
+import net.minecraft.world.phys.HitResult
+import net.minecraft.world.phys.Vec3
 import net.minecraft.sounds.SoundSource
 import net.minecraft.world.level.block.state.BlockState
 import java.util.concurrent.CopyOnWriteArrayList
@@ -55,6 +58,7 @@ object ClientBlastManager {
 		var ticks: Int = 0,
 		var heard: Boolean = false,
 		var groundHeard: Boolean = false,
+		var flashCovered: Boolean = false,
 		var shockHeard: Boolean = false,
 		/** Ticks the blast was already old on the server when this client first learned of it. */
 		val lateTicks: Int = 0,
@@ -196,7 +200,25 @@ object ClientBlastManager {
 	@Volatile
 	private var effectiveNowNanos: Long = System.nanoTime()
 
+	private var impactAt = 0L
+	private var impactPeak = 0f
+
+	fun onShockImpact(strength: Float) {
+		if (!strength.isFinite() || strength <= 0f) return
+		val remaining = impactIntensity()
+		impactPeak = max(remaining, strength.coerceAtMost(1f))
+		impactAt = currentNanos(Minecraft.getInstance().isPaused)
+	}
+
+	fun impactIntensity(): Float {
+		if (impactPeak == 0f) return 0f
+		val age = (currentNanos(Minecraft.getInstance().isPaused) - impactAt) / 1.0e9f
+		val decay = (1f - age / (0.18f + 0.65f * impactPeak)).coerceIn(0f, 1f)
+		return impactPeak * decay * decay
+	}
+
 	fun clear() {
+		impactPeak = 0f
 		blasts.clear()
 		tsunamis.clear()
 		muffle = null
@@ -228,6 +250,7 @@ object ClientBlastManager {
 				b.clock.shift(delta)
 				b.lastSyncNanos += delta
 			}
+			impactAt += delta
 			lastAnySyncNanos += delta
 			muffle?.let { it.fromNanos += delta }
 			pauseStartNanos = null
@@ -267,6 +290,7 @@ object ClientBlastManager {
 			ticks = payload.ageTicks,
 			lateTicks = payload.ageTicks,
 		)
+		blast.flashCovered = client.player?.takeIf { it.level().dimension().identifier().toString() == blast.dimension }?.let { dev.realistictnt.WorldOps.hasBlastCover(it, blast.center, optical = true) } ?: false
 		blasts.add(blast)
 		if (!payload.isUpdate) AutoShot.onBlastSpawn(payload.blastId)
 
@@ -417,7 +441,7 @@ object ClientBlastManager {
 			if (b.dimension != dimension) continue
 
 			val base = b.shockCenter()
-			val dist = BlastMath.distance(playerPos, base).toFloat()
+			val dist = BlastMath.distance(playerPos, b.center).toFloat()
 			val front = b.visibleFront(now + 25_000_000L)
 			val shockSpeed = BlastMath.shockSpeed(b.size).toDouble()
 
@@ -445,7 +469,7 @@ object ClientBlastManager {
 				val pastSecs = (front - dist.toDouble()) / shockSpeed
 				if (b.lateTicks == 0 || pastSecs < 1.5) {
 					val arrivalCues = ClientEffectMath.shockArrivalCues(dist, b.size)
-					playCues(client, b, arrivalCues)
+					playEnvironmentalShock(client, b, arrivalCues)
 					applyMuffle(dist, b.size, now)
 					if (debugEnabled) {
 						RealisticTnt.LOGGER.info(
@@ -485,7 +509,46 @@ object ClientBlastManager {
 		}
 	}
 
-	private fun playCues(client: Minecraft, blast: ClientBlast, cues: List<SoundCue>) {
+	// Probe nearby geometry once on arrival. Keep the cost independent of blast radius.
+	private fun playEnvironmentalShock(client: Minecraft, blast: ClientBlast, cues: List<SoundCue>) {
+		if (cues.isEmpty()) return
+		val player = client.player ?: return
+		val level = client.level ?: return
+		val ear = player.eyePosition
+		val source = Vec3(blast.center[0], blast.center[1], blast.center[2])
+		val delta = source.subtract(ear)
+		val direction = delta.normalize()
+		fun trace(end: Vec3) = level.clip(ClipContext(ear, end, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, player))
+		val sheltered = dev.realistictnt.WorldOps.hasBlastCover(player, blast.center)
+		val direct = if (sheltered) cues.map { cue ->
+			when {
+				cue.inside -> cue
+				cue.sound.startsWith("realistic_tnt:blast.boom_") -> {
+					val gain = (1.0 - delta.length() / (16.0 * cue.volume.coerceAtLeast(1f))).coerceIn(0.0, 1.0)
+					cue.copy(inside = true, volume = (0.65 * gain).toFloat(), pitch = cue.pitch * 0.8f)
+				}
+				cue.sound.endsWith("crack") -> cue.copy(volume = cue.volume * 0.55f, pitch = cue.pitch * 0.82f)
+				else -> cue.copy(pitch = cue.pitch * 0.9f)
+			}
+		} else cues
+		playCues(client, blast, direct)
+
+		// A facade behind the listener returns a single, quieter reflection from that direction.
+		if (sheltered || delta.lengthSqr() < 1.0) return
+		val boom = cues.firstOrNull { it.sound.contains("blast.boom_") } ?: return
+		val wall = trace(ear.subtract(direction.scale(24.0)))
+		if (wall.type != HitResult.Type.BLOCK) return
+		val distance = ear.distanceTo(wall.location)
+		if (distance < 3.0) return
+		// The direct cue uses volume to encode its attenuation radius in blocks.
+		val directGain = (1.0 - delta.length() / (16.0 * boom.volume.coerceAtLeast(1f))).coerceIn(0.0, 1.0)
+		val echoGain = (0.36 * directGain / (1.0 + distance / 24.0)).toFloat()
+		if (echoGain < 0.01f) return
+		val echo = boom.copy(volume = echoGain, pitch = boom.pitch * 0.88f, delay = 2 + (distance / 4).toInt())
+		playCues(client, blast, listOf(echo), ear.add(wall.location.subtract(ear).normalize().scale(2.0)))
+	}
+
+	private fun playCues(client: Minecraft, blast: ClientBlast, cues: List<SoundCue>, origin: Vec3? = null) {
 		if (cues.isEmpty()) return
 		val soundManager = client.soundManager
 		val random = SoundInstance.createUnseededRandom()
@@ -500,9 +563,9 @@ object ClientBlastManager {
 				false,
 				0,
 				if (cue.inside) SoundInstance.Attenuation.NONE else SoundInstance.Attenuation.LINEAR,
-				if (cue.inside) 0.0 else blast.center[0],
-				if (cue.inside) 0.0 else blast.center[1],
-				if (cue.inside) 0.0 else blast.center[2],
+				if (cue.inside) 0.0 else origin?.x ?: blast.center[0],
+				if (cue.inside) 0.0 else origin?.y ?: blast.center[1],
+				if (cue.inside) 0.0 else origin?.z ?: blast.center[2],
 				cue.inside,
 			)
 			if (cue.delay <= 0) {
@@ -751,10 +814,31 @@ object ClientBlastManager {
 					size = b.size,
 					seed = b.seed,
 					grounded = b.ground != null,
+					flashCovered = b.flashCovered,
 					front = b.visibleFront(now).toFloat(),
 				)
 			}
 		return ClientEffectMath.slotsRelative(shown, camX, camY, camZ)
+	}
+
+	/** Append three center/front + size/envelope pairs to vanilla CloudInfo, in camera-relative blocks. */
+	@JvmStatic
+	fun writeCloudWaves(builder: com.mojang.blaze3d.buffers.Std140Builder, camera: Vec3) {
+		val dimension = Minecraft.getInstance().level?.dimension()?.identifier()?.toString()
+		val slots = if (dimension != null && blasts.isNotEmpty() && !IrisCloudCompat.active()) activeSlots(dimension, camera.x, camera.y, camera.z) else null
+		for (k in 0 until 3) {
+			val pos = slots?.get(k * 2)
+			val meta = slots?.get(k * 2 + 1)
+			if (pos == null || meta == null || meta[3] < 1f) {
+				builder.putVec4(0f, 0f, 0f, 0f)
+				builder.putVec4(0f, 0f, 0f, 0f)
+				continue
+			}
+			val centerY = pos[1] + if ((meta[2].toInt() and 1) == 0) meta[0] * 0.45f else 0.5f
+			builder.putVec4(pos[0], centerY, pos[2], meta[3] - 1f)
+			val life = BlastMath.lifeSecs(meta[0])
+			builder.putVec4(meta[0], ((life - pos[3]) / (life * 0.2f)).coerceIn(0f, 1f), 0f, 0f)
+		}
 	}
 
 	fun hasActiveTsunamis(dimension: String): Boolean {

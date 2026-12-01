@@ -29,6 +29,7 @@ public class GameRendererMixin {
 		index = 0
 	)
 	private Matrix4f realisticTnt$captureProjMatrix(Matrix4f proj) {
+		ShockwaveRenderer.beginFrame();
 		this.realisticTnt$lastLevelProj.set(proj);
 		return proj;
 	}

@@ -335,8 +335,19 @@ data class TsunamiSyncPayload(
 	}
 }
 
+/** One message to the player actually pushed, after cover attenuation. */
+data class ShockImpactPayload(val strength: Float) : CustomPacketPayload {
+	override fun type() = TYPE
+	companion object {
+		val TYPE = CustomPacketPayload.Type<ShockImpactPayload>(Identifier.fromNamespaceAndPath(RealisticTnt.MOD_ID, "shock_impact"))
+		val CODEC: StreamCodec<RegistryFriendlyByteBuf, ShockImpactPayload> = StreamCodec.of(
+			{ buf, hit -> buf.writeFloat(hit.strength) }, { buf -> ShockImpactPayload(buf.readFloat()) })
+	}
+}
+
 object ModNetworking {
 	fun init() {
+		PayloadTypeRegistry.clientboundPlay().register(ShockImpactPayload.TYPE, ShockImpactPayload.CODEC)
 		PayloadTypeRegistry.clientboundPlay().register(BlastSpawnPayload.TYPE, BlastSpawnPayload.CODEC)
 		PayloadTypeRegistry.clientboundPlay().register(BlastTrailsPayload.TYPE, BlastTrailsPayload.CODEC)
 		PayloadTypeRegistry.clientboundPlay().register(BlastPuffPayload.TYPE, BlastPuffPayload.CODEC)
