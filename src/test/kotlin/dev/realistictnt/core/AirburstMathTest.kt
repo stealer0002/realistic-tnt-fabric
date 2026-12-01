@@ -19,6 +19,14 @@ class AirburstMathTest {
 	}
 
 	@Test
+	fun onlyTheSameBlastModeCanMerge() {
+		assertTrue(BlastMath.sameAirburstMode(existing = false, incoming = false))
+		assertTrue(BlastMath.sameAirburstMode(existing = true, incoming = true))
+		assertFalse(BlastMath.sameAirburstMode(existing = false, incoming = true))
+		assertFalse(BlastMath.sameAirburstMode(existing = true, incoming = false))
+	}
+
+	@Test
 	fun airburstKeepsTheTopTwoTerrainLayersAtAnyColumnHeight() {
 		assertEquals(62, BlastMath.airburstSurfaceFloor(minBuildY = -64, surfaceHeight = 64))
 		assertEquals(-62, BlastMath.airburstSurfaceFloor(minBuildY = -64, surfaceHeight = -60))

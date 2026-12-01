@@ -57,6 +57,10 @@ object TntCommand {
 		val y = if (airburst) BlastMath.airburstPointY(loc.y) else loc.y
 		if (airburst) {
 			val burstPos = BlockPos.containing(loc.x, y, loc.z)
+			if (!level.isInWorldBounds(burstPos)) {
+				source.sendFailure(Component.literal("The airburst point is outside the world bounds."))
+				return 0
+			}
 			val burstSpace = level.getBlockState(burstPos)
 			if (!BlastMath.isClearAirburstPoint(burstSpace.isAir, burstSpace.fluidState.isEmpty) ||
 				!level.worldBorder.isWithinBounds(burstPos)

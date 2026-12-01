@@ -116,9 +116,10 @@ object BlastEngine {
 			BurialBlastEffects.onBuriedBlast(level, cell, clusterTopY, BlastMath.visualSize(added))
 		}
 		val deferVanillaFromSource = source is PrimedTnt
-		val existing = blasts.firstOrNull { BlastMath.joins(it, dimension, centerArr) }
+		val existing = blasts.firstOrNull {
+			BlastMath.sameAirburstMode(it.airburst, airburstMode) && BlastMath.joins(it, dimension, centerArr)
+		}
 		if (existing != null) {
-			existing.airburst = existing.airburst || airburstMode
 			existing.yieldTnt = min(existing.yieldTnt + added, BlastConstants.MAX_YIELD)
 			existing.size = BlastMath.visualSize(existing.yieldTnt)
 			existing.big = existing.big || existing.yieldTnt > BlastConstants.BIG_YIELD

@@ -161,6 +161,8 @@ object BlastMath {
 
 	fun isClearAirburstPoint(isAir: Boolean, fluidEmpty: Boolean): Boolean = isAir && fluidEmpty
 
+	fun sameAirburstMode(existing: Boolean, incoming: Boolean): Boolean = existing == incoming
+
 	fun airburstSurfaceFloor(minBuildY: Int, surfaceHeight: Int): Int =
 		max(minBuildY, surfaceHeight - BlastMath.AIRBURST_TERRAIN_DEPTH)
 
