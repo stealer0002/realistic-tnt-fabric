@@ -29,4 +29,12 @@ class WaveReactionsTest {
 		assertNull(WaveReactions.crossingInterval(32.0, 48.0))
 		assertNull(WaveReactions.crossingInterval(8.0, 4.0))
 	}
+
+	@Test
+	fun stagedEntityCandidatesRespectBothRemainingBudgets() {
+		assertEquals(8, WaveReactions.boundedCandidateLimit(64, 32))
+		assertEquals(5, WaveReactions.boundedCandidateLimit(5, 32))
+		assertEquals(3, WaveReactions.boundedCandidateLimit(64, 3))
+		assertEquals(0, WaveReactions.boundedCandidateLimit(0, 32))
+	}
 }

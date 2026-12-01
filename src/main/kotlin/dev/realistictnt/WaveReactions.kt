@@ -165,8 +165,10 @@ object WaveReactions {
 		var reacted = 0
 		val checkLimit = min(ENTITY_CHECKS_PER_TICK - checksBefore, ENTITY_CANDIDATES_PER_TYPE_SECTION)
 		val reactionLimit = ENTITY_REACTIONS_PER_TICK - reactionsBefore
+		val candidateLimit = boundedCandidateLimit(checkLimit, reactionLimit)
+		val candidates = ArrayList<T>(candidateLimit)
 		getter.get(EntityTypeTest.forClass(type), box, AbortableIterationConsumer { entity ->
-			if (checked >= checkLimit || reacted >= reactionLimit) return@AbortableIterationConsumer Continuation.ABORT
+			if (checked >= checkLimit || candidates.size >= candidateLimit) return@AbortableIterationConsumer Continuation.ABORT
 			checked++
 			if (entity.isRemoved || entity.id in followedTnt || entity.id in seen) return@AbortableIterationConsumer Continuation.CONTINUE
 			val entitySection = entity.blockPosition()
@@ -175,11 +177,17 @@ object WaveReactions {
 			val distance = BlastMath.distance(doubleArrayOf(entity.x, entity.y, entity.z), blast.center)
 			if (!crossed(sweep.from, sweep.to, distance)) return@AbortableIterationConsumer Continuation.CONTINUE
 			if (seen.size >= MAX_DEDUPED_ENTITIES_PER_BLAST) return@AbortableIterationConsumer Continuation.CONTINUE
-			seen.add(entity.id)
-			react(entity)
-			reacted++
+			candidates.add(entity)
 			Continuation.CONTINUE
 		})
+		// Reactions can remove entities (notably end crystals), so mutate only after iteration returns.
+		for (entity in candidates) {
+			if (seen.size >= MAX_DEDUPED_ENTITIES_PER_BLAST) break
+			if (seen.add(entity.id)) {
+				react(entity)
+				reacted++
+			}
+		}
 		return QueryResult(checked, reacted)
 	}
 
@@ -248,6 +256,9 @@ object WaveReactions {
 		BlastMath.tntWorth(net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(state.block).toString())
 
 	internal fun effectiveRange(front: Double): Double = min(front, MAX_REACTION_RANGE)
+
+	internal fun boundedCandidateLimit(remainingChecks: Int, remainingReactions: Int): Int =
+		min(ENTITY_CANDIDATES_PER_TYPE_SECTION, min(remainingChecks, remainingReactions)).coerceAtLeast(0)
 
 	internal fun crossingInterval(previousFront: Double, front: Double): Pair<Double, Double>? {
 		val from = effectiveRange(previousFront)
