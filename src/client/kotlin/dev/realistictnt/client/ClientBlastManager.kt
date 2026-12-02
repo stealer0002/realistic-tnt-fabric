@@ -862,7 +862,8 @@ object ClientBlastManager {
 					grounded = b.ground != null,
 					size = b.size,
 					ageSecs = b.ageSecs(nowNanos),
-					front = b.visibleFront(nowNanos).toFloat(),
+					// Clouds follow the airborne shock at its own speed instead of waiting for the server's carving front.
+					front = max(b.visibleFront(nowNanos).toFloat(), min(b.size * 7.5f, BlastMath.shockSpeed(b.size) * b.ageSecs(nowNanos))),
 				)
 			)
 		}
@@ -895,6 +896,9 @@ object ClientBlastManager {
 		return cloudScars.hasActiveScars(dimension, now)
 	}
 
+	/** QA only: hides the cloud push without touching the blasts, for same-frame A/B captures. */
+	@JvmField @Volatile var qaSuppressCloudWaves: Boolean = false
+
 	fun resolveCloudWaves(
 		dimension: String,
 		camX: Double,
@@ -902,6 +906,7 @@ object ClientBlastManager {
 		camZ: Double,
 		distortion: Float,
 	): CloudWaveSnapshot {
+		if (qaSuppressCloudWaves) return CloudWaveSnapshot.EMPTY
 		val now = currentNanos(Minecraft.getInstance().isPaused)
 		val prevDim = activeCloudDimension
 		if (prevDim != null && prevDim != dimension) {

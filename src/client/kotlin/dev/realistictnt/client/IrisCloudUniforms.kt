@@ -4,6 +4,7 @@ import dev.realistictnt.RealisticTnt
 import dev.realistictnt.core.BlastConfig
 import net.fabricmc.loader.api.FabricLoader
 import net.minecraft.client.Minecraft
+import net.minecraft.world.attribute.EnvironmentAttributes
 import org.joml.Vector4f
 import java.lang.reflect.Method
 import java.util.function.Supplier
@@ -28,6 +29,8 @@ object IrisCloudUniforms {
 	private var cachedSnapshot: CloudWaveSnapshot = CloudWaveSnapshot.EMPTY
 	private var cachedRealNanos: Long = 0L
 	private var consumedMask: Int = 0
+	private var cachedCamY: Double = 0.0
+	private var cachedCloudY: Double = DEFAULT_CLOUD_HEIGHT
 
 	private val irisApi: IrisUniformApi? by lazy(LazyThreadSafetyMode.PUBLICATION) {
 		if (!FabricLoader.getInstance().isModLoaded("iris")) {
@@ -85,6 +88,14 @@ object IrisCloudUniforms {
 			val level = client.level
 			val distortion = BlastConfig.get().tntDistortion
 			val camPos = client.gameRenderer?.mainCamera()?.position()
+			val camera = client.gameRenderer?.mainCamera()
+			cachedCamY = camPos?.y ?: 0.0
+			cachedCloudY = try {
+				(camera?.attributeProbe()?.getValue(EnvironmentAttributes.CLOUD_HEIGHT, 1.0f) as? Float)?.toDouble()
+					?.takeIf { it.isFinite() } ?: DEFAULT_CLOUD_HEIGHT
+			} catch (_: RuntimeException) {
+				DEFAULT_CLOUD_HEIGHT
+			}
 			val next = if (level != null && camPos != null && distortion.isFinite() && distortion > 0f) {
 				val dimension = level.dimension().identifier().toString()
 				ClientBlastManager.resolveCloudWaves(dimension, camPos.x, camPos.y, camPos.z, distortion)
@@ -101,7 +112,10 @@ object IrisCloudUniforms {
 	private fun slotPos(slot: Int): Vector4f {
 		val s = snapshotFor(slot * 2).slot(slot)
 		if (!s.active) return ZERO
-		return Vector4f(s.posX, s.posY, s.posZ, s.front)
+		// y = gap from the blast center to the vanilla cloud height. The pack patch measures every
+		// pack against this deck, so a given yield opens the same hole whatever the pack's cloud altitude.
+		val gap = synchronized(snapshotLock) { deckGap(cachedCloudY, cachedCamY, s.posY) }
+		return Vector4f(s.posX, gap, s.posZ, s.front)
 	}
 
 	private fun slotMeta(slot: Int): Vector4f {
@@ -109,6 +123,12 @@ object IrisCloudUniforms {
 		if (!s.active) return ZERO
 		return Vector4f(s.size, s.recovery, s.ageSecs, s.distortion)
 	}
+
+	/** Vertical distance from a blast center (camera-relative [posY]) to the cloud deck at world [cloudY]. */
+	internal fun deckGap(cloudY: Double, camY: Double, posY: Float): Float =
+		kotlin.math.abs(cloudY - (camY + posY)).toFloat()
+
+	private const val DEFAULT_CLOUD_HEIGHT: Double = 192.33
 
 	private fun warnOnce(message: String, error: Throwable) {
 		if (!warned) {

@@ -43,14 +43,14 @@ vec3 wavePush(vec3 pos, vec4 wavePos, vec4 waveMeta, inout float alphaMult) {
     if (s <= 0.001 || recovery <= 0.001 || distCfg <= 0.001) return vec3(0.0);
     vec3 delta = pos - wavePos.xyz;
     float dist = length(delta);
-    float reach = max(s * 6.0, 48.0);
+    float reach = s * 6.0;
     float behind = wavePos.w - dist;
     if (behind <= 0.0 || dist >= reach) return vec3(0.0);
     float coast = 1.0 - exp(-age / max(4.0, sqrt(s) * 1.1));
     float holeRadius = min(wavePos.w * 0.82, reach * 0.52 * (0.68 + 0.32 * coast));
-    float turb = _rtntFbm2(delta.xz / max(14.0, s * 0.42));
-    float edgeJitter = (turb - 0.5) * max(16.0, s * 0.45);
-    float softEdge = max(14.0, s * 0.42);
+    float turb = _rtntFbm2(delta.xz / max(1.0, s * 0.42));
+    float edgeJitter = (turb - 0.5) * s * 0.45;
+    float softEdge = max(1.0, s * 0.42);
     float holeMask = 1.0 - smoothstep(holeRadius - softEdge, holeRadius + softEdge, dist + edgeJitter);
     float outerBand = smoothstep(holeRadius * 0.65, holeRadius + softEdge, dist) * (1.0 - smoothstep(reach * 0.72, reach, dist));
     float wispyDissolve = outerBand * clamp(0.28 + 0.55 * coast, 0.0, 0.85) * smoothstep(0.28, 0.82, turb);
@@ -58,9 +58,9 @@ vec3 wavePush(vec3 pos, vec4 wavePos, vec4 waveMeta, inout float alphaMult) {
     float amp = clamp(min(distCfg, 1.5), 0.0, 1.0);
     float clearAmount = clamp((holeMask * 0.96 + wispyDissolve * 0.72) * healMask * amp, 0.0, 1.0);
     alphaMult *= (1.0 - clearAmount);
-    float outwardProgress = 1.0 - exp(-behind / max(22.0, s * 0.85));
+    float outwardProgress = 1.0 - exp(-behind / max(1.0, s * 0.85));
     float radialEnv = 1.0 - smoothstep(0.55 * reach, reach, dist);
-    float pushMag = min(46.0, s * 0.36) * radialEnv * outwardProgress * sqrt(recovery) * min(distCfg, 2.0);
+    float pushMag = s * 0.42 * radialEnv * outwardProgress * sqrt(recovery) * min(distCfg, 2.0);
     vec3 dir = vec3(delta.x, delta.y * 0.25, delta.z);
     return (dir / max(length(dir), 1.0)) * pushMag;
 }

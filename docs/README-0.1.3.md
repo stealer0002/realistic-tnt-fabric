@@ -99,6 +99,47 @@ The changed-pixel counts below are from the earlier preliminary generic-profile 
 | photon v1.4 | 145,841 |
 | AstraLex V93.0 | 42,614 |
 
+## Cloud push scaled to blast size
+
+The shock now disturbs clouds in proportion to the blast, and every shaderpack reacts the same way as vanilla clouds.
+
+* **What was wrong.** The hole and push had fixed floors and a cap: reach at least 48 blocks, soft edge at least 14, push at most 46. Under Iris, the vertical distance to the clouds was squashed by a per-pack factor of 0.04–0.12, so a 128-block gap counted as 5–15 blocks. Even 1–10 TNT opened a 20–30 block hole in Bliss clouds, every pack opened a different hole for the same blast, and a 100k blast pushed clouds only 46 blocks around a hole about 700 blocks wide.
+* **Linear in size.** In vanilla `clouds.vsh` (`wavePush`), the Iris patch (`_rtntApplyWave`) and the unpatched-pack fallback (`packCloudOffset`): reach = `6·s`, soft edge and noise scale = `0.42·s`, outward time scale = `0.85·s`, push peak = `0.42·s`, with no floor or cap. `CloudScarTracker` caps the front at `7.5·s`. The Kotlin mirror is `core/CloudPushMath.kt`.
+* **One cloud deck for every pack.** Distance is the true 3D distance from the blast center to the clouds. Vanilla uses the real cloud geometry. For shaderpacks, `IrisCloudUniforms` sends in `realisticTntWave*Pos.y` the gap between the blast center and the vanilla cloud height (`EnvironmentAttributes.CLOUD_HEIGHT`, 192.33 by default), and the patch measures every pack sample against that gap. Bliss (Y 250), Chocapic (Y 1500), Sildur (Y 256) and the rest therefore react exactly like vanilla clouds. The fallback reads the same height from `CloudDrift.x`. Hole lifetime, the 65% hold and the monotonic no-snap-back behavior are unchanged.
+
+Response for a ground blast 128 blocks below the clouds (`CloudPushMath`, mean noise, late in the blast):
+
+| Yield | s | Radius cleared ≥ 50% | Radius thinned ≥ 5% | Max push | Old push cap |
+|---:|---:|---:|---:|---:|---:|
+| 1–100 | 4.8–22.3 | 0 | 0 | 0–0.2 | 1.7–8.0 |
+| 300 | 32.1 | 0 | 120 | 11 | 11.6 |
+| 1,000 | 48.0 | 86 | 229 | 20 | 17.3 |
+| 10,000 | 103.4 | 307 | 551 | 43 | 37.2 |
+| 100,000 | 222.8 | 700 | 1,212 | 94 | 46.0 (capped) |
+
+A blast set off close to the clouds (a sky base, a mountain top) still opens a hole proportional to its size: about 15 blocks for 1 TNT.
+
+### Cloud push verification
+
+* `.\gradlew.bat --offline --max-workers=2 build`: `110/110` tests across `18` suites, `0` failures. New `CloudPushMathTest`: 1/10/50 TNT leave a deck 128 blocks up untouched; hole and push grow monotonically from 100 to 100,000; push and hole are exactly proportional to `s`, with no cap.
+
+In-game A/B check (Iris 1.11.7 + Sodium 0.9.2, 8 shaderpacks): the QA harness films the sky straight up from beside the plume, and at each stage it takes one shot with the cloud push on, then a second shot moments later with it switched off through the QA-only flag `ClientBlastManager.qaSuppressCloudWaves`. The table gives the share of pixels in the center third of the frame that changed by more than 30 RGB between the two shots (open / dissipate / linger stages).
+
+| Pack | 100 TNT | 1,000 TNT | 10,000 TNT |
+|---|---|---|---|
+| Bliss | 0 / 33 / 0 | 4 / 14 / 3 | 37 / 21 / 60 |
+| Chocapic13 | 0 / 0 / 0 | 1 / 1 / 1 | 99 / 11 / 12 |
+| Complementary Reimagined | 9 / 9 / 7 | 13 / 26 / 31 | 100 / 56 / 24 |
+| Complementary Unbound | 6 / 4 / 3 | 4 / 15 / 16 | 25 / 24 / 39 |
+| Sildur's | 3 / 2 / 2 | 15 / 25 / 27 | 62 / 61 / 73 |
+| Solas | 2 / 3 / 3 | 27 / 37 / 39 | 100 / 43 / 63 |
+| Photon | 0 / 0 / 0 | 0 / 0 / 0 | 100 / 100 / 0 |
+| AstraLex | 0 / 0 / 0 | 0 / 0 / 0 | 100 / 13 / 29 |
+
+The effect grows with yield in every pack. Low numbers mean the center of the shot was clear sky in both shots, not that the push failed: Photon, AstraLex and Chocapic draw sparse clouds there, and at 1,000 TNT their change shows off-center, where wisps thin and clouds get pushed outward. The vanilla cloud shader was only covered by the unit tests in `CloudPushMathTest`, with no screenshot A/B.
+
+Bug found during this check: for big blasts the cloud front followed the server's carving front, so it stalled (about 255 blocks out at 6 s for 10,000 TNT, versus about 763 for 1,000 TNT). `ClientBlastManager.liveCloudInputs` now uses `max(visibleFront, min(7.5·s, shockSpeed(s)·age))`, so clouds track the airborne shock at its own speed.
+
 ## Tsunami water and shader sync
 
 The shader wave and the real water blocks now describe the same wave, so block steps no longer poke through the drawn face and the wall no longer lags behind the water.

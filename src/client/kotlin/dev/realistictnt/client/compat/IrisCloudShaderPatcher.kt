@@ -79,10 +79,11 @@ object IrisCloudShaderPatcher {
 		    if (cfg <= 0.001 || s <= 0.001 || recovery <= 0.001) {
 		        return vec3(0.0);
 		    }
-		    float reach = max(s * 6.0, 48.0);
-		    vec3 delta = relPos - wavePos.xyz;
-		    vec3 d = vec3(delta.x, delta.y * yScale, delta.z);
-		    float dist = length(d);
+		    // Pos.y carries the gap between the blast center and the vanilla cloud height, so every pack
+		    // reacts like vanilla clouds whatever altitude or coordinate frame it draws its clouds in.
+		    float reach = s * 6.0;
+		    vec3 delta = vec3(relPos.x - wavePos.x, 0.0, relPos.z - wavePos.z);
+		    float dist = length(vec2(length(delta.xz), wavePos.y));
 		    float front = wavePos.w;
 		    float behind = front - dist;
 		    if (behind <= 0.0 || dist >= reach) {
@@ -91,9 +92,9 @@ object IrisCloudShaderPatcher {
 		    float age = max(waveMeta.z, 0.0);
 		    float coast = 1.0 - exp(-age / max(4.0, sqrt(s) * 1.1));
 		    float holeRadius = min(front * 0.82, reach * 0.52 * (0.68 + 0.32 * coast));
-		    float turb = _rtntFbm2(delta.xz / max(14.0, s * 0.42));
-		    float edgeJitter = (turb - 0.5) * max(16.0, s * 0.45);
-		    float softEdge = max(14.0, s * 0.42);
+		    float turb = _rtntFbm2(delta.xz / max(1.0, s * 0.42));
+		    float edgeJitter = (turb - 0.5) * s * 0.45;
+		    float softEdge = max(1.0, s * 0.42);
 		    float holeMask = 1.0 - smoothstep(holeRadius - softEdge, holeRadius + softEdge, dist + edgeJitter);
 		    float outerBand = smoothstep(holeRadius * 0.65, holeRadius + softEdge, dist) * (1.0 - smoothstep(reach * 0.72, reach, dist));
 		    float wispyDissolve = outerBand * clamp(0.28 + 0.55 * coast, 0.0, 0.85) * smoothstep(0.28, 0.82, turb);
@@ -101,12 +102,10 @@ object IrisCloudShaderPatcher {
 		    float amp = clamp(min(cfg, 1.5), 0.0, 1.5);
 		    float clearAmount = clamp((holeMask * 0.96 + wispyDissolve * 0.72) * healMask * min(amp, 1.0), 0.0, 1.0);
 		    densMult *= (1.0 - clearAmount);
-		    float outwardProgress = 1.0 - exp(-behind / max(22.0, s * 0.85));
+		    float outwardProgress = 1.0 - exp(-behind / max(1.0, s * 0.85));
 		    float radialPushEnv = 1.0 - smoothstep(0.55 * reach, reach, dist);
-		    float pushMag = min(46.0, s * 0.36) * radialPushEnv * outwardProgress * sqrt(recovery) * min(cfg, 2.0);
-		    vec3 dir = vec3(delta.x, delta.y * yScale * 0.15, delta.z);
-		    float dirLen = max(length(dir), 1.0);
-		    return (dir / dirLen) * pushMag;
+		    float pushMag = s * 0.42 * radialPushEnv * outwardProgress * sqrt(recovery) * min(cfg, 2.0);
+		    return (delta / max(length(delta.xz), 1.0)) * pushMag;
 		}
 
 		vec3 _rtntCloudShift(vec3 relPos, float yScale, out float densMult) {

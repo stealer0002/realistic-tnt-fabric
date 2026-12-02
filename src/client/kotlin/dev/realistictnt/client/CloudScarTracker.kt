@@ -274,7 +274,7 @@ class CloudScarTracker {
 			if (dtNanos <= 0L) continue
 			val dt = dtNanos.toFloat() / 1_000_000_000.0f
 			scar.ageSecs += dt
-			val maxFront = max(scar.size * 6.0f, 48.0f) * 1.25f
+			val maxFront = scar.size * 6.0f * 1.25f
 			val advanced = min(maxFront, scar.front + BlastMath.shockSpeed(scar.size) * dt)
 			scar.front = max(scar.front, advanced)
 			scar.lastNanos = nowNanos
