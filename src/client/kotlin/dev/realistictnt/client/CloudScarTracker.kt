@@ -2,6 +2,7 @@ package dev.realistictnt.client
 
 import dev.realistictnt.core.BlastConstants
 import dev.realistictnt.core.BlastMath
+import dev.realistictnt.core.CloudPushMath
 import kotlin.math.max
 import kotlin.math.min
 
@@ -274,7 +275,7 @@ class CloudScarTracker {
 			if (dtNanos <= 0L) continue
 			val dt = dtNanos.toFloat() / 1_000_000_000.0f
 			scar.ageSecs += dt
-			val maxFront = scar.size * 6.0f * 1.25f
+			val maxFront = max(scar.size * 7.5f, CloudPushMath.reach(scar.size.toDouble()).toFloat() * 1.05f)
 			val advanced = min(maxFront, scar.front + BlastMath.shockSpeed(scar.size) * dt)
 			scar.front = max(scar.front, advanced)
 			scar.lastNanos = nowNanos

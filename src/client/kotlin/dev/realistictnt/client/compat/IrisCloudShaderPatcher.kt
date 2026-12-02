@@ -81,7 +81,10 @@ object IrisCloudShaderPatcher {
 		    }
 		    // Pos.y carries the gap between the blast center and the vanilla cloud height, so every pack
 		    // reacts like vanilla clouds whatever altitude or coordinate frame it draws its clouds in.
-		    float reach = s * 6.0;
+		    float base = s * 6.0;
+		    // The hole keeps its size; the sweep (push + thinning) reaches further for big blasts, so the shock
+		    // carries the low and mid clouds it visibly passes instead of only opening the sky overhead.
+		    float reach = base * max(1.0, sqrt(s / 24.0));
 		    vec3 delta = vec3(relPos.x - wavePos.x, 0.0, relPos.z - wavePos.z);
 		    float dist = length(vec2(length(delta.xz), wavePos.y));
 		    float front = wavePos.w;
@@ -91,20 +94,20 @@ object IrisCloudShaderPatcher {
 		    }
 		    float age = max(waveMeta.z, 0.0);
 		    float coast = 1.0 - exp(-age / max(4.0, sqrt(s) * 1.1));
-		    float holeRadius = min(front * 0.82, reach * 0.52 * (0.68 + 0.32 * coast));
+		    float holeRadius = min(front * 0.82, base * 0.52 * (0.68 + 0.32 * coast));
 		    float turb = _rtntFbm2(delta.xz / max(1.0, s * 0.42));
 		    float edgeJitter = (turb - 0.5) * s * 0.45;
 		    float softEdge = max(1.0, s * 0.42);
 		    float holeMask = 1.0 - smoothstep(holeRadius - softEdge, holeRadius + softEdge, dist + edgeJitter);
 		    float outerBand = smoothstep(holeRadius * 0.65, holeRadius + softEdge, dist) * (1.0 - smoothstep(reach * 0.72, reach, dist));
-		    float wispyDissolve = outerBand * clamp(0.28 + 0.55 * coast, 0.0, 0.85) * smoothstep(0.28, 0.82, turb);
+		    float wispyDissolve = outerBand * clamp(0.45 + 0.4 * coast, 0.0, 0.9) * smoothstep(0.15, 0.7, turb);
 		    float healMask = smoothstep(0.0, 0.85, recovery + (turb - 0.5) * 0.45 * (1.0 - recovery));
 		    float amp = clamp(min(cfg, 1.5), 0.0, 1.5);
 		    float clearAmount = clamp((holeMask * 0.96 + wispyDissolve * 0.72) * healMask * min(amp, 1.0), 0.0, 1.0);
 		    densMult *= (1.0 - clearAmount);
 		    float outwardProgress = 1.0 - exp(-behind / max(1.0, s * 0.85));
-		    float radialPushEnv = 1.0 - smoothstep(0.55 * reach, reach, dist);
-		    float pushMag = s * 0.42 * radialPushEnv * outwardProgress * sqrt(recovery) * min(cfg, 2.0);
+		    float radialPushEnv = 1.0 - smoothstep(0.35 * reach, reach, dist);
+		    float pushMag = s * 1.1 * radialPushEnv * outwardProgress * sqrt(recovery) * min(cfg, 2.0);
 		    return (delta / max(length(delta.xz), 1.0)) * pushMag;
 		}
 

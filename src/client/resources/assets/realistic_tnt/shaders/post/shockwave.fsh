@@ -1012,14 +1012,14 @@ vec2 packCloudOffset(vec3 dir, vec3 eye, TntBlast b) {
     // Same deck gap as the native patches: react as if the clouds sat at the vanilla cloud height.
     vec3 delta = vec3(point.x - center.x, CloudDrift.x - center.y, point.z - center.z);
     float dist = length(delta);
-    float reach = 6.0 * b.s;
+    float reach = 6.0 * b.s * max(1.0, sqrt(b.s / 24.0));
     float behind = b.front - dist;
     if (dist >= reach || behind <= 0.0) return vec2(0.0);
     float outwardProgress = 1.0 - exp(-behind / max(1.0, b.s * 0.85));
     float life = TNT_LIFE * tnt_scale(b.s);
     float fade = 1.0 - smoothstep(life * 0.65, life, b.age);
-    float radialEnv = 1.0 - smoothstep(0.55 * reach, reach, dist);
-    float strength = b.s * 0.42 * radialEnv * outwardProgress * sqrt(max(fade, 0.0));
+    float radialEnv = 1.0 - smoothstep(0.35 * reach, reach, dist);
+    float strength = b.s * 1.1 * radialEnv * outwardProgress * sqrt(max(fade, 0.0));
     float horizon = smoothstep(0.03, 0.14, dir.y);
     vec3 horiz = vec3(delta.x, 0.0, delta.z);
     vec3 source = point + eye - horiz * (strength * horizon / max(length(horiz), 1.0));

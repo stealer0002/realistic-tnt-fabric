@@ -13,10 +13,10 @@ class CloudPushMathTest {
 
 	/** Widest horizontal radius on the deck with at least [minClear] density removed, late in the blast. */
 	private fun clearedDeckRadius(s: Double, minClear: Double = 0.5): Double {
-		val front = s * 6.0 * 1.25
+		val front = CloudPushMath.reach(s) * 1.05
 		var best = 0.0
 		var rho = 0.0
-		while (rho < s * 8.0) {
+		while (rho < CloudPushMath.reach(s) * 1.1) {
 			val dist = sqrt(rho * rho + deckGap * deckGap)
 			if (CloudPushMath.clearAmount(s, front, 60.0, dist) >= minClear) best = rho
 			rho += 1.0
@@ -25,10 +25,10 @@ class CloudPushMathTest {
 	}
 
 	private fun maxDeckPush(s: Double): Double {
-		val front = s * 6.0 * 1.25
+		val front = CloudPushMath.reach(s) * 1.05
 		var best = 0.0
 		var rho = 0.0
-		while (rho < s * 8.0) {
+		while (rho < CloudPushMath.reach(s) * 1.1) {
 			best = maxOf(best, CloudPushMath.push(s, front, sqrt(rho * rho + deckGap * deckGap)))
 			rho += 1.0
 		}
@@ -62,16 +62,16 @@ class CloudPushMathTest {
 	}
 
 	@Test
-	fun pushAndHoleAreProportionalToSizeWithoutCaps() {
-		// Same geometry in units of s: doubling s doubles the hole and the push when the deck gap scales too.
+	fun holeScalesWithSizeAndSweepReachesFurtherForBigBlasts() {
 		val s1 = 50.0
 		val s2 = 100.0
-		val front1 = s1 * 6.0
-		val front2 = s2 * 6.0
-		for (k in listOf(1.0, 2.0, 3.0, 4.5)) {
-			assertEquals(2.0 * CloudPushMath.push(s1, front1, k * s1), CloudPushMath.push(s2, front2, k * s2), 1e-6)
-		}
+		assertEquals(2.0 * CloudPushMath.holeRadius(s1, 1e9, 1e6), CloudPushMath.holeRadius(s2, 1e9, 1e6), 1e-6)
 		assertEquals(2.0 * CloudPushMath.pushPeak(s1), CloudPushMath.pushPeak(s2), 1e-9)
-		assertTrue(CloudPushMath.pushPeak(size(100_000f)) > 80.0, "no fixed cap on the push of the largest blasts")
+		assertEquals(6.0 * 20.0, CloudPushMath.reach(20.0), 1e-9, "small blasts keep the base reach")
+		assertTrue(CloudPushMath.reach(s2) / s2 > CloudPushMath.reach(s1) / s1, "sweep reach grows faster than size")
+		val s10k = size(10_000f)
+		val far = sqrt(800.0 * 800.0 + deckGap * deckGap)
+		assertTrue(CloudPushMath.push(s10k, CloudPushMath.reach(s10k), far) > 10.0, "10k must still carry clouds 800 blocks out")
+		assertTrue(CloudPushMath.pushPeak(size(100_000f)) > 200.0, "no fixed cap on the push of the largest blasts")
 	}
 }

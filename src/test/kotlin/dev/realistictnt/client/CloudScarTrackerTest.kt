@@ -1,6 +1,7 @@
 package dev.realistictnt.client
 
 import dev.realistictnt.core.BlastMath
+import dev.realistictnt.core.CloudPushMath
 import org.junit.jupiter.api.Test
 import kotlin.math.max
 import kotlin.test.assertEquals
@@ -86,7 +87,7 @@ class CloudScarTrackerTest {
 		assertEquals(42.0f, slot1.ageSecs, 1e-3f)
 		assertEquals(1.0f, slot1.recovery, 1e-5f) // 42s < 0.65 * 83.48s (~54.3s)
 		assertEquals(1.25f, slot1.distortion, 1e-6f)
-		val maxFront = max(size * 6.0f, 48.0f) * 1.25f
+		val maxFront = max(size * 7.5f, CloudPushMath.reach(size.toDouble()).toFloat() * 1.05f)
 		assertEquals(maxFront, slot1.front, 1e-3f)
 
 		// During final 35% tail (e.g. t = 70s), scar is still alive and smoothly decaying

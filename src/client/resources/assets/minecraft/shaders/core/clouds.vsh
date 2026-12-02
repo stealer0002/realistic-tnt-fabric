@@ -43,24 +43,27 @@ vec3 wavePush(vec3 pos, vec4 wavePos, vec4 waveMeta, inout float alphaMult) {
     if (s <= 0.001 || recovery <= 0.001 || distCfg <= 0.001) return vec3(0.0);
     vec3 delta = pos - wavePos.xyz;
     float dist = length(delta);
-    float reach = s * 6.0;
+    // The hole keeps its size; the sweep (push + thinning) reaches further for big blasts, so the shock
+    // carries the low and mid clouds it visibly passes instead of only opening the sky overhead.
+    float base = s * 6.0;
+    float reach = base * max(1.0, sqrt(s / 24.0));
     float behind = wavePos.w - dist;
     if (behind <= 0.0 || dist >= reach) return vec3(0.0);
     float coast = 1.0 - exp(-age / max(4.0, sqrt(s) * 1.1));
-    float holeRadius = min(wavePos.w * 0.82, reach * 0.52 * (0.68 + 0.32 * coast));
+    float holeRadius = min(wavePos.w * 0.82, base * 0.52 * (0.68 + 0.32 * coast));
     float turb = _rtntFbm2(delta.xz / max(1.0, s * 0.42));
     float edgeJitter = (turb - 0.5) * s * 0.45;
     float softEdge = max(1.0, s * 0.42);
     float holeMask = 1.0 - smoothstep(holeRadius - softEdge, holeRadius + softEdge, dist + edgeJitter);
     float outerBand = smoothstep(holeRadius * 0.65, holeRadius + softEdge, dist) * (1.0 - smoothstep(reach * 0.72, reach, dist));
-    float wispyDissolve = outerBand * clamp(0.28 + 0.55 * coast, 0.0, 0.85) * smoothstep(0.28, 0.82, turb);
+    float wispyDissolve = outerBand * clamp(0.45 + 0.4 * coast, 0.0, 0.9) * smoothstep(0.15, 0.7, turb);
     float healMask = smoothstep(0.0, 0.85, recovery + (turb - 0.5) * 0.45 * (1.0 - recovery));
     float amp = clamp(min(distCfg, 1.5), 0.0, 1.0);
     float clearAmount = clamp((holeMask * 0.96 + wispyDissolve * 0.72) * healMask * amp, 0.0, 1.0);
     alphaMult *= (1.0 - clearAmount);
     float outwardProgress = 1.0 - exp(-behind / max(1.0, s * 0.85));
-    float radialEnv = 1.0 - smoothstep(0.55 * reach, reach, dist);
-    float pushMag = s * 0.42 * radialEnv * outwardProgress * sqrt(recovery) * min(distCfg, 2.0);
+    float radialEnv = 1.0 - smoothstep(0.35 * reach, reach, dist);
+    float pushMag = s * 1.1 * radialEnv * outwardProgress * sqrt(recovery) * min(distCfg, 2.0);
     vec3 dir = vec3(delta.x, delta.y * 0.25, delta.z);
     return (dir / max(length(dir), 1.0)) * pushMag;
 }

@@ -12,6 +12,7 @@ import dev.realistictnt.core.BlastConfig
 import dev.realistictnt.core.BlastConstants
 import dev.realistictnt.core.BlastMath
 import dev.realistictnt.core.ClientEffectMath
+import dev.realistictnt.core.CloudPushMath
 import dev.realistictnt.core.Int3
 import dev.realistictnt.core.ParticlePuff
 import dev.realistictnt.core.PuffKind
@@ -863,7 +864,7 @@ object ClientBlastManager {
 					size = b.size,
 					ageSecs = b.ageSecs(nowNanos),
 					// Clouds follow the airborne shock at its own speed instead of waiting for the server's carving front.
-					front = max(b.visibleFront(nowNanos).toFloat(), min(b.size * 7.5f, BlastMath.shockSpeed(b.size) * b.ageSecs(nowNanos))),
+					front = max(b.visibleFront(nowNanos).toFloat(), min(max(b.size * 7.5f, CloudPushMath.reach(b.size.toDouble()).toFloat() * 1.05f), BlastMath.shockSpeed(b.size) * b.ageSecs(nowNanos))),
 				)
 			)
 		}

@@ -104,18 +104,18 @@ The changed-pixel counts below are from the earlier preliminary generic-profile 
 The shock now disturbs clouds in proportion to the blast, and every shaderpack reacts the same way as vanilla clouds.
 
 * **What was wrong.** The hole and push had fixed floors and a cap: reach at least 48 blocks, soft edge at least 14, push at most 46. Under Iris, the vertical distance to the clouds was squashed by a per-pack factor of 0.04–0.12, so a 128-block gap counted as 5–15 blocks. Even 1–10 TNT opened a 20–30 block hole in Bliss clouds, every pack opened a different hole for the same blast, and a 100k blast pushed clouds only 46 blocks around a hole about 700 blocks wide.
-* **Linear in size.** In vanilla `clouds.vsh` (`wavePush`), the Iris patch (`_rtntApplyWave`) and the unpatched-pack fallback (`packCloudOffset`): reach = `6·s`, soft edge and noise scale = `0.42·s`, outward time scale = `0.85·s`, push peak = `0.42·s`, with no floor or cap. `CloudScarTracker` caps the front at `7.5·s`. The Kotlin mirror is `core/CloudPushMath.kt`.
+* **Linear in size.** In vanilla `clouds.vsh` (`wavePush`), the Iris patch (`_rtntApplyWave`) and the unpatched-pack fallback (`packCloudOffset`): hole reach = `6·s`, soft edge and noise scale = `0.42·s`, outward time scale = `0.85·s`, push peak = `1.1·s`, with no floor or cap. The sweep reach is `6·s·max(1, √(s/24))` (see "Cloud sweep reach" below). `CloudScarTracker` caps the front at `max(7.5·s, 1.05·reach)`. The Kotlin mirror is `core/CloudPushMath.kt`.
 * **One cloud deck for every pack.** Distance is the true 3D distance from the blast center to the clouds. Vanilla uses the real cloud geometry. For shaderpacks, `IrisCloudUniforms` sends in `realisticTntWave*Pos.y` the gap between the blast center and the vanilla cloud height (`EnvironmentAttributes.CLOUD_HEIGHT`, 192.33 by default), and the patch measures every pack sample against that gap. Bliss (Y 250), Chocapic (Y 1500), Sildur (Y 256) and the rest therefore react exactly like vanilla clouds. The fallback reads the same height from `CloudDrift.x`. Hole lifetime, the 65% hold and the monotonic no-snap-back behavior are unchanged.
 
 Response for a ground blast 128 blocks below the clouds (`CloudPushMath`, mean noise, late in the blast):
 
-| Yield | s | Radius cleared ≥ 50% | Radius thinned ≥ 5% | Max push | Old push cap |
-|---:|---:|---:|---:|---:|---:|
-| 1–100 | 4.8–22.3 | 0 | 0 | 0–0.2 | 1.7–8.0 |
-| 300 | 32.1 | 0 | 120 | 11 | 11.6 |
-| 1,000 | 48.0 | 86 | 229 | 20 | 17.3 |
-| 10,000 | 103.4 | 307 | 551 | 43 | 37.2 |
-| 100,000 | 222.8 | 700 | 1,212 | 94 | 46.0 (capped) |
+| Yield | Radius cleared ≥ 50% | Radius thinned ≥ 5% | Push |
+|---:|---:|---:|---:|
+| 1–100 | 0 | 0 | ~0 |
+| 300 | 0 | 166 | 25 |
+| 1k | 100 | 360 | 53 |
+| 10k | 325 | 1204 | 114 |
+| 100k | 736 | 3826 | 245 |
 
 A blast set off close to the clouds (a sky base, a mountain top) still opens a hole proportional to its size: about 15 blocks for 1 TNT.
 
@@ -136,7 +136,7 @@ In-game A/B check (Iris 1.11.7 + Sodium 0.9.2, 8 shaderpacks): the QA harness fi
 | Photon | 0 / 0 / 0 | 0 / 0 / 0 | 100 / 100 / 0 |
 | AstraLex | 0 / 0 / 0 | 0 / 0 / 0 | 100 / 13 / 29 |
 
-The effect grows with yield in every pack. Low numbers mean the center of the shot was clear sky in both shots, not that the push failed: Photon, AstraLex and Chocapic draw sparse clouds there, and at 1,000 TNT their change shows off-center, where wisps thin and clouds get pushed outward. The vanilla cloud shader was only covered by the unit tests in `CloudPushMathTest`, with no screenshot A/B.
+The effect grows with yield in every pack. Low numbers mostly mean the center of the shot was clear sky in both shots (Photon, AstraLex and Chocapic draw sparse clouds there). This straight-up check only looked at clouds above the blast, so it missed the layers farther out; see "Cloud sweep reach" below.
 
 Bug found during this check: for big blasts the cloud front followed the server's carving front, so it stalled (about 255 blocks out at 6 s for 10,000 TNT, versus about 763 for 1,000 TNT). `ClientBlastManager.liveCloudInputs` now uses `max(visibleFront, min(7.5·s, shockSpeed(s)·age))`, so clouds track the airborne shock at its own speed.
 
@@ -192,6 +192,21 @@ All eight Iris shaderpack cloud implementations, vanilla/no-Iris regression chec
 The prior `0.1.3` artifact (`D1B74468BE8D89B31ABE7CD2B955CB143BEB7541169EE81575249ED69B1EF40D`) is backed up at `mods-backup/realistic-tnt-java-0.1.3-before-monotonic-clouds-D1B74468.jar` (alongside the earlier `2B47DC491D86FA1767FA62BF7AD4811CC3B8FC3A5080FC7CD2BC3A5483C7406B` and `8473D7BBA447724775F3DE8A206B45DE21FE09186A74CCE4EA00DCB3E6C23A48` backups) before replacement in the local CurseForge instance. Local build hashes are distinct and not interchangeable.
 
 These results cover only the cases stated here. No performance measurement was made for the shader compatibility or volumetric cloud work, and this `0.1.3` build has not been published.
+
+### Cloud sweep reach (low and mid layers)
+
+Player report with Photon: the clouds right above the blast opened, but the low and mid volumetric layers the shock passed further out were not carried. The cause was the shared model, so every pack and vanilla had it: push and thinning stopped at 6·s (620 blocks for 10,000 TNT), the push peaked at 0.42·s (43 blocks) and the thinning outside the hole averaged about 12%.
+
+* The hole keeps its size (6·s base). The sweep (push and thinning) now reaches 6·s·max(1, √(s/24)): unchanged up to about 100 TNT, 407 blocks at 1,000 TNT, 1,288 at 10,000 and about 4,070 at 100,000.
+* Push 1.1·s, fading from 0.35·reach to the reach edge (114 blocks at 10,000 TNT).
+* Stronger thinning in the sweep band: amplitude 0.45 + 0.4·coast (max 0.9), noise gate 0.15–0.7.
+* The cloud front cap in `ClientBlastManager` and `CloudScarTracker` is now max(7.5·s, 1.05·reach), so the front reaches the new edge.
+* Same change in vanilla `clouds.vsh`, the Iris patch `_rtntApplyWave`, the fallback `packCloudOffset` (push only) and `CloudPushMath`.
+
+Verification:
+* `build`: 110/110 tests. `CloudPushMathTest` now checks that the hole scales with s, small blasts keep the base reach, the sweep grows faster than s, and 10,000 TNT still pushes clouds 800 blocks out.
+* In game, camera 700 blocks from a 10,000 TNT blast looking straight up (outside the old reach): Complementary Reimagined and Unbound clouds are pushed with the effect on, return with it off, and are pushed again when it is re-enabled.
+* Photon diagnostics: forcing the patch to zero removes all patched layers, a forced 100-block hole lands centred on the camera, and a forced 200-block shift moves the Photon cumulus in a same-run on/off/on capture. The Photon patch path is sound. Photon's weather changes from run to run, so no same-run real-model capture over dense Photon cumulus at 700 blocks was taken. Photon's cirrus layer has no patch rule.
 
 ## Tsunami layering fixes
 
