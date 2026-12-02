@@ -8,6 +8,7 @@ import dev.realistictnt.BlastTrailsPayload
 import dev.realistictnt.RealisticTnt
 import dev.realistictnt.TsunamiSpawnPayload
 import dev.realistictnt.WorldOps
+import dev.realistictnt.core.BlastConfig
 import dev.realistictnt.core.BlastConstants
 import dev.realistictnt.core.BlastMath
 import dev.realistictnt.core.ClientEffectMath
@@ -190,6 +191,10 @@ object ClientBlastManager {
 	private val blasts = CopyOnWriteArrayList<ClientBlast>()
 	private val tsunamis = CopyOnWriteArrayList<ClientTsunami>()
 	private val blockStateCache = HashMap<String, BlockState?>()
+	private val cloudScars = CloudScarTracker()
+
+	@Volatile
+	private var activeCloudDimension: String? = null
 
 	@Volatile
 	private var muffle: MuffleState? = null
@@ -221,6 +226,8 @@ object ClientBlastManager {
 		impactPeak = 0f
 		blasts.clear()
 		tsunamis.clear()
+		cloudScars.clear()
+		activeCloudDimension = null
 		muffle = null
 		pauseStartNanos = null
 		effectiveNowNanos = System.nanoTime()
@@ -250,6 +257,7 @@ object ClientBlastManager {
 				b.clock.shift(delta)
 				b.lastSyncNanos += delta
 			}
+			cloudScars.shift(delta)
 			impactAt += delta
 			lastAnySyncNanos += delta
 			muffle?.let { it.fromNanos += delta }
@@ -268,6 +276,7 @@ object ClientBlastManager {
 			existing.size = payload.size
 			existing.clock.onServerTicks(payload.ageTicks, now)
 			existing.lastSyncNanos = now
+			syncCloudScarsIfActive(client, payload.dimension, now)
 			return
 		}
 		if (blasts.size >= BlastConstants.MAX_BLASTS) {
@@ -292,6 +301,7 @@ object ClientBlastManager {
 		)
 		blast.flashCovered = client.player?.takeIf { it.level().dimension().identifier().toString() == blast.dimension }?.let { dev.realistictnt.WorldOps.hasBlastCover(it, blast.center, optical = true) } ?: false
 		blasts.add(blast)
+		syncCloudScarsIfActive(client, payload.dimension, now)
 		if (!payload.isUpdate) AutoShot.onBlastSpawn(payload.blastId)
 
 		val level = client.level ?: return
@@ -334,6 +344,7 @@ object ClientBlastManager {
 			b.lastSyncNanos = now
 		}
 		lastAnySyncNanos = now
+		syncCloudScarsIfActive(client, payload.dimension, now)
 	}
 
 	/** Claude M17: crest radius, live sector energies and end of wave of a tsunami. */
@@ -502,6 +513,7 @@ object ClientBlastManager {
 		if (toRemove.isNotEmpty()) {
 			blasts.removeAll(toRemove.toSet())
 		}
+		syncCloudScars(dimension, now)
 		if (tsunamis.isNotEmpty()) {
 			tsunamis.removeIf { w ->
 				(w.finished && w.fadeAt(now) <= 0.0f) || syncLost(w.lastSyncNanos, now)
@@ -822,23 +834,90 @@ object ClientBlastManager {
 		return ClientEffectMath.slotsRelative(shown, camX, camY, camZ)
 	}
 
-	/** Append three center/front + size/envelope pairs to vanilla CloudInfo, in camera-relative blocks. */
+	private fun liveCloudInputs(dimension: String, nowNanos: Long): List<CloudBlastInput> {
+		if (blasts.isEmpty()) return emptyList()
+		val out = ArrayList<CloudBlastInput>(blasts.size)
+		for (b in blasts) {
+			if (b.dimension != dimension || !b.isStillActive(nowNanos)) continue
+			val origin = b.origin()
+			out.add(
+				CloudBlastInput(
+					id = b.id,
+					dimension = dimension,
+					originX = origin[0],
+					originY = origin[1],
+					originZ = origin[2],
+					grounded = b.ground != null,
+					size = b.size,
+					ageSecs = b.ageSecs(nowNanos),
+					front = b.visibleFront(nowNanos).toFloat(),
+				)
+			)
+		}
+		return out
+	}
+
+	private fun syncCloudScarsIfActive(client: Minecraft, dimension: String, nowNanos: Long) {
+		val clientDim = client.level?.dimension()?.identifier()?.toString()
+		if (clientDim == null || clientDim == dimension) {
+			syncCloudScars(dimension, nowNanos)
+		}
+	}
+
+	private fun syncCloudScars(dimension: String, nowNanos: Long) {
+		val prevDim = activeCloudDimension
+		if (prevDim != null && prevDim != dimension) {
+			cloudScars.clearOtherDimensions(dimension)
+		}
+		activeCloudDimension = dimension
+		cloudScars.sync(dimension, liveCloudInputs(dimension, nowNanos), nowNanos)
+	}
+
+	fun hasActiveCloudScars(dimension: String): Boolean {
+		val now = currentNanos(Minecraft.getInstance().isPaused)
+		val prevDim = activeCloudDimension
+		if (prevDim != null && prevDim != dimension) {
+			cloudScars.clearOtherDimensions(dimension)
+		}
+		activeCloudDimension = dimension
+		return cloudScars.hasActiveScars(dimension, now)
+	}
+
+	fun resolveCloudWaves(
+		dimension: String,
+		camX: Double,
+		camY: Double,
+		camZ: Double,
+		distortion: Float,
+	): CloudWaveSnapshot {
+		val now = currentNanos(Minecraft.getInstance().isPaused)
+		val prevDim = activeCloudDimension
+		if (prevDim != null && prevDim != dimension) {
+			cloudScars.clearOtherDimensions(dimension)
+		}
+		activeCloudDimension = dimension
+		return cloudScars.resolve(dimension, camX, camY, camZ, now, distortion, liveCloudInputs(dimension, now))
+	}
+
+	/** Append three center/front + size/recovery/age/distortion pairs to vanilla CloudInfo, in camera-relative blocks. */
 	@JvmStatic
 	fun writeCloudWaves(builder: com.mojang.blaze3d.buffers.Std140Builder, camera: Vec3) {
 		val dimension = Minecraft.getInstance().level?.dimension()?.identifier()?.toString()
-		val slots = if (dimension != null && blasts.isNotEmpty() && !IrisCloudCompat.active()) activeSlots(dimension, camera.x, camera.y, camera.z) else null
-		for (k in 0 until 3) {
-			val pos = slots?.get(k * 2)
-			val meta = slots?.get(k * 2 + 1)
-			if (pos == null || meta == null || meta[3] < 1f) {
+		val distortion = BlastConfig.get().tntDistortion
+		val snapshot = if (dimension != null && !IrisCloudCompat.active() && distortion.isFinite() && distortion > 0.0f) {
+			resolveCloudWaves(dimension, camera.x, camera.y, camera.z, distortion)
+		} else {
+			null
+		}
+		for (k in 0 until BlastConstants.WAVE_SLOTS) {
+			val slot = snapshot?.slot(k)
+			if (slot == null || !slot.active) {
 				builder.putVec4(0f, 0f, 0f, 0f)
 				builder.putVec4(0f, 0f, 0f, 0f)
 				continue
 			}
-			val centerY = pos[1] + if ((meta[2].toInt() and 1) == 0) meta[0] * 0.45f else 0.5f
-			builder.putVec4(pos[0], centerY, pos[2], meta[3] - 1f)
-			val life = BlastMath.lifeSecs(meta[0])
-			builder.putVec4(meta[0], ((life - pos[3]) / (life * 0.2f)).coerceIn(0f, 1f), 0f, 0f)
+			builder.putVec4(slot.posX, slot.posY, slot.posZ, slot.front)
+			builder.putVec4(slot.size, slot.recovery, slot.ageSecs, slot.distortion)
 		}
 	}
 

@@ -42,6 +42,38 @@ class IrisCloudShaderPatcherTest {
 		val precIdx = source.indexOf("precision ")
 		if (precIdx >= 0) assertTrue(markerIdx > precIdx, "Expected precision above helper block")
 		if (camIdx >= 0) assertTrue(markerIdx > camIdx, "Expected cameraPosition above helper block")
+
+		val helperEnd = source.indexOf("return shift;\n}", helperIdx).let { if (it >= 0) it + "return shift;\n}".length else fnIdx }
+		val helperBlock = source.substring(markerIdx, helperEnd)
+		assertHelperGlslContract(helperBlock)
+	}
+
+	private fun assertHelperGlslContract(helperBlock: String) {
+		assertTrue(helperBlock.contains("_rtntHash("), "Expected _rtntHash in helper GLSL")
+		assertTrue(helperBlock.contains("_rtntNoise2("), "Expected _rtntNoise2 in helper GLSL")
+		assertTrue(helperBlock.contains("_rtntFbm2("), "Expected _rtntFbm2 in helper GLSL")
+		assertTrue(helperBlock.contains("wispyDissolve"), "Expected wispyDissolve in helper GLSL")
+		assertTrue(helperBlock.contains("outwardProgress"), "Expected outwardProgress in helper GLSL")
+		assertTrue(helperBlock.contains("healMask"), "Expected healMask in helper GLSL")
+		assertTrue(helperBlock.contains("densMult = clamp(densMult, 0.0, 1.05);"), "Expected clean 0.0..1.05 densMult clamp")
+		assertFalse(helperBlock.contains("5.5 * width"), "Old 5.5 * width cutoff must be removed")
+		assertFalse(helperBlock.contains("0.40 * rim"), "Old 0.40 * rim water crest must be removed")
+		assertFalse(helperBlock.contains("pulse"), "Old 0 -> 1 -> 0 pulse must be removed")
+		assertFalse(helperBlock.contains("texture"), "Helper GLSL must not contain texture fetches")
+		val floatSuffixRegex = Regex("""(?:\d+\.\d*|\.\d+|\d+)f\b""")
+		assertFalse(floatSuffixRegex.containsMatchIn(helperBlock), "Helper GLSL must be GLSL 1.20+ compatible with zero 'f' float suffixes")
+	}
+
+	@Test
+	fun helperGlslUsesMonotonicVaporDispersalWithNoWaterCrestOrFloatSuffixes() {
+		val minimal = """
+			#version 120
+			uniform vec3 cameraPosition;
+			float cirrusClouds(vec3 pos) { return 0.5; }
+		""".trimIndent()
+		val res = IrisCloudShaderPatcher.patchFragment("deferred", minimal)
+		assertTrue(res.patched)
+		assertHelperBeforeFirstFunction(res.source, "cirrusClouds")
 	}
 
 	@Test
@@ -165,8 +197,8 @@ class IrisCloudShaderPatcherTest {
 		assertTrue(resR.patched)
 		assertEquals(setOf("complementary_reimagined"), resR.matchedRules)
 		assertHelperBeforeFirstFunction(resR.source, "GetVolumetricClouds")
-		assertTrue(resR.source.contains("if (_rtntDens > 0.45 && GetCloudNoise(tracePos - _rtntSh, tracePosM, cloudAltitude))"))
-		assertTrue(resR.source.contains("volumetricClouds.a = min((sqrt(0.5 * 1.33333) * 1.0) * _rtntDens, 1.0);"))
+		assertTrue(resR.source.contains("if (_rtntDens > 0.04 && GetCloudNoise(tracePos - _rtntSh, tracePosM, cloudAltitude))"))
+		assertTrue(resR.source.contains("volumetricClouds.a = min((sqrt(0.5 * 1.33333) * 1.0) * smoothstep(0.04, 0.95, _rtntDens), 1.0);"))
 	}
 
 	@Test
@@ -275,7 +307,7 @@ class IrisCloudShaderPatcherTest {
 		assertTrue(res.patched)
 		assertEquals(setOf("sildur_clouds_2d", "sildur_clouds_3d"), res.matchedRules)
 		assertHelperBeforeFirstFunction(res.source, "funClouds2D")
-		assertTrue(res.source.contains("intersection -= _rtntSh * 8.0;"))
+		assertTrue(res.source.contains("intersection -= _rtntSh * 2.0;"))
 		assertTrue(res.source.contains("vec3 samplePos = (progress_view - _rtntSh) * 0.175 + frameTimeCounter * timeVec;"))
 	}
 
@@ -408,6 +440,7 @@ class IrisCloudShaderPatcherTest {
 			Triple("Solas-Shader-V3.9.zip", "shaders/lib/atmosphere/planarClouds.glsl", setOf("solas_planar")),
 		)
 
+		val matchedAllRules = linkedSetOf<String>()
 		for ((zipName, entryPath, expectedRules) in expectations) {
 			val zipPath = packDir.resolve(zipName)
 			if (!Files.exists(zipPath)) continue
@@ -417,6 +450,11 @@ class IrisCloudShaderPatcherTest {
 				val result = IrisCloudShaderPatcher.patchFragment(entryPath, content)
 				assertTrue(result.patched, "Expected $zipName/$entryPath to be patched")
 				assertEquals(expectedRules, result.matchedRules, "Rule mismatch for $zipName/$entryPath")
+				matchedAllRules.addAll(result.matchedRules)
+				val markerIdx = result.source.indexOf("// realistic_tnt:iris_cloud_patch")
+				val shiftEndIdx = result.source.indexOf("return shift;\n}", markerIdx)
+				assertTrue(markerIdx >= 0 && shiftEndIdx > markerIdx, "Missing helper block in $zipName/$entryPath")
+				assertHelperGlslContract(result.source.substring(markerIdx, shiftEndIdx + "return shift;\n}".length))
 				assertFalse(IrisCloudShaderPatcher.patchFragment(entryPath, result.source).patched, "Expected idempotency for $zipName/$entryPath")
 			}
 		}
@@ -434,7 +472,15 @@ class IrisCloudShaderPatcherTest {
 				val result = IrisCloudShaderPatcher.patchFragment("ovclouds", content)
 				assertTrue(result.patched)
 				assertEquals(setOf("astralex_draw_cloud"), result.matchedRules)
+				matchedAllRules.addAll(result.matchedRules)
+				val markerIdx = result.source.indexOf("// realistic_tnt:iris_cloud_patch")
+				val shiftEndIdx = result.source.indexOf("return shift;\n}", markerIdx)
+				assertTrue(markerIdx >= 0 && shiftEndIdx > markerIdx, "Missing helper block in AstraLex ovclouds.glsl")
+				assertHelperGlslContract(result.source.substring(markerIdx, shiftEndIdx + "return shift;\n}".length))
 			}
+		}
+		if (matchedAllRules.isNotEmpty()) {
+			assertEquals(15, matchedAllRules.size, "Expected all 15 pack rules across shaderpack zips, got $matchedAllRules")
 		}
 	}
 }

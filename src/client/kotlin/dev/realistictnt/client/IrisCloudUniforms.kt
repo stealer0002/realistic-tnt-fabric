@@ -2,7 +2,6 @@ package dev.realistictnt.client
 
 import dev.realistictnt.RealisticTnt
 import dev.realistictnt.core.BlastConfig
-import dev.realistictnt.core.BlastMath
 import net.fabricmc.loader.api.FabricLoader
 import net.minecraft.client.Minecraft
 import org.joml.Vector4f
@@ -20,9 +19,15 @@ object IrisCloudUniforms {
 	)
 
 	private val ZERO = Vector4f(0f, 0f, 0f, 0f)
+	private const val FRAME_CACHE_TTL_NANOS: Long = 50_000_000L
 
 	@Volatile
 	private var warned = false
+
+	private val snapshotLock = Any()
+	private var cachedSnapshot: CloudWaveSnapshot = CloudWaveSnapshot.EMPTY
+	private var cachedRealNanos: Long = 0L
+	private var consumedMask: Int = 0
 
 	private val irisApi: IrisUniformApi? by lazy(LazyThreadSafetyMode.PUBLICATION) {
 		if (!FabricLoader.getInstance().isModLoaded("iris")) {
@@ -65,41 +70,44 @@ object IrisCloudUniforms {
 		}
 	}
 
+	private fun snapshotFor(supplierBit: Int): CloudWaveSnapshot {
+		synchronized(snapshotLock) {
+			val realNow = System.nanoTime()
+			val bit = 1 shl supplierBit
+			if (cachedRealNanos != 0L &&
+				(consumedMask and bit) == 0 &&
+				(realNow - cachedRealNanos) in 0L..FRAME_CACHE_TTL_NANOS
+			) {
+				consumedMask = consumedMask or bit
+				return cachedSnapshot
+			}
+			val client = Minecraft.getInstance()
+			val level = client.level
+			val distortion = BlastConfig.get().tntDistortion
+			val camPos = client.gameRenderer?.mainCamera()?.position()
+			val next = if (level != null && camPos != null && distortion.isFinite() && distortion > 0f) {
+				val dimension = level.dimension().identifier().toString()
+				ClientBlastManager.resolveCloudWaves(dimension, camPos.x, camPos.y, camPos.z, distortion)
+			} else {
+				CloudWaveSnapshot.EMPTY
+			}
+			cachedSnapshot = next
+			cachedRealNanos = realNow
+			consumedMask = bit
+			return next
+		}
+	}
+
 	private fun slotPos(slot: Int): Vector4f {
-		val client = Minecraft.getInstance()
-		val level = client.level ?: return ZERO
-		val distortion = BlastConfig.get().tntDistortion
-		if (!distortion.isFinite() || distortion <= 0f) return ZERO
-		val dimension = level.dimension().identifier().toString()
-		if (!ClientBlastManager.hasActiveBlasts(dimension)) return ZERO
-		val camPos = client.gameRenderer?.mainCamera()?.position() ?: return ZERO
-		val slots = ClientBlastManager.activeSlots(dimension, camPos.x, camPos.y, camPos.z)
-		val pos = slots[slot * 2]
-		val meta = slots[slot * 2 + 1]
-		if (meta[3] < 1f || meta[0] <= 0f) return ZERO
-		val size = meta[0]
-		val grounded = (meta[2].toInt() and 1) != 0
-		val yOffset = if (grounded) 0.5f else 0.45f * size
-		val visibleFront = (meta[3] - 1f).coerceAtLeast(0f)
-		return Vector4f(pos[0], pos[1] + yOffset, pos[2], visibleFront)
+		val s = snapshotFor(slot * 2).slot(slot)
+		if (!s.active) return ZERO
+		return Vector4f(s.posX, s.posY, s.posZ, s.front)
 	}
 
 	private fun slotMeta(slot: Int): Vector4f {
-		val client = Minecraft.getInstance()
-		val level = client.level ?: return ZERO
-		val distortion = BlastConfig.get().tntDistortion
-		if (!distortion.isFinite() || distortion <= 0f) return ZERO
-		val dimension = level.dimension().identifier().toString()
-		if (!ClientBlastManager.hasActiveBlasts(dimension)) return ZERO
-		val slots = ClientBlastManager.activeSlots(dimension, 0.0, 0.0, 0.0)
-		val pos = slots[slot * 2]
-		val meta = slots[slot * 2 + 1]
-		if (meta[3] < 1f || meta[0] <= 0f) return ZERO
-		val size = meta[0]
-		val ageSecs = pos[3]
-		val life = BlastMath.lifeSecs(size)
-		val fade = if (life > 0f) ((life - ageSecs) / (life * 0.25f)).coerceIn(0f, 1f) else 0f
-		return Vector4f(size, fade, ageSecs, distortion)
+		val s = snapshotFor(slot * 2 + 1).slot(slot)
+		if (!s.active) return ZERO
+		return Vector4f(s.size, s.recovery, s.ageSecs, s.distortion)
 	}
 
 	private fun warnOnce(message: String, error: Throwable) {

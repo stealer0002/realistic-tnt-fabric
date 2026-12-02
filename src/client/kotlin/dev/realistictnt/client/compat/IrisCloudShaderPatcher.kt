@@ -53,32 +53,59 @@ object IrisCloudShaderPatcher {
 		uniform vec4 realisticTntWave2Pos;
 		uniform vec4 realisticTntWave2Meta;
 
+		float _rtntHash(vec2 p) {
+		    return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+		}
+
+		float _rtntNoise2(vec2 p) {
+		    vec2 i = floor(p);
+		    vec2 f = fract(p);
+		    vec2 u = f * f * (3.0 - 2.0 * f);
+		    float a = _rtntHash(i);
+		    float b = _rtntHash(i + vec2(1.0, 0.0));
+		    float c = _rtntHash(i + vec2(0.0, 1.0));
+		    float d = _rtntHash(i + vec2(1.0, 1.0));
+		    return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+		}
+
+		float _rtntFbm2(vec2 p) {
+		    return 0.65 * _rtntNoise2(p) + 0.35 * _rtntNoise2(p * 2.13 + vec2(17.3, 9.7));
+		}
+
 		vec3 _rtntApplyWave(vec3 relPos, float yScale, vec4 wavePos, vec4 waveMeta, inout float densMult) {
-		    float distCfg = waveMeta.w;
+		    float cfg = waveMeta.w;
 		    float s = waveMeta.x;
-		    float fade = waveMeta.y;
-		    if (distCfg <= 0.001 || s <= 0.001 || fade <= 0.001) {
+		    float recovery = waveMeta.y;
+		    if (cfg <= 0.001 || s <= 0.001 || recovery <= 0.001) {
 		        return vec3(0.0);
 		    }
+		    float reach = max(s * 6.0, 48.0);
 		    vec3 delta = relPos - wavePos.xyz;
 		    vec3 d = vec3(delta.x, delta.y * yScale, delta.z);
 		    float dist = length(d);
-		    float reach = max(s * 6.0, 48.0);
-		    float behind = wavePos.w - dist;
-		    float width = max(24.0, s * 0.95);
-		    if (behind <= 0.0 || behind >= 5.5 * width || dist >= reach) {
+		    float front = wavePos.w;
+		    float behind = front - dist;
+		    if (behind <= 0.0 || dist >= reach) {
 		        return vec3(0.0);
 		    }
-		    float radial = 1.0 - smoothstep(0.45 * reach, reach, dist);
-		    float pulse = smoothstep(0.0, width, behind) * (1.0 - smoothstep(width, 5.5 * width, behind));
-		    float cfg = min(distCfg, 2.5);
-		    float pushMag = min(110.0, s * 0.72) * radial * pulse * fade * cfg;
-		    vec3 dir = vec3(delta.x, delta.y * yScale * 0.25, delta.z);
+		    float age = max(waveMeta.z, 0.0);
+		    float coast = 1.0 - exp(-age / max(4.0, sqrt(s) * 1.1));
+		    float holeRadius = min(front * 0.82, reach * 0.52 * (0.68 + 0.32 * coast));
+		    float turb = _rtntFbm2(delta.xz / max(14.0, s * 0.42));
+		    float edgeJitter = (turb - 0.5) * max(16.0, s * 0.45);
+		    float softEdge = max(14.0, s * 0.42);
+		    float holeMask = 1.0 - smoothstep(holeRadius - softEdge, holeRadius + softEdge, dist + edgeJitter);
+		    float outerBand = smoothstep(holeRadius * 0.65, holeRadius + softEdge, dist) * (1.0 - smoothstep(reach * 0.72, reach, dist));
+		    float wispyDissolve = outerBand * clamp(0.28 + 0.55 * coast, 0.0, 0.85) * smoothstep(0.28, 0.82, turb);
+		    float healMask = smoothstep(0.0, 0.85, recovery + (turb - 0.5) * 0.45 * (1.0 - recovery));
+		    float amp = clamp(min(cfg, 1.5), 0.0, 1.5);
+		    float clearAmount = clamp((holeMask * 0.96 + wispyDissolve * 0.72) * healMask * min(amp, 1.0), 0.0, 1.0);
+		    densMult *= (1.0 - clearAmount);
+		    float outwardProgress = 1.0 - exp(-behind / max(22.0, s * 0.85));
+		    float radialPushEnv = 1.0 - smoothstep(0.55 * reach, reach, dist);
+		    float pushMag = min(46.0, s * 0.36) * radialPushEnv * outwardProgress * sqrt(recovery) * min(cfg, 2.0);
+		    vec3 dir = vec3(delta.x, delta.y * yScale * 0.15, delta.z);
 		    float dirLen = max(length(dir), 1.0);
-		    float rim = smoothstep(0.0, 0.25 * width, behind) * (1.0 - smoothstep(0.35 * width, 0.95 * width, behind));
-		    float cavity = smoothstep(0.7 * width, 1.6 * width, behind) * (1.0 - smoothstep(2.4 * width, 5.5 * width, behind));
-		    float amp = clamp(radial * fade * min(cfg, 1.5), 0.0, 1.0);
-		    densMult *= max(0.05, 1.0 - 0.92 * cavity * amp + 0.40 * rim * amp);
 		    return (dir / dirLen) * pushMag;
 		}
 
@@ -90,7 +117,7 @@ object IrisCloudShaderPatcher {
 		    vec3 shift = _rtntApplyWave(relPos, yScale, realisticTntWave0Pos, realisticTntWave0Meta, densMult);
 		    shift += _rtntApplyWave(relPos, yScale, realisticTntWave1Pos, realisticTntWave1Meta, densMult);
 		    shift += _rtntApplyWave(relPos, yScale, realisticTntWave2Pos, realisticTntWave2Meta, densMult);
-		    densMult = clamp(densMult, 0.05, 1.6);
+		    densMult = clamp(densMult, 0.0, 1.05);
 		    return shift;
 		}
 	""".trimIndent() + "\n\n"
@@ -326,7 +353,7 @@ object IrisCloudShaderPatcher {
 				val replacement = """
 					float _rtntDens;
 					vec3 _rtntSh = _rtntCloudShift($playerPosExpr, 0.12, _rtntDens);
-					if (_rtntDens > 0.45 && GetCloudNoise($tracePos - _rtntSh, $tracePosM, $alt)) {
+					if (_rtntDens > 0.04 && GetCloudNoise($tracePos - _rtntSh, $tracePosM, $alt)) {
 				""".trimIndent()
 				edits += Edit(call.range.first, call.range.last + 1, replacement)
 
@@ -337,7 +364,7 @@ object IrisCloudShaderPatcher {
 						edits += Edit(
 							alpha.range.first,
 							alpha.range.last + 1,
-							"volumetricClouds.a = min(($expr) * _rtntDens, 1.0);",
+							"volumetricClouds.a = min(($expr) * smoothstep(0.04, 0.95, _rtntDens), 1.0);",
 						)
 					}
 				}
@@ -362,7 +389,7 @@ object IrisCloudShaderPatcher {
 				vec3 intersection = ${inter.groupValues[1].trim()};
 				float _rtntDens;
 				vec3 _rtntSh = _rtntCloudShift(intersection, 0.04, _rtntDens);
-				intersection -= _rtntSh * 8.0;
+				intersection -= _rtntSh * 2.0;
 				""".trimIndent(),
 			)
 			edits += Edit(
