@@ -46,7 +46,7 @@ layout(std140) uniform ShockwaveUniforms {
     vec4 Tsunami1Start1;
     vec4 Tsunami1Start2;
     vec4 Tsunami1Start3;
-    vec4 CloudDrift;          // x = vanilla cloud height - camY, w = frame index (per-frame jitter); yz unused
+    vec4 CloudDrift;          // x = vanilla cloud height - camY, y = 1.0 when an Iris shaderpack is active (the hand is then already drawn and in depth), 0.0 otherwise, w = frame index (per-frame jitter); z unused
 };
 
 layout(location = 0) in vec2 texCoord;
@@ -1061,6 +1061,14 @@ void main() {
         ? length(tnt_view_position(texCoord, opaqueDepth) - eye) : 1.0e6) : scene_dist;
     float opaqueDist = (opaqueDepth > 0.0001) ? length(tnt_view_position(texCoord, opaqueDepth) - eye) : 1.0e6;
     float tsunamiLimit = hasOpaqueDepth ? min(opaqueDist, 900.0) : min(scene_dist + 0.25, 900.0);
+    // Iris draws the first-person hand inside its own pipeline, before this pass: the hand is already in
+    // the colour and in DepthSampler, but not in the opaque depth copy. Anything this close to the eye is
+    // the hand, so neither the blast nor the tsunami may be drawn over it.
+    bool handPixel = CloudDrift.y > 0.5 && ground && scene_dist < 0.9;
+    if (handPixel) {
+        tsunamiLimit = min(tsunamiLimit, scene_dist);
+        blastDist = min(blastDist, scene_dist);
+    }
 
     vec2 offset = vec2(0.0);
     float crest = 0.0;
@@ -1104,6 +1112,15 @@ void main() {
     float jitter = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))
         + CloudDrift.w * 0.61803398875);
 
+    // The tsunami is marched first so the blast can be clipped against it: whatever part of the mushroom,
+    // dust or ring is nearer than the water surface is drawn over the wave, the rest stays hidden behind it.
+    vec4 tsunami = vec4(0.0);
+    float tsunamiT = 1.0e9;
+    if (anyTsunami) {
+        tsunami = tnt_tsunami_march(dir, tsunamiLimit, eye, jitter, tsunamiT);
+        colour = colour * (1.0 - tsunami.a) + tsunami.rgb;
+    }
+    float blastLimit = (tsunami.a > 0.5) ? min(blastDist, tsunamiT) : blastDist;
 
     for (int k = 0; k < 3; k++) {
         if (tnt_live(k)) {
@@ -1126,22 +1143,22 @@ void main() {
             }
 
             vec3 beforeBlast = colour;
-            float vapor = tnt_vapor(dir, blastDist, b);
+            float vapor = tnt_vapor(dir, blastLimit, b);
             colour = mix(colour, vec3(0.92, 0.96, 1.0), vapor);
             if (b.grounded > 0.5) {
-                vec4 dust = tnt_dust(dir, blastDist, b, jitter);
+                vec4 dust = tnt_dust(dir, blastLimit, b, jitter);
                 colour = colour * (1.0 - dust.a) + dust.rgb;
             }
-            vec4 ring_far = tnt_ring(dir, blastDist, b, jitter, false);
+            vec4 ring_far = tnt_ring(dir, blastLimit, b, jitter, false);
             colour = colour * (1.0 - ring_far.a) + ring_far.rgb;
-            vec4 cloud = tnt_march(dir, blastDist, b, jitter);
+            vec4 cloud = tnt_march(dir, blastLimit, b, jitter);
             colour = colour * (1.0 - cloud.a) + cloud.rgb;
-            vec4 ring_near = tnt_ring(dir, blastDist, b, jitter, true);
+            vec4 ring_near = tnt_ring(dir, blastLimit, b, jitter, true);
             colour = colour * (1.0 - ring_near.a) + ring_near.rgb;
 
             float along = dot(fire, dir);
             if (along > 0.0) {
-                float nearD = length(fire - dir * min(along, blastDist));
+                float nearD = length(fire - dir * min(along, blastLimit));
                 float r = cl.rc * 1.1;
                 float halo = glow * (1.0 - exp(-b.t / 0.03)) * 0.5 / (1.0 + nearD * nearD / (r * r));
                 colour += vec3(1.0, 0.55, 0.18) * (halo * halo * 1.6 + halo * 0.1);
@@ -1152,12 +1169,6 @@ void main() {
                 colour = beforeBlast + (colour - beforeBlast) * transmission;
             }
         }
-    }
-
-    if (anyTsunami) {
-        float tsunamiT = 1.0e9;
-        vec4 tsunami = tnt_tsunami_march(dir, tsunamiLimit, eye, jitter, tsunamiT);
-        colour = colour * (1.0 - tsunami.a) + tsunami.rgb;
     }
 
     if (flashCfg > 0.0001 && (flash > 0.0001 || afterimage > 0.0001)) {

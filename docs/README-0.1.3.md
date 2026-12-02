@@ -192,3 +192,9 @@ All eight Iris shaderpack cloud implementations, vanilla/no-Iris regression chec
 The prior `0.1.3` artifact (`D1B74468BE8D89B31ABE7CD2B955CB143BEB7541169EE81575249ED69B1EF40D`) is backed up at `mods-backup/realistic-tnt-java-0.1.3-before-monotonic-clouds-D1B74468.jar` (alongside the earlier `2B47DC491D86FA1767FA62BF7AD4811CC3B8FC3A5080FC7CD2BC3A5483C7406B` and `8473D7BBA447724775F3DE8A206B45DE21FE09186A74CCE4EA00DCB3E6C23A48` backups) before replacement in the local CurseForge instance. Local build hashes are distinct and not interchangeable.
 
 These results cover only the cases stated here. No performance measurement was made for the shader compatibility or volumetric cloud work, and this `0.1.3` build has not been published.
+
+## Tsunami layering fixes
+
+* The mushroom cloud, dust, vapor and ring are now composited in depth order with the tsunami: the wave is marched first, and blast effects nearer than the water surface draw over it while the rest stays hidden behind it. Before, the tsunami was always blended last, so its far wall showed through the fireball.
+* With an Iris shaderpack, the first-person hand is already drawn when the shockwave pass runs and was missing from the opaque depth copy, so the tsunami and the blast were painted over it. Pixels closer than 0.9 blocks in the scene depth are now treated as the hand and nothing is drawn over them. The flag reaches the shader in `CloudDrift.y` (1 when an Iris pack is active).
+* Verified in game with the tsunami QA harness (yield 500 at sea, first-person creative player holding a sword), vanilla and Iris + Bliss: both runs PASS, the shockwave shader compiles with 0 errors, the fireball and dust sit in front of the far wall and behind the near wall, and the sword stays clean where it overlaps the wave.

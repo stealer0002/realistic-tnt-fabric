@@ -379,7 +379,7 @@ object ShockwaveRenderer {
 			}
 			// CloudDrift (vec4 #35): w = frame index for the per-frame jitter of the marches.
 			frameIndex = (frameIndex + 1) and 1023
-			builder.putVec4(levelState.cloudHeight - camPos.y.toFloat(), 0.0f, 0.0f, frameIndex.toFloat())
+			builder.putVec4(levelState.cloudHeight - camPos.y.toFloat(), if (IrisCloudCompat.active()) 1.0f else 0.0f, 0.0f, frameIndex.toFloat())
 			builder.get()
 		}
 
