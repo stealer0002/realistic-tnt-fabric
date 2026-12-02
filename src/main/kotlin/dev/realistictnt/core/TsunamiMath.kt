@@ -206,7 +206,8 @@ object TsunamiMath {
 		sectorWaterStartR: DoubleArray,
 	): Pair<FloatArray, FloatArray> {
 		val scales = FloatArray(16)
-		val startR = FloatArray(16) { Float.MAX_VALUE }
+		val activeStartR = FloatArray(16) { Float.MAX_VALUE }
+		val allStartR = FloatArray(16) { Float.MAX_VALUE }
 		val total = sectorEnergies.size
 		if (total <= 0) return scales to FloatArray(16)
 		val invPeak = 1.0 / peakHeight.coerceAtLeast(1.0)
@@ -218,15 +219,98 @@ object TsunamiMath {
 			val eff = (e * min(1.0, cap * invPeak)).coerceIn(0.0, 1.0)
 			scales[bin] += eff.toFloat()
 			counts[bin]++
-			val sr = if (s < sectorWaterStartR.size) sectorWaterStartR[s] else 0.0
-			if (sr.isFinite() && sr < startR[bin]) {
-				startR[bin] = sr.toFloat()
+			val sr = if (s < sectorWaterStartR.size) sectorWaterStartR[s] else Double.NaN
+			if (sr.isFinite()) {
+				val f = sr.toFloat()
+				if (f < allStartR[bin]) allStartR[bin] = f
+				if (e > 0.05 && f < activeStartR[bin]) activeStartR[bin] = f
 			}
 		}
+		val rawStartR = FloatArray(16) { b ->
+			if (activeStartR[b] != Float.MAX_VALUE) activeStartR[b] else allStartR[b]
+		}
+		val startR = FloatArray(16)
 		for (b in 0 until 16) {
 			if (counts[b] > 0) scales[b] /= counts[b].toFloat()
-			if (startR[b] == Float.MAX_VALUE) startR[b] = 0.0f
+			if (rawStartR[b] != Float.MAX_VALUE) {
+				startR[b] = rawStartR[b]
+			} else {
+				var nearest = Float.MAX_VALUE
+				for (d in 1..8) {
+					val r = rawStartR[(b + d) and 15]
+					val l = rawStartR[(b - d + 16) and 15]
+					if (r != Float.MAX_VALUE) nearest = min(nearest, r)
+					if (l != Float.MAX_VALUE) nearest = min(nearest, l)
+					if (nearest != Float.MAX_VALUE) break
+				}
+				startR[b] = if (nearest != Float.MAX_VALUE) nearest else 0.0f
+			}
 		}
 		return scales to startR
 	}
+
+	/** Samples a 16-bin circular visual array at [theta] using the same wrapped linear interpolation as GLSL `tnt_sample16`. */
+	fun sampleVisual16(bins: FloatArray, theta: Double): Double {
+		if (bins.size < 16) return if (bins.isEmpty()) 0.0 else bins[0].toDouble()
+		val wrapped = ((theta + PI) / (2.0 * PI)).let { n ->
+			val m = n % 1.0
+			if (m < 0.0) m + 1.0 else m
+		}
+		val u = wrapped * 16.0 - 0.5
+		val fu = floor(u)
+		val i0 = ((fu.toInt() % 16) + 16) % 16
+		val i1 = (i0 + 1) and 15
+		val f = u - fu
+		return bins[i0].toDouble() * (1.0 - f) + bins[i1].toDouble() * f
+	}
+
+	/** Smooth breaking-wave profile matching GLSL `tnt_wave_profile`. */
+	fun shaderWaveProfile(offsetFromCrest: Double, thickness: Double): Double {
+		val thick = max(thickness, 4.0)
+		val frontW = thick * 0.36 + 1.0
+		val backW = thick * 0.72 + 1.0
+		return if (offsetFromCrest >= 0.0) {
+			val u = offsetFromCrest / frontW
+			if (u < 1.0) (1.0 - u * u).coerceIn(0.0, 1.0).pow(1.15) else 0.0
+		} else {
+			val b = -offsetFromCrest / backW
+			if (b < 1.0) (1.0 - b * b).coerceIn(0.0, 1.0).pow(1.65) else 0.0
+		}
+	}
+
+	/** Base modeled shader wave height above sea level matching GLSL `tnt_wave_height` (without surface chop). */
+	fun shaderWaveHeight(
+		peakHeight: Double,
+		secScale: Double,
+		startMask: Double,
+		progress: Double,
+		offsetFromCrest: Double,
+		thickness: Double,
+	): Double {
+		val env = (0.35 + 0.65 * smoothstep(0.0, 0.18, progress)) * (1.0 - smoothstep(0.72, 1.0, progress))
+		val localPeak = peakHeight * secScale * env * startMask
+		val prof = shaderWaveProfile(offsetFromCrest, thickness)
+		return localPeak * prof + 0.25 * smoothstep(0.0, 0.12, prof)
+	}
+
+	/** Narrower inset profile for physical Minecraft water blocks so they stay enclosed inside the shader wave. */
+	fun coreWaterProfile(offsetFromCrest: Double, thickness: Double): Double {
+		val thick = max(thickness, 4.0)
+		val coreFrontW = max(1.0, thick * 0.24)
+		val coreBackW = max(1.8, thick * 0.54)
+		return if (offsetFromCrest >= 0.0) {
+			val u = offsetFromCrest / coreFrontW
+			if (u < 1.0) (1.0 - u * u).coerceIn(0.0, 1.0) else 0.0
+		} else {
+			val b = -offsetFromCrest / coreBackW
+			if (b < 1.0) (1.0 - b).coerceIn(0.0, 1.0).pow(1.45) else 0.0
+		}
+	}
+
+	/** Inset physical water height above sea level for shader-mode sea columns. */
+	fun coreSeaWaterHeight(
+		localPeak: Double,
+		coreProf: Double,
+		maxHeight: Int = BlastConstants.TSUNAMI_MAX_HEIGHT,
+	): Double = (localPeak * coreProf - 0.95).coerceIn(0.0, max(0.0, maxHeight.toDouble() - 1.0))
 }

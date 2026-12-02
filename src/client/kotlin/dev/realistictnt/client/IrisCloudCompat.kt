@@ -12,6 +12,7 @@ import dev.realistictnt.client.compat.PhotonClouds
 import dev.realistictnt.client.compat.SildurClouds
 import dev.realistictnt.client.compat.SolasClouds
 import net.fabricmc.loader.api.FabricLoader
+import java.lang.reflect.Field
 import java.lang.reflect.Method
 import java.util.EnumMap
 import java.util.Optional
@@ -89,6 +90,49 @@ internal object IrisCloudCompat {
 			null
 		}
 	}
+	private val getPipelineManager: Method? by lazy {
+		try {
+			irisClass?.getMethod("getPipelineManager")
+		} catch (e: ReflectiveOperationException) {
+			warnOnce("Iris.getPipelineManager lookup failed", e)
+			null
+		}
+	}
+	private val getPipelineNullable: Method? by lazy {
+		if (!FabricLoader.getInstance().isModLoaded("iris")) null
+		else try {
+			Class.forName("net.irisshaders.iris.pipeline.PipelineManager").getMethod("getPipelineNullable")
+		} catch (e: ReflectiveOperationException) {
+			warnOnce("Iris PipelineManager.getPipelineNullable lookup failed", e)
+			null
+		}
+	}
+	private val irisRenderingPipelineClass: Class<*>? by lazy {
+		if (!FabricLoader.getInstance().isModLoaded("iris")) null
+		else try {
+			Class.forName("net.irisshaders.iris.pipeline.IrisRenderingPipeline")
+		} catch (e: ReflectiveOperationException) {
+			warnOnce("IrisRenderingPipeline lookup failed", e)
+			null
+		}
+	}
+	private val renderTargetsField: Field? by lazy {
+		try {
+			irisRenderingPipelineClass?.getDeclaredField("renderTargets")?.apply { isAccessible = true }
+		} catch (e: ReflectiveOperationException) {
+			warnOnce("Iris renderTargets field lookup failed", e)
+			null
+		}
+	}
+	private val getDepthNoTranslucents: Method? by lazy {
+		if (!FabricLoader.getInstance().isModLoaded("iris")) null
+		else try {
+			Class.forName("net.irisshaders.iris.targets.RenderTargets").getMethod("getDepthTextureNoTranslucents")
+		} catch (e: ReflectiveOperationException) {
+			warnOnce("Iris RenderTargets.getDepthTextureNoTranslucents lookup failed", e)
+			null
+		}
+	}
 
 	private val vanillaSnapshot = Snapshot(null, "Vanilla", null, emptyMap(), false, emptyList())
 	@Volatile private var cachedPack: CachedPack? = null
@@ -103,6 +147,29 @@ internal object IrisCloudCompat {
 	} catch (e: ReflectiveOperationException) {
 		warnOnce("Iris active-pack check failed", e)
 		false
+	}
+
+	/** Iris pre-translucency depth texture from the active rendering pipeline, or null if unavailable. */
+	fun opaqueDepthTexture(): com.mojang.renderpearl.api.textures.GpuTexture? = try {
+		if (!active()) null
+		else {
+			val pm = getPipelineManager?.invoke(null)
+			val pipeline = if (pm != null) getPipelineNullable?.invoke(pm) else null
+			if (pipeline != null && irisRenderingPipelineClass?.isInstance(pipeline) == true) {
+				val rt = renderTargetsField?.get(pipeline)
+				val tex = if (rt != null) {
+					getDepthNoTranslucents?.invoke(rt) as? com.mojang.renderpearl.api.textures.GpuTexture
+				} else {
+					null
+				}
+				if (tex != null && !tex.isClosed) tex else null
+			} else {
+				null
+			}
+		}
+	} catch (t: Throwable) {
+		warnOnce("Iris opaque depth lookup failed", t)
+		null
 	}
 
 	@JvmStatic

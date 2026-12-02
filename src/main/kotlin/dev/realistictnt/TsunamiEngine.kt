@@ -83,6 +83,10 @@ object TsunamiEngine {
 		val landCrestCount: IntArray = IntArray(BlastConstants.TSUNAMI_SECTORS),
 		val totalCrestCount: IntArray = IntArray(BlastConstants.TSUNAMI_SECTORS),
 		val barrierHit: BooleanArray = BooleanArray(BlastConstants.TSUNAMI_SECTORS),
+		var visualScales: FloatArray = FloatArray(16),
+		var visualStartR: FloatArray = FloatArray(16),
+		var prevCompletedCrest: Double = startRadius,
+		val sentVisualScales: FloatArray = FloatArray(16),
 	)
 
 	private class Recede(
@@ -100,10 +104,10 @@ object TsunamiEngine {
 	private const val WAVE_WRITES_PER_TICK: Int = 4500
 
 	/** Water blocks the receding columns may remove per tick. */
-	private const val RECEDE_WRITES_PER_TICK: Int = 2000
+	private const val RECEDE_WRITES_PER_TICK: Int = 4000
 
 	/** Ticks a sea column keeps the passing wave's water before falling back to sea level. */
-	private const val SEA_HOLD_TICKS: Int = 3
+	private const val SEA_HOLD_TICKS: Int = 0
 
 	private val waves: MutableList<WaveState> = mutableListOf()
 	private var nextWaveId: Int = 1
@@ -204,6 +208,8 @@ object TsunamiEngine {
 			blastSeed = blast.seed,
 			crest = startRadius,
 		)
+		refreshVisualSectors(wave)
+		wave.visualScales.copyInto(wave.sentVisualScales)
 		waves.add(wave)
 		broadcast(level, wave)
 		WorldOps.debug {
@@ -211,13 +217,18 @@ object TsunamiEngine {
 		}
 	}
 
-	private fun broadcast(level: ServerLevel, wave: WaveState) {
-		val (sectorScales, sectorStart) = TsunamiMath.packVisualSectors16(
+	private fun refreshVisualSectors(wave: WaveState) {
+		val (scales, startR) = TsunamiMath.packVisualSectors16(
 			sectorEnergies = wave.sectorEnergies,
 			sectorHeightCaps = wave.sectorHeightCaps,
 			peakHeight = wave.peakHeight,
 			sectorWaterStartR = wave.sectorWaterStartR,
 		)
+		wave.visualScales = scales
+		wave.visualStartR = startR
+	}
+
+	private fun broadcast(level: ServerLevel, wave: WaveState) {
 		val payload = TsunamiSpawnPayload(
 			waveId = wave.id,
 			dimension = wave.dimension,
@@ -230,8 +241,8 @@ object TsunamiEngine {
 			travelDist = wave.travelDist.toFloat(),
 			thickness = wave.thickness.toFloat(),
 			seed = wave.blastSeed,
-			sectorScales = sectorScales,
-			sectorStartR = sectorStart,
+			sectorScales = wave.visualScales,
+			sectorStartR = wave.visualStartR,
 		)
 		ModNetworking.sendToNearby(
 			level,
@@ -274,10 +285,13 @@ object TsunamiEngine {
 		for (r in wave.receding.values) r.nextTick -= wave.ticks
 		wave.ticks = 0
 		wave.crest = wave.startRadius
+		wave.prevCompletedCrest = wave.startRadius
 		wave.resumeIndex = 0
 		wave.holding = false
 		wave.crestDone = false
 		wave.finishSent = false
+		refreshVisualSectors(wave)
+		wave.visualScales.copyInto(wave.sentVisualScales)
 		broadcast(level, wave)
 		WorldOps.debug { "tsunami grown by merge dim=$dim id=${wave.id} yield=${wave.yieldTnt} peak=${wave.peakHeight}" }
 	}
@@ -316,16 +330,26 @@ object TsunamiEngine {
 		val n = sectorEnergies.size
 		val resolved = sectorWaterStartR.copyOf()
 		for (s in 0 until n) {
-			if (sectorEnergies[s] <= 0.05 || resolved[s].isFinite()) continue
+			if (resolved[s].isFinite()) continue
 			var best = Double.POSITIVE_INFINITY
 			for (k in -2..2) {
 				val idx = ((s + k) % n + n) % n
-				if (sectorWaterStartR[idx] < best) best = sectorWaterStartR[idx]
+				val sr = sectorWaterStartR[idx]
+				if (sr.isFinite() && sr < best) best = sr
+			}
+			if (!best.isFinite()) {
+				for (d in 3..(n / 2)) {
+					val srPlus = sectorWaterStartR[(s + d) % n]
+					val srMinus = sectorWaterStartR[((s - d) % n + n) % n]
+					if (srPlus.isFinite()) best = min(best, srPlus)
+					if (srMinus.isFinite()) best = min(best, srMinus)
+					if (best.isFinite()) break
+				}
 			}
 			resolved[s] = if (best.isFinite()) best else fallbackStartR
 		}
 		for (s in 0 until n) {
-			sectorWaterStartR[s] = if (resolved[s].isFinite()) resolved[s] else fallbackStartR
+			sectorWaterStartR[s] = resolved[s]
 		}
 	}
 
@@ -379,18 +403,12 @@ object TsunamiEngine {
 	private fun sendSync(level: ServerLevel, wave: WaveState) {
 		if (wave.finishSent) return
 		if (level.players().isEmpty()) return
-		val (scales, _) = TsunamiMath.packVisualSectors16(
-			sectorEnergies = wave.sectorEnergies,
-			sectorHeightCaps = wave.sectorHeightCaps,
-			peakHeight = wave.peakHeight,
-			sectorWaterStartR = wave.sectorWaterStartR,
-		)
 		val payload = TsunamiSyncPayload(
 			waveId = wave.id,
 			dimension = wave.dimension,
 			ticks = wave.ticks,
-			crestRadius = wave.crest.toFloat(),
-			sectorScales = scales,
+			crestRadius = (if (wave.holding) 0.5 * (wave.prevCompletedCrest + wave.crest) else wave.crest).toFloat(),
+			sectorScales = if (wave.holding) wave.sentVisualScales else wave.visualScales,
 			finished = wave.crestDone,
 		)
 		if (wave.crestDone) wave.finishSent = true
@@ -544,6 +562,10 @@ object TsunamiEngine {
 		val startingRing = wave.resumeIndex == 0
 		if (startingRing) {
 			releaseBehind(level, wave, backRadius - 1.5)
+			refreshVisualSectors(wave)
+			for (k in 0 until 16) {
+				wave.sentVisualScales[k] = max(wave.sentVisualScales[k], wave.visualScales[k])
+			}
 		}
 
 		val innerR = max(wave.startRadius - 1.0, backRadius - 1.5)
@@ -557,6 +579,9 @@ object TsunamiEngine {
 		val pos = BlockPos.MutableBlockPos()
 		val columns = BlastMath.ringColumns(wave.center, innerR, outerR)
 		val sectors = wave.sectorEnergies.size
+		val shaderOn = BlastConfig.get().tsunamiShader
+		val env = (0.35 + 0.65 * TsunamiMath.smoothstep(0.0, 0.18, progress)) *
+			(1.0 - TsunamiMath.smoothstep(0.72, 1.0, progress))
 		val landCrestCount = wave.landCrestCount
 		val totalCrestCount = wave.totalCrestCount
 		val barrierHit = wave.barrierHit
@@ -603,7 +628,8 @@ object TsunamiEngine {
 			val theta = atan2(dz, dx)
 			// Same wobble as the shader wall (shockwave.fsh), so the drawn crest lies on this one.
 			val localCrest = crestRadius - TsunamiMath.crestWobble(theta, wave.blastSeed)
-			val profile = TsunamiMath.waveProfile(dist - localCrest, wave.thickness)
+			val offset = dist - localCrest
+			val profile = TsunamiMath.waveProfile(offset, wave.thickness)
 
 			if (profile <= 0.0) {
 				releaseColumn(wave, key)
@@ -633,20 +659,47 @@ object TsunamiEngine {
 				continue
 			}
 
-			val desiredTop = wave.seaLevel + floor(waveH).toInt()
+			val washTop = wave.seaLevel + floor(waveH).toInt()
 			val currentTier = washTier(waveH)
 			val effectiveTerrain = if (terrain.waterDepth == 0 && currentTier > (wave.washedTier[key] ?: 0)) {
-				washCoastalColumn(level, wave, batch, key, x, z, desiredTop, waveH, currentTier, terrain)
+				washCoastalColumn(level, wave, batch, key, x, z, washTop, waveH, currentTier, terrain)
 			} else {
 				terrain
 			}
 
-			if (effectiveTerrain.barrierTopY > desiredTop + 1 && effectiveTerrain.barrierTopY > effectiveTerrain.baseY) {
+			if (effectiveTerrain.barrierTopY > washTop + 1 && effectiveTerrain.barrierTopY > effectiveTerrain.baseY) {
 				if (effectiveTerrain.barrierTopY > wave.seaLevel + wave.peakHeight + 2.0) {
 					barrierHit[sector] = true
 				}
 				releaseColumn(wave, key)
 				continue
+			}
+
+			var desiredTop = washTop
+			if (shaderOn) {
+				val secScale = TsunamiMath.sampleVisual16(wave.visualScales, theta)
+				val secStart = TsunamiMath.sampleVisual16(wave.visualStartR, theta)
+				val startMask = TsunamiMath.smoothstep(secStart - 1.5, secStart + 1.5, dist)
+				val localPeak = wave.peakHeight * secScale * env * startMask
+				val coreProf = TsunamiMath.coreWaterProfile(offset, wave.thickness)
+				val coreH = TsunamiMath.coreSeaWaterHeight(localPeak, coreProf, wave.maxHeight)
+				if (effectiveTerrain.waterDepth > 0) {
+					if (coreH < 1.0) {
+						releaseColumn(wave, key)
+						continue
+					}
+					desiredTop = wave.seaLevel + floor(coreH).toInt()
+				} else {
+					if (coreProf <= 0.0 || coreH < 1.0) {
+						if (dist >= localCrest || key !in wave.activeTopY) {
+							releaseColumn(wave, key)
+							continue
+						}
+						desiredTop = effectiveTerrain.baseY
+					} else {
+						desiredTop = min(desiredTop, wave.seaLevel + floor(coreH).toInt())
+					}
+				}
 			}
 
 			var targetTop = max(effectiveTerrain.baseY, desiredTop)
@@ -655,7 +708,12 @@ object TsunamiEngine {
 				if (waveH > prevPeak) wave.peakWave[key] = waveH
 				if (dist < localCrest) {
 					val current = wave.activeTopY[key]
-					val sheet = wave.seaLevel + max(1, floor(max(prevPeak, waveH) * 0.5).toInt())
+					val runupDepth = min(2, max(1, floor(max(prevPeak, waveH) * 0.14).toInt()))
+					val sheet = if (effectiveTerrain.baseY < wave.seaLevel) {
+						wave.seaLevel
+					} else {
+						min(effectiveTerrain.baseY + runupDepth, wave.seaLevel + floor(max(prevPeak, waveH)).toInt())
+					}
 					if (current != null && targetTop < current && sheet > effectiveTerrain.baseY) {
 						targetTop = max(targetTop, min(current, sheet))
 					}
@@ -689,6 +747,8 @@ object TsunamiEngine {
 		} else {
 			wave.resumeIndex = 0
 			wave.holding = false
+			wave.prevCompletedCrest = wave.crest
+			wave.visualScales.copyInto(wave.sentVisualScales)
 			// The ring is complete: the crest really moved one step, so the run-up losses apply once.
 			val landKeep = TsunamiMath.landDecayPerTick(wave.speedPerTick)
 			val barrierKeep = TsunamiMath.barrierDecayPerTick(wave.speedPerTick)
@@ -1016,48 +1076,51 @@ object TsunamiEngine {
 		val budgetEnd = wave.writes + RECEDE_WRITES_PER_TICK
 		val air = Blocks.AIR.defaultBlockState()
 		val pos = BlockPos.MutableBlockPos()
-		val it = wave.receding.entries.iterator()
 		var checked = 0
-		while (it.hasNext()) {
-			if (wave.writes >= budgetEnd ||
-				((++checked and 63) == 0 && System.nanoTime() >= deadlineNs)
-			) {
-				break
-			}
-			val entry = it.next()
-			val r = entry.value
-			if (r.nextTick > wave.ticks) continue
-			val key = entry.key
-			val x = unpackX(key)
-			val z = unpackZ(key)
-			val batch = getChunkBatch(level, touchedChunks, x, z) ?: continue
-			val chunk = batch.chunk
-			val sections = chunk.sections
-			val lx = x and 15
-			val lz = z and 15
-			val minY = chunk.minY
-			val maxY = chunk.maxY
-			val step = if (r.land) 1 else 2
-			val newTop = max(r.settleTop, r.top - step)
-			val yHi = min(maxY, r.top)
-			val yLo = max(minY, newTop + 1)
-			var lowRemoved = Int.MAX_VALUE
-			var highRemoved = Int.MIN_VALUE
-			for (y in yHi downTo yLo) {
-				val state = sections[chunk.getSectionIndex(y)].getBlockState(lx, y and 15, lz)
-				if (state.fluidState.`is`(FluidTags.WATER) && setWaveRaw(level, wave, batch, x, y, z, air, state, pos)) {
-					if (y < lowRemoved) lowRemoved = y
-					if (y > highRemoved) highRemoved = y
+		for (pass in 0..1) {
+			val processLand = pass == 1
+			val it = wave.receding.entries.iterator()
+			while (it.hasNext()) {
+				if (wave.writes >= budgetEnd ||
+					((++checked and 63) == 0 && System.nanoTime() >= deadlineNs)
+				) {
+					return
 				}
-			}
-			if (lowRemoved <= highRemoved) {
-				WorldOps.refreshColumnHeightmapsCleared(chunk, lx, lz, lowRemoved, highRemoved)
-			}
-			r.top = newTop
-			r.nextTick = wave.ticks + r.interval
-			if (r.top <= r.settleTop) {
-				settleColumn(level, wave, batch, key, x, z, r, pos)
-				it.remove()
+				val entry = it.next()
+				val r = entry.value
+				if (r.land != processLand || r.nextTick > wave.ticks) continue
+				val key = entry.key
+				val x = unpackX(key)
+				val z = unpackZ(key)
+				val batch = getChunkBatch(level, touchedChunks, x, z) ?: continue
+				val chunk = batch.chunk
+				val sections = chunk.sections
+				val lx = x and 15
+				val lz = z and 15
+				val minY = chunk.minY
+				val maxY = chunk.maxY
+				val step = if (r.land && r.top > r.settleTop + 2) 4 else if (r.land) 1 else 8
+				val newTop = max(r.settleTop, r.top - step)
+				val yHi = min(maxY, r.top)
+				val yLo = max(minY, newTop + 1)
+				var lowRemoved = Int.MAX_VALUE
+				var highRemoved = Int.MIN_VALUE
+				for (y in yHi downTo yLo) {
+					val state = sections[chunk.getSectionIndex(y)].getBlockState(lx, y and 15, lz)
+					if (state.fluidState.`is`(FluidTags.WATER) && setWaveRaw(level, wave, batch, x, y, z, air, state, pos)) {
+						if (y < lowRemoved) lowRemoved = y
+						if (y > highRemoved) highRemoved = y
+					}
+				}
+				if (lowRemoved <= highRemoved) {
+					WorldOps.refreshColumnHeightmapsCleared(chunk, lx, lz, lowRemoved, highRemoved)
+				}
+				r.top = newTop
+				r.nextTick = wave.ticks + r.interval
+				if (r.top <= r.settleTop) {
+					settleColumn(level, wave, batch, key, x, z, r, pos)
+					it.remove()
+				}
 			}
 		}
 	}

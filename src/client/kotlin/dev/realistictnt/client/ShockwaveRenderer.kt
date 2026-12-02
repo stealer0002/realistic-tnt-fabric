@@ -70,6 +70,8 @@ object ShockwaveRenderer {
 	private var depthSource: GpuTexture? = null
 	private var depthCaptureFailed = false
 	private var capturedThisFrame = false
+	private var irisOpaqueSource: GpuTexture? = null
+	private var irisOpaqueView: GpuTextureView? = null
 
 	@JvmStatic
 	fun beginFrame() { capturedThisFrame = false }
@@ -77,7 +79,9 @@ object ShockwaveRenderer {
 	@JvmStatic
 	fun needsOpaqueDepth(): Boolean {
 		val level = Minecraft.getInstance().level ?: return false
-		return !depthCaptureFailed && compiledReady && ClientBlastManager.hasActiveBlasts(level.dimension().identifier().toString())
+		val dim = level.dimension().identifier().toString()
+		return !depthCaptureFailed && compiledReady &&
+			(ClientBlastManager.hasActiveBlasts(dim) || (BlastConfig.get().tsunamiShader && ClientBlastManager.hasActiveTsunamis(dim)))
 	}
 
 	@JvmStatic
@@ -112,6 +116,35 @@ object ShockwaveRenderer {
 		opaqueDepth = null
 		depthSource = null
 		capturedThisFrame = false
+		releaseIrisOpaqueDepth()
+	}
+
+	private fun releaseIrisOpaqueDepth() {
+		irisOpaqueView?.close()
+		irisOpaqueView = null
+		irisOpaqueSource = null
+	}
+
+	private fun resolveIrisOpaqueView(device: com.mojang.renderpearl.api.device.GpuDevice, w: Int, h: Int): GpuTextureView? {
+		return try {
+			val tex = IrisCloudCompat.opaqueDepthTexture() ?: run {
+				releaseIrisOpaqueDepth()
+				return null
+			}
+			if (tex.isClosed || tex.getWidth(0) != w || tex.getHeight(0) != h) {
+				releaseIrisOpaqueDepth()
+				return null
+			}
+			if (tex !== irisOpaqueSource || irisOpaqueView == null) {
+				irisOpaqueView?.close()
+				irisOpaqueView = device.createTextureView(tex)
+				irisOpaqueSource = tex
+			}
+			irisOpaqueView
+		} catch (_: RuntimeException) {
+			releaseIrisOpaqueDepth()
+			null
+		}
 	}
 
 	private var failedLogged = false
@@ -268,6 +301,15 @@ object ShockwaveRenderer {
 		}
 
 
+		val opaque = if (capturedThisFrame && target.getDepthTexture() === depthSource) {
+			opaqueView
+		} else if (IrisCloudCompat.active()) {
+			resolveIrisOpaqueView(device, w, h)
+		} else {
+			null
+		}
+		val opaqueFlag = if (opaque != null) 1.0f else 0.0f
+
 		val ubo = ring.currentBuffer()
 		ubo.map(false, true).use { mapped ->
 			val builder = Std140Builder.intoBuffer(mapped.data())
@@ -289,7 +331,7 @@ object ShockwaveRenderer {
 			// Shaderpack cloud displacement only runs when a profile can identify a safe layer and the pack is not natively patched.
 			val packSky = cloudProfile.layer?.isFinite() == true
 			builder.putVec4(ClientBlastManager.impactIntensity(), if (packSky && !cloudProfile.nativePatched) 1f else 0f,
-				if (packSky) cloudProfile.layer!! - camPos.y.toFloat() else 0f, 0f)
+				if (packSky) cloudProfile.layer!! - camPos.y.toFloat() else 0f, opaqueFlag)
 			// Tsunami slots (vec4 #13..#34, 11 vec4 per slot)
 			for (slot in 0 until 2) {
 				val entry = activeWaves.getOrNull(slot)
@@ -347,7 +389,6 @@ object ShockwaveRenderer {
 			RenderSystem.bindDefaultUniforms(pass)
 			pass.setUniform("InSampler", dstView, samplers.getClampToEdge(FilterMode.LINEAR))
 			pass.setUniform("DepthSampler", depthView, samplers.getClampToEdge(FilterMode.NEAREST))
-			val opaque = if (capturedThisFrame && target.getDepthTexture() === depthSource) opaqueView else null
 			pass.setUniform("OpaqueDepthSampler", opaque ?: depthView, samplers.getClampToEdge(FilterMode.NEAREST))
 			pass.setUniform("ShockwaveUniforms", ubo)
 			pass.draw(3, 1, 0, 0)
@@ -376,6 +417,7 @@ object ShockwaveRenderer {
 	@JvmStatic
 	fun close() {
 		releaseOpaqueDepth()
+		releaseIrisOpaqueDepth()
 		scratchView?.close()
 		scratchView = null
 		scratchTex?.close()

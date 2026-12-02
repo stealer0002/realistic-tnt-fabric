@@ -1,6 +1,6 @@
 # Realistic TNT 0.1.3 development notes
 
-This integration checkout builds on 0.1.2 (commit `a9fcfb7`) for Fabric, Minecraft 26.3 and Java 25, with Gradle metadata `0.1.3`. The final local `0.1.3` volumetric-cloud, six-feature, and shader-compatibility artifact (`build/libs/realistic-tnt-java-0.1.3.jar`, SHA-256 `6899FB114A6B5186AA6AD267A6B8462063473DBE67AC4E00F9879E2E6F69CC7B`) supersedes earlier interim `0.1.3` local builds (including `D1B74468BE8D89B31ABE7CD2B955CB143BEB7541169EE81575249ED69B1EF40D`, `2B47DC491D86FA1767FA62BF7AD4811CC3B8FC3A5080FC7CD2BC3A5483C7406B`, and `8473D7BBA447724775F3DE8A206B45DE21FE09186A74CCE4EA00DCB3E6C23A48`) and has not been published. Local artifact hashes identify distinct builds and are not interchangeable.
+This integration checkout builds on 0.1.2 (commit `a9fcfb7`) for Fabric, Minecraft 26.3 and Java 25, with Gradle metadata `0.1.3`. The final local `0.1.3` artifact (`build/libs/realistic-tnt-java-0.1.3.jar`, SHA-256 `A2F4A54E149829446618C948B886086C44794A4D022C201B138A68C42C13C658`) adds the tsunami water sync work (see "Tsunami water and shader sync" below) on top of the volumetric-cloud, six-feature, and shader-compatibility build `6899FB114A6B5186AA6AD267A6B8462063473DBE67AC4E00F9879E2E6F69CC7B`. The cloud, feature, facade and debris QA described in later sections ran on `6899FB11` or earlier builds; only the tsunami QA ran on `A2F4A54E`. It supersedes earlier interim `0.1.3` local builds (including `6899FB114A6B5186AA6AD267A6B8462063473DBE67AC4E00F9879E2E6F69CC7B`, `D1B74468BE8D89B31ABE7CD2B955CB143BEB7541169EE81575249ED69B1EF40D`, `2B47DC491D86FA1767FA62BF7AD4811CC3B8FC3A5080FC7CD2BC3A5483C7406B`, and `8473D7BBA447724775F3DE8A206B45DE21FE09186A74CCE4EA00DCB3E6C23A48`) and has not been published. Local artifact hashes identify distinct builds and are not interchangeable.
 
 ## Rendering
 
@@ -98,6 +98,31 @@ The changed-pixel counts below are from the earlier preliminary generic-profile 
 | Solas-Shader-V3.9 | 45,541 |
 | photon v1.4 | 145,841 |
 | AstraLex V93.0 | 42,614 |
+
+## Tsunami water and shader sync
+
+The shader wave and the real water blocks now describe the same wave, so block steps no longer poke through the drawn face and the wall no longer lags behind the water.
+
+* **One shared profile.** `TsunamiMath.shaderWaveProfile` / `shaderWaveHeight` mirror GLSL `tnt_wave_profile` / `tnt_wave_height` (front width `thick * 0.36 + 1`, back width `thick * 0.72 + 1`). `sampleVisual16` mirrors `tnt_sample16`, so the server samples the same 16-bin sector scales and start radii the client draws.
+* **Water stays inside the shader wave.** With `tsunamiShader` on, sea columns use a narrower inset core (`coreWaterProfile`, `coreSeaWaterHeight` = `localPeak * coreProf - 0.95`, using the same progress envelope as the shader), so voxel water stays below the drawn surface. Land run-up keeps the wash height but leaves a thin sheet (`baseY + 1..2`) behind the crest instead of half the wave height.
+* **Stable sector data.** `refreshVisualSectors` packs the visual sectors once per completed ring. While a ring is still being written (`holding`), sync sends the previous ring's scales and the midpoint crest, so the client never sees a half-written ring. `packVisualSectors16` and `resolveSectorWaterStartR` fill dry or inactive bins from the nearest active ocean bin instead of 0, so shoreline bins are not pulled toward the blast center.
+* **Faster draw-down.** `SEA_HOLD_TICKS` 3 → 0 and `RECEDE_WRITES_PER_TICK` 2000 → 4000. Ocean columns recede first (8 blocks per step), then land (4 per step while more than 2 above settle height, then 1).
+* **Client crest tracking.** `ClientBlastManager` measures crest speed from sync packets and uses velocity feed-forward with a 0.045 s correction (clamped to −0.55/+0.35 blocks of the server crest), replacing the 0.12 s lag. Pause offsets now also shift `shownNanos`.
+* **Shader.** Opaque depth is used for tsunamis too: the wave is clipped at the opaque surface rather than `scene_dist + 1.1`. Under Iris it reads the pipeline's `getDepthTextureNoTranslucents` through `IrisCloudCompat.opaqueDepthTexture` (reflection, null-safe); `ImpactParams.w` tells the shader whether opaque depth is valid. A camera inside the wave volume skips the near hit instead of drawing a solid wall. Surface: ripple normals, ocean-blue/emerald subsurface tint, sharper glint, and multi-scale foam (crest, face, toe, trailing lace, shore contact). The wave fades within ~2.4 blocks of the camera.
+
+### Tsunami verification (`A2F4A54E` build)
+
+* `.\gradlew.bat --offline --max-workers=2 build`: `107/107` tests across `17` suites, `0` failures. New in `TsunamiMathTest`: `sampleVisual16InterpolatesAndWrapsCleanly`, `coreSeaWaterRemainsStrictlyInsideShaderWaveAcrossYieldsAndOffsets` (yields 10–10,000, max heights 6–18, crest offsets ±1.1), `packVisualSectors16DoesNotPullOceanStartRTowardZeroAtShoreline`.
+* Live harness (`run/qa-src/tsunami/TsunamiQaHarness.java`), same coastal scenario in both modes: peak `18.00`, start radius `37.50`, travel `133.12`, thickness `16.70`.
+
+  | Mode | Result | Max ocean water above sea | Min shader clearance | Ocean columns above shader | Ocean settled tick | Leftover ocean columns | Shader errors |
+  |---|---|---:|---:|---:|---:|---:|---:|
+  | Vanilla (`run/tsunami-qa-vanilla.log`) | `PASS` | 17 | 0.299 | 0 | 412 | 0 | 0 |
+  | Iris + Bliss v2.1.2 (`run/tsunami-qa-iris.log`) | `PASS` | 17 | 0.299 | 0 | 427 | 0 | 0 |
+
+  Screenshots: `run/screenshots/tsunami-{vanilla,iris}-{0-early,1-mid,2-shore,3-after}.png`. In both modes the wall renders as one smooth face with foam and no block steps, and the sea is back to level after the crest. The beach stays wet after the wave (`beachWetCols=2177`); this is the intended run-up, not leftover ocean.
+* Earlier Iris harness runs (`run/crash-reports/crash-2026-12-02_10.*` and `_11.20.27`) failed `TSUNAMI_QA_CHECK`; the final run above passed after the fixes listed here.
+* Not measured: frame time of the new foam/ripple shading, and tsunamis under shaderpacks other than Bliss v2.1.2.
 
 ## Six-feature integration notes
 

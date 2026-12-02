@@ -130,20 +130,21 @@ object ClientBlastManager {
 		var lastSyncNanos: Long = bornNanos,
 		var shownCrest: Float = startRadius,
 		var shownNanos: Long = bornNanos,
+		var measuredSpeed: Float = 0.0f,
 	) {
 		/**
-		 * Crest radius to draw at [nowNanos]. It eases toward the last server report (time constant
-		 * ~0.12 s) and never past it, so the shader wall cannot outrun the real water, and the server
-		 * crest's stop-and-go (it holds while its write budget catches up) shows as smooth motion.
+		 * Crest radius to draw at [nowNanos], using velocity-feedforward critically-damped tracking
+		 * so the shader crest tracks the server's water smoothly without 0.12s lag or overshoot.
 		 */
 		fun crestAt(nowNanos: Long): Float {
-			val dt = max(0L, nowNanos - shownNanos).toFloat() / 1_000_000_000.0f
+			val dt = (max(0L, nowNanos - shownNanos).toFloat() / 1_000_000_000.0f).coerceAtMost(0.1f)
 			shownNanos = nowNanos
-			if (crestRadius < shownCrest) {
+			if (crestRadius < shownCrest - 0.5f) {
 				shownCrest = crestRadius
 			} else {
-				val k = 1.0f - kotlin.math.exp(-dt / 0.12f)
-				shownCrest += (crestRadius - shownCrest) * k
+				val pred = shownCrest + measuredSpeed * dt
+				val k = 1.0f - kotlin.math.exp(-dt / 0.045f)
+				shownCrest = (pred + (crestRadius - pred) * k).coerceIn(crestRadius - 0.55f, crestRadius + 0.35f)
 			}
 			return shownCrest
 		}
@@ -250,6 +251,7 @@ object ClientBlastManager {
 			for (w in tsunamis) {
 				w.bornNanos += delta
 				w.crestNanos += delta
+				w.shownNanos += delta
 				w.lastSyncNanos += delta
 				if (w.finished) w.finishedNanos += delta
 			}
@@ -351,14 +353,24 @@ object ClientBlastManager {
 	fun onTsunamiSync(client: Minecraft, payload: TsunamiSyncPayload) {
 		val now = currentNanos(client.isPaused)
 		val w = tsunamis.firstOrNull { it.id == payload.waveId && it.dimension == payload.dimension } ?: return
-		if (payload.crestRadius >= w.crestRadius) {
+		if (payload.crestRadius > w.crestRadius) {
+			val dtSync = ((now - w.crestNanos) / 1_000_000_000.0f).coerceIn(0.025f, 0.25f)
+			val instSpeed = (payload.crestRadius - w.crestRadius) / dtSync
+			w.measuredSpeed = w.measuredSpeed * 0.45f + instSpeed.coerceIn(0.0f, w.speedBlocksPerSec * 1.25f) * 0.55f
+			w.prevCrestRadius = w.crestRadius
 			w.crestRadius = payload.crestRadius
+			w.crestNanos = now
+		} else if (payload.crestRadius == w.crestRadius) {
+			w.measuredSpeed *= 0.35f
 			w.crestNanos = now
 		} else if (payload.crestRadius < w.startRadius + 0.5f) {
 			// A merge restarted the wave from a bigger crater.
+			w.measuredSpeed = 0.0f
+			w.prevCrestRadius = payload.crestRadius
 			w.crestRadius = payload.crestRadius
 			w.shownCrest = payload.crestRadius
 			w.crestNanos = now
+			w.shownNanos = now
 		}
 		for (i in 0 until 16) {
 			w.sectorScales[i] = payload.sectorScales.getOrElse(i) { 0.0f }

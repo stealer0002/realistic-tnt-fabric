@@ -1,6 +1,8 @@
 package dev.realistictnt.core
 
 import org.junit.jupiter.api.Test
+import kotlin.math.PI
+import kotlin.math.floor
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
@@ -180,5 +182,116 @@ class TsunamiMathTest {
 		assertTrue(scales[8] > 0.05f && scales[8] < 0.25f)
 		assertEquals(6.0f, minStart[0], 1e-4f)
 		assertEquals(19.0f, minStart[8], 1e-4f)
+	}
+
+	@Test
+	fun sampleVisual16InterpolatesAndWrapsCleanly() {
+		val bins = FloatArray(16) { it.toFloat() }
+		for (i in 0 until 16) {
+			val thetaCenter = ((i + 0.5) / 16.0) * 2.0 * PI - PI
+			assertEquals(i.toDouble(), TsunamiMath.sampleVisual16(bins, thetaCenter), 1e-6)
+			assertEquals(
+				TsunamiMath.sampleVisual16(bins, thetaCenter),
+				TsunamiMath.sampleVisual16(bins, thetaCenter + 2.0 * PI),
+				1e-6,
+			)
+			assertEquals(
+				TsunamiMath.sampleVisual16(bins, thetaCenter),
+				TsunamiMath.sampleVisual16(bins, thetaCenter - 2.0 * PI),
+				1e-6,
+			)
+		}
+		// Boundary at theta = -PI sits halfway between bin 15 (15.0) and bin 0 (0.0).
+		assertEquals(7.5, TsunamiMath.sampleVisual16(bins, -PI), 1e-6)
+		assertEquals(7.5, TsunamiMath.sampleVisual16(bins, PI), 1e-6)
+		// Halfway between bin 2 (2.0) and bin 3 (3.0).
+		val thetaBetween2And3 = (3.0 / 16.0) * 2.0 * PI - PI
+		assertEquals(2.5, TsunamiMath.sampleVisual16(bins, thetaBetween2And3), 1e-6)
+	}
+
+	@Test
+	fun coreSeaWaterRemainsStrictlyInsideShaderWaveAcrossYieldsAndOffsets() {
+		val yields = listOf(10f, 25f, 50f, 100f, 300f, 1000f, 3000f, 10000f)
+		val dOffs = listOf(-1.1, -0.5, 0.0, 0.5, 1.1)
+		val scales = listOf(0.5, 1.0)
+		for (yieldTnt in yields) {
+			for (maxH in 6..18) {
+				val peakH = TsunamiMath.peakHeight(yieldTnt, maxH)
+				val thick = TsunamiMath.waveThickness(peakH)
+				val frontW = thick * 0.36 + 1.0
+				val backW = thick * 0.72 + 1.0
+				for (secScale in scales) {
+					val progress = 0.5
+					val localPeak = peakH * secScale
+					var off = -backW
+					while (off <= frontW + 1e-9) {
+						val coreProf = TsunamiMath.coreWaterProfile(off, thick)
+						val coreH = TsunamiMath.coreSeaWaterHeight(localPeak, coreProf, maxH)
+						if (coreH >= 1.0) {
+							val voxelTop = floor(coreH) + 0.11
+							for (dOff in dOffs) {
+								val shaderMin = TsunamiMath.shaderWaveHeight(
+									peakHeight = peakH,
+									secScale = secScale,
+									startMask = 1.0,
+									progress = progress,
+									offsetFromCrest = off + dOff,
+									thickness = thick,
+								) - 0.14
+								assertTrue(
+									voxelTop < shaderMin,
+									"Voxel water top $voxelTop >= shader min $shaderMin at yield=$yieldTnt maxH=$maxH secScale=$secScale off=$off dOff=$dOff",
+								)
+							}
+						}
+						off += 0.2
+					}
+				}
+			}
+		}
+	}
+
+	@Test
+	fun packVisualSectors16DoesNotPullOceanStartRTowardZeroAtShoreline() {
+		val n = 72
+		val energies = DoubleArray(n)
+		val caps = DoubleArray(n) { 18.0 }
+		val startR = DoubleArray(n) { Double.POSITIVE_INFINITY }
+
+		// Bin 0 (sectors 0..4): ocean sectors 0..2 at startR=14.0, shoreline dry sectors 3..4 at startR=0.0, e=0.0.
+		for (s in 0..2) {
+			energies[s] = 1.0
+			startR[s] = 14.0
+		}
+		startR[3] = 0.0
+		startR[4] = 0.0
+		// Bin 1 (sectors 5..8): all ocean at startR=16.0.
+		for (s in 5..8) {
+			energies[s] = 1.0
+			startR[s] = 16.0
+		}
+		// Remaining bins 2..15 have e=0.0 and non-finite startR.
+
+		val (_, packedStart) = TsunamiMath.packVisualSectors16(energies, caps, peakHeight = 14.0, sectorWaterStartR = startR)
+		assertEquals(14.0f, packedStart[0], 1e-4f)
+		assertEquals(16.0f, packedStart[1], 1e-4f)
+		// Inactive dry bins inherit nearest active bin rather than dropping to 0.0.
+		for (b in 2 until 16) {
+			assertTrue(packedStart[b] >= 14.0f, "Expected bin $b to inherit active startR, got ${packedStart[b]}")
+		}
+		// Sampling near the shoreline boundary between bin 0 and bin 15 must not be dragged toward 0.
+		val thetaShore = (0.25 / 16.0) * 2.0 * PI - PI
+		assertTrue(TsunamiMath.sampleVisual16(packedStart, thetaShore) >= 14.0 - 1e-4)
+
+		// When all 16 bins have non-finite startR, fallback is 0.0f.
+		val (_, emptyStart) = TsunamiMath.packVisualSectors16(
+			DoubleArray(n),
+			caps,
+			peakHeight = 14.0,
+			sectorWaterStartR = DoubleArray(n) { Double.POSITIVE_INFINITY },
+		)
+		for (b in 0 until 16) {
+			assertEquals(0.0f, emptyStart[b], 1e-6f)
+		}
 	}
 }

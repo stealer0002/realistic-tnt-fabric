@@ -23,7 +23,7 @@ layout(std140) uniform ShockwaveUniforms {
     vec4 Blast1Meta;
     vec4 Blast2PosAge;
     vec4 Blast2Meta;
-    vec4 ImpactParams;        // x = local shock impulse after cover and time decay
+    vec4 ImpactParams;        // x = local shock impulse, y = pack cloud displacement flag, z = pack cloud layer rel camY, w = hasOpaqueDepth (1.0 or 0.0)
     vec4 Tsunami0PosAge;      // xyz = center - cameraPos (y = seaLevel - camY), w = ageSecs
     vec4 Tsunami0Params;      // x = peakHeight, y = speed, z = startRadius, w = travelDist
     vec4 Tsunami0Meta;        // x = thickness, y = seed, z = shaderEnabled, w = fade (0 = empty, 1 = full)
@@ -746,21 +746,20 @@ TntWave tnt_wave(int slot, vec3 eye) {
 }
 
 float tnt_wave_profile(float off, float thick) {
-    // Dilated by ~0.8 block each way so the smooth surface wraps the server's block columns (a column
-    // at radius r stands full height over r +- 0.5): otherwise block steps poke out of the steep face.
-    off = (off >= 0.0) ? max(off - 0.8, 0.0) : min(off + 0.8, 0.0);
+    float frontW = thick * 0.36 + 1.0;
+    float backW = thick * 0.72 + 1.0;
     if (off >= 0.0) {
-        float u = off / (thick * 0.32);
-        return (u < 1.0) ? clamp(1.0 - u * u, 0.0, 1.0) : 0.0;
+        float u = off / frontW;
+        return (u < 1.0) ? pow(clamp(1.0 - u * u, 0.0, 1.0), 1.15) : 0.0;
     }
-    float b = -off / (thick * 0.68);
-    return (b < 1.0) ? pow(clamp(1.0 - b, 0.0, 1.0), 1.4) : 0.0;
+    float b = -off / backW;
+    return (b < 1.0) ? pow(clamp(1.0 - b * b, 0.0, 1.0), 1.65) : 0.0;
 }
 
 // Height of the wave surface above the sea at q (relative to w.c); x = height, y = profile.
 vec2 tnt_wave_height(vec3 q, TntWave w, bool withChop) {
     float r = length(q.xz);
-    float theta = atan(q.z, q.x);
+    float theta = (r > 1e-4) ? atan(q.z, q.x) : 0.0;
     float secScale = tnt_sample16(w.sc0, w.sc1, w.sc2, w.sc3, theta);
     if (secScale <= 0.05) {
         return vec2(0.0);
@@ -774,12 +773,18 @@ vec2 tnt_wave_height(vec3 q, TntWave w, bool withChop) {
     // Same wobble as the server's water (TsunamiMath.crestWobble).
     float wobble = sin(theta * 3.0 + w.seed * 6.0) * 0.9 + sin(theta * 7.0 - w.seed * 3.0) * 0.55;
     float prof = tnt_wave_profile(r - w.crest + wobble, w.thick);
-    float chopVal = withChop
-        ? (tnt_noise(vec3(q.x * 0.35, w.age * 1.3, q.z * 0.35) + vec3(w.seed * 7.0)) - 0.5)
-        : 0.0;
-    // + 0.15: the top water block of a column ends ~0.1 above the height its waveH rounds down from.
-    return vec2(localPeak * prof + 0.15 * smoothstep(0.0, 0.1, prof)
-        + chopVal * 0.35 * smoothstep(0.05, 0.4, prof), prof);
+    float chop = 0.0;
+    if (withChop) {
+        float chopVal = tnt_noise(vec3(q.x * 0.35, w.age * 1.3, q.z * 0.35) + vec3(w.seed * 7.0)) - 0.5;
+        int detail = int(round(SunDirAndDetail.w));
+        if (detail >= 1) {
+            float ripple = sin((r - w.crest + wobble) * 2.4 - w.age * 4.5 + theta * 5.0) * 0.18;
+            chopVal += ripple * (detail >= 2 ? 1.0 : 0.6);
+        }
+        chop = clamp(chopVal * 0.28, -0.14, 0.18) * smoothstep(0.05, 0.4, prof);
+    }
+    float baseH = localPeak * prof + 0.25 * smoothstep(0.0, 0.12, prof);
+    return vec2(baseH + chop, prof);
 }
 
 // Ray segment [t0, t1] inside the annulus inner..outer (2D, xz) starting from o (= -centre).
@@ -819,14 +824,26 @@ float tnt_wave_hit(vec3 dir, TntWave w, float t0, float t1, int maxSteps, float 
     int steps = int(clamp((t1 - t0) / 1.8, 8.0, float(maxSteps)));
     float dt = (t1 - t0) / float(steps);
     float prevT = t0;
+    bool wasInside = false;
     for (int i = 0; i <= steps; i++) {
         float t = t0 + (float(i) + ((i == 0) ? 0.0 : jitter - 0.5)) * dt;
         t = clamp(t, t0, t1);
         vec3 q = dir * t - w.c;
-        float d = q.y - tnt_wave_height(q, w, false).x;
-        if (d < 0.0 && q.y > -0.6) {
+        float h = tnt_wave_height(q, w, false).x;
+        float d = q.y - h;
+        if (d < 0.0 && h > 0.001 && q.y > -0.6) {
             if (i == 0) {
+                if (t0 <= 0.05) {
+                    // Camera is inside the wave volume; skip so we don't draw a solid wall over the eye.
+                    wasInside = true;
+                    prevT = t;
+                    continue;
+                }
                 return t;
+            }
+            if (wasInside) {
+                prevT = t;
+                continue;
             }
             float a = prevT;
             float b = t;
@@ -841,12 +858,13 @@ float tnt_wave_hit(vec3 dir, TntWave w, float t0, float t1, int maxSteps, float 
             }
             return b;
         }
+        wasInside = false;
         prevT = t;
     }
     return -1.0;
 }
 
-vec4 tnt_tsunami_march(vec3 dir, float scene_dist, vec3 eye, float jitter, out float hitT) {
+vec4 tnt_tsunami_march(vec3 dir, float sceneLimit, vec3 eye, float jitter, out float hitT) {
     int detail = int(round(SunDirAndDetail.w));
     int steps = 28 + 14 * detail;
     float day = tnt_daylight();
@@ -868,8 +886,7 @@ vec4 tnt_tsunami_march(vec3 dir, float scene_dist, vec3 eye, float jitter, out f
         float yLo = w.c.y - 0.6;
         float yHi = w.c.y + w.peak * 1.15 + 1.0;
         float s0 = 0.0;
-        // Up to ~1 block behind the depth buffer: the real water blocks of the same wave sit there.
-        float s1 = min(scene_dist + 1.1, 900.0);
+        float s1 = sceneLimit;
         if (abs(dir.y) > 1e-4) {
             float ta = yLo / dir.y;
             float tb = yHi / dir.y;
@@ -881,8 +898,8 @@ vec4 tnt_tsunami_march(vec3 dir, float scene_dist, vec3 eye, float jitter, out f
         if (s1 <= s0) {
             continue;
         }
-        float inner = max(w.crest - w.thick * 0.68 - 2.0, 0.0);
-        float outer = w.crest + w.thick * 0.32 + 2.0;
+        float inner = max(w.crest - (w.thick * 0.72 + 1.0) - 2.2, 0.0);
+        float outer = w.crest + (w.thick * 0.36 + 1.0) + 2.2;
         vec4 seg = tnt_annulus(dir, -w.c, inner, outer);
         float hit = -1.0;
         float a0 = max(seg.x, s0);
@@ -903,44 +920,79 @@ vec4 tnt_tsunami_march(vec3 dir, float scene_dist, vec3 eye, float jitter, out f
 
         vec3 q = dir * hit - w.c;
         vec2 hp = tnt_wave_height(q, w, true);
-        float e = 0.7;
-        float hx = tnt_wave_height(q + vec3(e, 0.0, 0.0), w, true).x - tnt_wave_height(q - vec3(e, 0.0, 0.0), w, true).x;
-        float hz = tnt_wave_height(q + vec3(0.0, 0.0, e), w, true).x - tnt_wave_height(q - vec3(0.0, 0.0, e), w, true).x;
-        vec3 n = normalize(vec3(-hx, 2.0 * e, -hz));
         float prof = hp.y;
         float height = max(hp.x, 0.0);
         float rel = clamp(height / max(w.peak * w.env, 1.0), 0.0, 1.0);
+        float rHit = length(q.xz);
+        vec2 radialUnit = q.xz / max(rHit, 1e-4);
 
-        // Water body: deep blue-green low on the face, turquoise where the crest is thin and backlit.
-        vec3 deep = vec3(0.02, 0.10, 0.15);
-        vec3 shallow = vec3(0.06, 0.40, 0.42);
+        float e = 0.45;
+        float hx = tnt_wave_height(q + vec3(e, 0.0, 0.0), w, true).x - tnt_wave_height(q - vec3(e, 0.0, 0.0), w, true).x;
+        float hz = tnt_wave_height(q + vec3(0.0, 0.0, e), w, true).x - tnt_wave_height(q - vec3(0.0, 0.0, e), w, true).x;
+        vec3 n = normalize(vec3(-hx, 2.0 * e, -hz));
+
+        // High-frequency animated water-ripple normal perturbation (breaks up smooth plastic gloss).
+        vec3 p1 = vec3(q.x * 0.95 - radialUnit.x * w.age * 2.4, w.age * 1.1, q.z * 0.95 - radialUnit.y * w.age * 2.4) + vec3(w.seed * 13.0);
+        vec3 p2 = vec3(q.x * 2.3 + radialUnit.x * w.age * 1.5, w.age * 1.9, q.z * 2.3 + radialUnit.y * w.age * 1.5) + vec3(w.seed * 19.0);
+        float re = 0.12;
+        float rC = tnt_noise(p1) * 0.65 + tnt_noise(p2) * 0.35;
+        float rX = tnt_noise(p1 + vec3(re * 0.95, 0.0, 0.0)) * 0.65 + tnt_noise(p2 + vec3(re * 2.3, 0.0, 0.0)) * 0.35;
+        float rZ = tnt_noise(p1 + vec3(0.0, 0.0, re * 0.95)) * 0.65 + tnt_noise(p2 + vec3(0.0, 0.0, re * 2.3)) * 0.35;
+        float rippleScale = 0.24 * smoothstep(0.05, 0.5, prof);
+        float nx = ((rC - rX) / re) * rippleScale;
+        float nz = ((rC - rZ) / re) * rippleScale;
+        n = normalize(n + vec3(nx, 0.0, nz));
+
+        // Natural ocean-blue + translucent emerald color balance matching Vanilla & Iris oceans.
+        vec3 deep = mix(vec3(0.06, 0.17, 0.32), SkyColorAndPad.rgb * vec3(0.28, 0.42, 0.58), 0.32);
+        vec3 emerald = vec3(0.12, 0.48, 0.54);
         float facing = clamp(1.0 - n.y, 0.0, 1.0);
-        float backlit = pow(max(dot(dir, sunDir), 0.0), 3.0) * smoothstep(0.45, 0.95, rel);
-        vec3 body = mix(deep, shallow, smoothstep(0.15, 0.9, rel) * 0.7 + backlit * 0.6)
-            * (0.25 + 0.75 * day) * (0.65 + 0.35 * max(dot(n, sunDir), 0.0));
-        // Sky reflection (Schlick Fresnel) and sun glint.
+        float crestThin = smoothstep(0.35, 0.95, rel) * smoothstep(0.4, 0.95, prof);
+        float backlit = pow(max(dot(dir, sunDir), 0.0), 3.0) * smoothstep(0.38, 0.95, rel);
+        float sss = clamp(crestThin * 0.65 + backlit * 0.75 + smoothstep(0.2, 0.85, facing) * 0.25 * rel, 0.0, 1.0);
+        vec3 body = mix(deep, emerald, sss)
+            * (0.38 + 0.62 * day) * (0.70 + 0.30 * max(dot(n, sunDir), 0.0))
+            + vec3(0.08, 0.36, 0.34) * backlit * day * 0.55;
+        // Sky reflection (Schlick Fresnel) and crisp sun glint.
         float cosV = clamp(dot(-dir, n), 0.0, 1.0);
         float fresnel = 0.02 + 0.98 * pow(1.0 - cosV, 5.0);
-        vec3 skyRef = mix(SkyColorAndPad.rgb * 1.05, vec3(0.85, 0.9, 0.95) * day, 0.25);
+        vec3 skyRef = mix(SkyColorAndPad.rgb * 1.05, vec3(0.84, 0.90, 0.96) * day, 0.25);
         vec3 refl = reflect(dir, n);
-        float glint = pow(max(dot(refl, sunDir), 0.0), 140.0) * 6.0 * day;
-        vec3 c = mix(body, skyRef, fresnel * 0.85) + sunTint * glint;
+        float glint = pow(max(dot(refl, sunDir), 0.0), 180.0) * 7.0 * day;
+        vec3 c = mix(body, skyRef, fresnel * 0.82) + sunTint * glint;
 
-        // Foam: on the breaking crest, streaked down the steep front face, and a lace behind.
-        float lace = tnt_fbm(vec3(q.x * 0.22, w.age * 0.8, q.z * 0.22) + vec3(w.seed * 11.0), (detail > 0) ? 3 : 2);
-        float crestFoam = smoothstep(0.72, 0.97, prof) * smoothstep(0.42, 0.62, lace);
-        float faceFoam = smoothstep(0.35, 0.8, facing) * smoothstep(0.5, 0.72, lace) * smoothstep(0.3, 0.7, rel);
-        float trailFoam = smoothstep(0.15, 0.45, prof) * (1.0 - smoothstep(0.55, 0.85, prof))
-            * smoothstep(0.58, 0.78, lace) * 0.6;
-        float foam = clamp(crestFoam + faceFoam * 0.8 + trailFoam, 0.0, 1.0);
-        vec3 foamCol = mix(vec3(0.72, 0.78, 0.84), vec3(0.96, 0.98, 1.0), day) * (0.55 + 0.45 * max(n.y, 0.0))
+        // Crisp multi-scale world-space seafoam: breaking whitecap, front-face streaks, toe surf, trailing lace, shore surf.
+        float thetaHit = (rHit > 1e-4) ? atan(q.z, q.x) : 0.0;
+        float wobbleHit = sin(thetaHit * 3.0 + w.seed * 6.0) * 0.9 + sin(thetaHit * 7.0 - w.seed * 3.0) * 0.55;
+        float signedOff = rHit - w.crest + wobbleHit;
+        int foamOct = (detail > 0) ? 3 : 2;
+        float foamCoarse = tnt_fbm(vec3(q.x * 0.38 - radialUnit.x * w.age * 0.45, w.age * 0.55, q.z * 0.38 - radialUnit.y * w.age * 0.45) + vec3(w.seed * 11.0), foamOct);
+        float foamFine = (detail > 0)
+            ? tnt_fbm(vec3(q.x * 1.75 - radialUnit.x * w.age * 1.6, w.age * 0.95, q.z * 1.75 - radialUnit.y * w.age * 1.6) + vec3(w.seed * 17.0), 2)
+            : tnt_noise(vec3(q.x * 1.75 - radialUnit.x * w.age * 1.6, w.age * 0.95, q.z * 1.75 - radialUnit.y * w.age * 1.6) + vec3(w.seed * 17.0));
+        float foamMicro = tnt_noise(vec3(q.x * 4.2 - radialUnit.x * w.age * 2.2, w.age * 1.4, q.z * 4.2 - radialUnit.y * w.age * 2.2) + vec3(w.seed * 23.0));
+        float froth = foamCoarse * 0.45 + foamFine * 0.35 + foamMicro * 0.20;
+
+        float crestFoam = smoothstep(0.78, 0.98, prof) * smoothstep(0.46, 0.66, froth);
+        float frontMask = smoothstep(-0.2, 1.0, signedOff);
+        float faceFoam = frontMask * smoothstep(0.34, 0.78, facing) * smoothstep(0.50, 0.72, froth) * smoothstep(0.25, 0.75, rel);
+        float toeMask = smoothstep(0.2, 1.5, signedOff) * smoothstep(0.01, 0.14, prof) * (1.0 - smoothstep(0.18, 0.42, prof));
+        float toeFoam = toeMask * smoothstep(0.42, 0.66, froth);
+        float backMask = smoothstep(0.3, -1.5, signedOff);
+        float trailFoam = backMask * smoothstep(0.10, 0.46, prof) * (1.0 - smoothstep(0.54, 0.84, prof))
+            * smoothstep(0.54, 0.74, froth) * 0.72;
+        float contactGap = max(sceneLimit - hit, 0.0);
+        float shoreFoam = (1.0 - smoothstep(0.0, 2.0, contactGap)) * smoothstep(0.15, 0.9, height)
+            * mix(0.45, 1.0, smoothstep(0.38, 0.65, froth));
+        float foam = clamp(crestFoam + faceFoam * 0.85 + toeFoam * 0.9 + trailFoam + shoreFoam * 0.95, 0.0, 1.0);
+        vec3 foamCol = mix(vec3(0.76, 0.83, 0.89), vec3(0.97, 0.99, 1.0), day) * (0.58 + 0.42 * max(n.y, 0.0))
             + sunTint * 0.08 * day;
         c = mix(c, foamCol, foam);
 
-        // Fade into the real sea at the foot of the wave, and with distance like the clouds.
-        float foot = smoothstep(0.0, 0.9, height);
+        // Softer sea-level foot blending, distance haze, and near-camera fade.
+        float foot = smoothstep(0.0, 1.35, height);
         c = mix(c, SkyColorAndPad.rgb, (1.0 - exp(-hit / 1150.0)) * 0.72);
-        float alpha = foot * w.fade * 0.97;
+        float alpha = clamp(foot + toeFoam * 0.35, 0.0, 1.0) * w.fade * 0.94 * smoothstep(0.6, 2.4, hit);
         bestT = hit;
         best = vec4(c * alpha, alpha);
     }
@@ -1001,10 +1053,13 @@ void main() {
         scene_dist = length(tnt_view_position(texCoord, rawDepth) - eye);
     }
 
-    float opaqueDepth = busy ? texture(OpaqueDepthSampler, texCoord).r : rawDepth;
+    float opaqueDepth = (busy || anyTsunami) ? texture(OpaqueDepthSampler, texCoord).r : rawDepth;
+    bool hasOpaqueDepth = ImpactParams.w > 0.5;
     bool translucent = rawDepth > opaqueDepth + 0.000001;
     float blastDist = translucent ? (opaqueDepth > 0.0001
         ? length(tnt_view_position(texCoord, opaqueDepth) - eye) : 1.0e6) : scene_dist;
+    float opaqueDist = (opaqueDepth > 0.0001) ? length(tnt_view_position(texCoord, opaqueDepth) - eye) : 1.0e6;
+    float tsunamiLimit = hasOpaqueDepth ? min(opaqueDist, 900.0) : min(scene_dist + 0.25, 900.0);
 
     vec2 offset = vec2(0.0);
     float crest = 0.0;
@@ -1100,7 +1155,7 @@ void main() {
 
     if (anyTsunami) {
         float tsunamiT = 1.0e9;
-        vec4 tsunami = tnt_tsunami_march(dir, scene_dist, eye, jitter, tsunamiT);
+        vec4 tsunami = tnt_tsunami_march(dir, tsunamiLimit, eye, jitter, tsunamiT);
         colour = colour * (1.0 - tsunami.a) + tsunami.rgb;
     }
 
