@@ -114,11 +114,13 @@
 
 ## 🎨 Shaderpack compatibility
 
-Works with **Iris** shaderpacks (optional dependency gated by `IrisMixinPlugin`). For `Bliss`, `Chocapic13`, `Complementary Reimagined`, `Complementary Unbound`, `Photon`, `Sildur's Vibrant`, `Solas`, and `AstraLex`, Realistic TNT patches Iris-transformed fragment shaders with per-frame `CloudScarTracker` blast-wave uniforms (`scarLifeSecs = max(45s, lifeSecs * 2.2)`, holding `recovery=1.0` for 65% before easing smoothly over the final 35%) so 3D volumetric/planar clouds disperse monotonically around the shockwave without snapping back. Unpatched packs with a resolved sky layer fall back to monotonic horizontal screen-space cloud displacement (`shockwave.fsh` `packCloudOffset`), and testing covers the stated pack versions, not every variant. See [0.1.3 development notes](docs/README-0.1.3.md) for details, effective default modes, and heights.
+Works with **Iris** shaderpacks. With **Bliss**, **Chocapic13**, **Complementary Reimagined**, **Complementary Unbound**, **Photon**, **Sildur's Vibrant**, **Solas** and **AstraLex**, the shockwave pushes and tears the pack's own 3D clouds: bigger blasts open bigger holes and sweep the cloud layers farther out, and the holes stay open for a while before slowly healing. Other shaderpacks get a simpler sky shift. Tested with Iris `1.11.7` + Sodium `0.9.2`.
+
+See the [0.1.3 release notes](https://github.com/stealer0002/realistic-tnt-fabric/releases/tag/v0.1.3) for everything new in The Big Update.
 
 - Since **0.1.1**, the mushroom cloud, fireball and shock rings stay locked to the world while you walk with a shaderpack on, because view bobbing is now handled correctly.
 - Use Sodium `0.9.2`: Sodium `0.9.3` refuses to load next to Iris `≤ 1.12.0`.
-- Without a shaderpack (or without Iris at all), everything renders through the vanilla pipeline, including the upgraded `clouds.vsh` monotonic vapor-dispersal vertex shockwave driven by `CloudScarTracker`.
+- Without a shaderpack (or without Iris at all), everything renders through the vanilla pipeline, and the vanilla clouds get the same shockwave push.
 
 ---
 
