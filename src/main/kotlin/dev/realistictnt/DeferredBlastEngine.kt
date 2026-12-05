@@ -2,6 +2,7 @@ package dev.realistictnt
 
 import dev.realistictnt.core.BlastConfig
 import dev.realistictnt.core.BlastConstants
+import dev.realistictnt.core.BlastMath
 import dev.realistictnt.core.BlastState
 import dev.realistictnt.core.DeferredBlastMath
 import net.minecraft.network.protocol.game.ClientboundLevelChunkWithLightPacket
@@ -216,6 +217,7 @@ object DeferredBlastEngine {
 				val (minDist, maxDist) = DeferredBlastMath.chunkDistanceBounds(record.cx, record.cz, cx, cz)
 				if (minDist > record.maxReach()) continue
 
+				val t = record.tuning()
 				val radius = record.radius()
 				val liftTo = record.liftTo()
 				val fireTo = record.fireTo()
@@ -229,6 +231,7 @@ object DeferredBlastEngine {
 					liftYield = record.liftYield,
 					liftTo = liftTo,
 					fireTo = fireTo,
+					tuning = t,
 				)
 				val already = DeferredBlastMath.getAppliedMask(entries, record.uid)
 				val missing = applicable and already.inv()
@@ -245,11 +248,11 @@ object DeferredBlastEngine {
 				}
 
 				val carveReady = passReady(DeferredBlastMath.PASS_CARVE, liveBlast?.carved ?: 0.0, radius * 1.1)
-				val scorchReady = passReady(DeferredBlastMath.PASS_SCORCH, liveBlast?.scorched ?: 0.0, radius * 1.7)
+				val scorchReady = passReady(DeferredBlastMath.PASS_SCORCH, liveBlast?.scorched ?: 0.0, BlastMath.scorchEnd(record.yieldTnt, t))
 				val carveClearedAfterRun = ((missing and DeferredBlastMath.PASS_CARVE) == 0) || carveReady
 				val scorchClearedAfterRun = ((missing and DeferredBlastMath.PASS_SCORCH) == 0) || scorchReady
 				val rimReady = carveClearedAfterRun &&
-					passReady(DeferredBlastMath.PASS_RIM, liveBlast?.rimmed ?: 0.0, radius * BlastConstants.RIM_REACH)
+					passReady(DeferredBlastMath.PASS_RIM, liveBlast?.rimmed ?: 0.0, BlastMath.rimReach(record.yieldTnt, t))
 				val liftReady = carveClearedAfterRun &&
 					passReady(DeferredBlastMath.PASS_LIFT, liveBlast?.lifted ?: 0.0, liftTo)
 				val rimClearedAfterRun = ((missing and DeferredBlastMath.PASS_RIM) == 0) || rimReady

@@ -154,7 +154,7 @@ See the [0.1.3 release notes](https://github.com/stealer0002/realistic-tnt-fabri
    - [Fabric Language Kotlin](https://www.curseforge.com/minecraft/mc-mods/fabric-language-kotlin) `≥ 1.14.2+kotlin.2.4.21`
 3. On a server, install it **on both the server and every client**.
 
-**Operator command:** `/tnt <n>` spawns a cluster of `1–200,000` TNT up to 128 blocks away (OP level 2).
+**Operator command:** `/tnt <n>` spawns a cluster of `1–20,000,000,000` TNT up to 128 blocks away (OP level 2).
 
 ---
 
@@ -183,6 +183,9 @@ Everything lives in `config/realistic_tnt.conf` as `KEY = value` lines.
 | `TSUNAMI_SHADER` | `true` | Foamy crest shader on the waves |
 | `DEFERRED_CHUNKS` | `true` | Finish craters in chunks that load later |
 | `HOLD_CHUNKS` | `16` | Max radius, in chunks, kept loaded around a lit blast |
+| `CRATER_MAX_RADIUS` | `250` | Max crater radius in blocks (`16–512`) |
+| `DESTRUCTION_MAX_RADIUS` | `512` | Max destruction, damage, rim, lift, fire & window radius in blocks (`64–1024`) |
+| `VISUAL_MAX_RADIUS` | `1500` | Max visual shockwave & cloud radius in blocks (`256–4000`) |
 
 There are also expert keys (`ESCAPE_SPEED`, `MAX_FOLD`, `BREAKS_AT`). Leave them at their defaults unless you know what you are tuning.
 

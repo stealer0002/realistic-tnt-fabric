@@ -6,10 +6,14 @@ object BlastConstants {
 	const val LIFE_SECS: Float = 12.0f
 	const val SHOCK_SPEED: Float = 42.0f
 	const val BASE_SIZE: Float = 4.8f
-	const val CRATER: Double = 4.5
+	const val CRATER: Double = 0.45
+	const val MIN_CRATER_RADIUS: Double = 1.0
 	const val BIG_YIELD: Float = 1.5f
 	const val MAX_FOLD: Int = 200_000
-	const val SHOCK_DAMAGE: Float = 32.0f
+	const val SHOCK_DAMAGE_LETHAL_HP: Double = 20.0
+	const val SHOCK_DAMAGE_LETHAL_Z: Double = 2.9
+	const val SHOCK_DAMAGE_EXPONENT: Double = 2.16
+	const val SHOCK_DAMAGE_CAP: Float = 1000.0f
 	const val SHOCK_PUSH: Double = 1.3
 	const val CARVE_PER_TICK: Double = 6000.0
 
@@ -70,7 +74,10 @@ object BlastConstants {
 	const val HOLD_MAX_TICKS: Int = 1200
 	const val COUNTDOWN_MARGIN: Double = 256.0
 	const val COUNTDOWN_RESEND: Long = 40L
-	const val MAX_YIELD: Float = 10_000_000.0f
+	const val MAX_YIELD: Float = 2.0e10f
+	const val DEFAULT_CRATER_MAX_RADIUS: Int = 250
+	const val DEFAULT_DESTRUCTION_MAX_RADIUS: Int = 512
+	const val DEFAULT_VISUAL_MAX_RADIUS: Int = 1500
 	const val MAX_FALLING_DEFAULT: Int = 1024
 	const val DEFAULT_TNT_FLASH: Float = 1.0f
 	const val DEFAULT_TNT_DISTORTION: Float = 1.0f
@@ -115,7 +122,7 @@ object BlastConstants {
 	const val IMPACT_ENTITY_MAX_AGE_TICKS: Long = 300L
 
 	const val COMMAND_REACH: Double = 128.0
-	const val COMMAND_MAX_YIELD: Int = 200_000
+	const val COMMAND_MAX_YIELD: Long = 20_000_000_000L
 
 	const val DETONATOR_ID: String = "realistic_tnt:detonator"
 	const val MAX_LINKS: Int = 64

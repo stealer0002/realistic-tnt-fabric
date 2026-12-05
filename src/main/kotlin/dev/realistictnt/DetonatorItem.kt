@@ -57,7 +57,7 @@ class DetonatorItem(properties: Properties) : Item(properties) {
 			val entries = links.entries()
 			for ((dim, pos) in entries.take(3)) {
 				val worth = links.worthOf(dim, pos)
-				val suffix = if (worth > 1L) " (${BlastMath.grouped(worth)} TNT)" else ""
+				val suffix = if (worth > 1L) " (${BlastMath.formatYield(worth)})" else ""
 				tooltipAdder.accept(
 					Component.literal("GPS Target: ${pos.x}, ${pos.y}, ${pos.z}$suffix")
 						.withStyle { it.withColor(0x55FF55) }

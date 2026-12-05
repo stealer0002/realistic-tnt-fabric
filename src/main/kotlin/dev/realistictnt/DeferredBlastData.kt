@@ -2,6 +2,7 @@ package dev.realistictnt
 
 import com.mojang.serialization.Codec
 import com.mojang.serialization.codecs.RecordCodecBuilder
+import dev.realistictnt.core.BlastConfig
 import dev.realistictnt.core.BlastConstants
 import dev.realistictnt.core.BlastMath
 import dev.realistictnt.core.DeferredBlastMath
@@ -43,9 +44,9 @@ data class DeferredBlastRecord(
 
 	fun centerArray(): DoubleArray = doubleArrayOf(cx, cy, cz)
 
-	fun radius(): Double = BlastMath.craterRadius(yieldTnt)
+	fun radius(): Double = BlastMath.craterRadius(yieldTnt, tuning())
 
-	fun tuning(): Tuning = Tuning(
+	fun tuning(): Tuning = BlastConfig.get().copy(
 		liftYield = liftYield,
 		breaksAt = if (breaksAt.size == 4) breaksAt else BlastConstants.DEFAULT_BREAKS_AT,
 		scorch = scorch,
@@ -56,15 +57,19 @@ data class DeferredBlastRecord(
 
 	fun fireTo(): Double = BlastMath.firesTo(yieldTnt, size, tuning())
 
-	fun maxReach(): Double = DeferredBlastMath.maxReach(
-		radius = radius(),
-		yieldTnt = yieldTnt,
-		scorch = scorch,
-		fire = fire,
-		liftYield = liftYield,
-		liftTo = liftTo(),
-		fireTo = fireTo(),
-	)
+	fun maxReach(): Double {
+		val t = tuning()
+		return DeferredBlastMath.maxReach(
+			radius = BlastMath.craterRadius(yieldTnt, t),
+			yieldTnt = yieldTnt,
+			scorch = scorch,
+			fire = fire,
+			liftYield = liftYield,
+			liftTo = liftTo(),
+			fireTo = fireTo(),
+			tuning = t,
+		)
+	}
 
 	companion object {
 		val CODEC: Codec<DeferredBlastRecord> = RecordCodecBuilder.create { instance ->

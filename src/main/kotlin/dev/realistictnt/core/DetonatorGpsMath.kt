@@ -168,7 +168,11 @@ object DetonatorGpsMath {
 	 * Combines linked TNTs that lie within server explosion merge reach (`craterRadius + 6.0`).
 	 * Touching blocks (`<= 1.5m`) do not add yields because `tntCluster` already measured the shared pile.
 	 */
-	fun mergeLinkedTargets(links: DetonatorLinks, dimension: String): List<EffectiveBlast> {
+	fun mergeLinkedTargets(
+		links: DetonatorLinks,
+		dimension: String,
+		tuning: Tuning = BlastConfig.get(),
+	): List<EffectiveBlast> {
 		val list = links.positionsIn(dimension)
 		if (list.isEmpty()) return emptyList()
 		val merged = list.map { pos ->
@@ -186,7 +190,7 @@ object DetonatorGpsMath {
 					val dy = a.cy - b.cy
 					val dz = a.cz - b.cz
 					val dist = sqrt(dx * dx + dy * dy + dz * dz)
-					val reach = BlastMath.craterRadius(max(a.yieldTnt, b.yieldTnt)) + 6.0
+					val reach = BlastMath.craterRadius(max(a.yieldTnt, b.yieldTnt), tuning) + 6.0
 					if (dist <= reach) {
 						val newYield = if (dist <= 1.5) {
 							max(a.yieldTnt, b.yieldTnt)
@@ -212,15 +216,16 @@ object DetonatorGpsMath {
 
 	/** Full hazard envelope radius (shockwave, crater/rim burial, ignition reach, and small-TNT buffer). */
 	fun safeRadiusForBlast(yieldTnt: Float, tuning: Tuning = BlastConfig.get()): Double {
-		val size = BlastMath.visualSize(yieldTnt)
+		val size = BlastMath.visualSize(yieldTnt, tuning)
 		val craterRim = if (yieldTnt > BlastConstants.BIG_YIELD) {
-			BlastMath.craterRadius(yieldTnt) * BlastConstants.RIM_REACH
+			BlastMath.rimReach(yieldTnt, tuning)
 		} else {
-			BlastMath.craterRadius(yieldTnt) * 1.1
+			min(BlastMath.craterRadius(yieldTnt, tuning) * 1.1, tuning.destructionMaxRadius.toDouble())
 		}
+		val shockReach = BlastMath.destructionShockRange(yieldTnt, size, ShockProfile.STANDARD, tuning)
 		val fire = BlastMath.firesTo(yieldTnt, size, tuning)
 		val smallFallback = if (yieldTnt <= BlastConstants.BIG_YIELD) 8.0 else 0.0
-		return max(max(BlastMath.shockRange(size).toDouble(), fire), max(craterRim, smallFallback)) + 2.0
+		return max(max(shockReach, fire), max(craterRim, smallFallback)) + 2.0
 	}
 
 	/**
@@ -253,7 +258,7 @@ object DetonatorGpsMath {
 				combinedYield = 0L,
 			)
 		}
-		val merged = mergeLinkedTargets(links, dimension)
+		val merged = mergeLinkedTargets(links, dimension, tuning)
 		if (merged.isEmpty()) {
 			return HazardAssessment(
 				tier = DANGER_NO_SIGNAL,
@@ -311,17 +316,17 @@ object DetonatorGpsMath {
 			if (dist3d < nearestDist) nearestDist = dist3d
 			combinedYield = (combinedYield + b.yieldTnt.toLong()).coerceAtMost(BlastConstants.MAX_YIELD.toLong())
 
-			val size = BlastMath.visualSize(b.yieldTnt)
+			val size = BlastMath.visualSize(b.yieldTnt, tuning)
 			val rimReach = if (b.yieldTnt > BlastConstants.BIG_YIELD) {
-				BlastMath.craterRadius(b.yieldTnt) * BlastConstants.RIM_REACH
+				BlastMath.rimReach(b.yieldTnt, tuning)
 			} else {
-				BlastMath.craterRadius(b.yieldTnt) * 1.1
+				min(BlastMath.craterRadius(b.yieldTnt, tuning) * 1.1, tuning.destructionMaxRadius.toDouble())
 			}
 			if (dist3d <= rimReach) {
 				inCraterOrRim = true
 			}
 
-			val effect = BlastMath.shockEffect(dist3d, b.yieldTnt, size)
+			val effect = BlastMath.shockEffect(dist3d, b.yieldTnt, size, tuning)
 			var localDangerScore = if (dist3d <= rimReach) 10_000.0 else 0.0
 			if (effect != null) {
 				anyImpact = true

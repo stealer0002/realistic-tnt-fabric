@@ -1,5 +1,6 @@
 package dev.realistictnt
 
+import dev.realistictnt.core.BlastMath
 import dev.realistictnt.core.OrdnanceRegistry
 import dev.realistictnt.core.OrdnanceSpec
 import dev.realistictnt.core.TacticalRemoteState
@@ -43,7 +44,7 @@ class TacticalRemoteItem(properties: Properties) : Item(properties) {
 				.withStyle { it.withColor(0xFFAA00) }
 		)
 		tooltipAdder.accept(
-			Component.literal("Power: ${formatMult(state.powerMult)}x (${state.effectiveYield().toInt()} TNT)")
+			Component.literal("Power: ${formatMult(state.powerMult)}x (${BlastMath.formatYield(state.effectiveYield())})")
 				.withStyle { it.withColor(0x55FF55) }
 		)
 		// Every strike airbursts at the real MOAB fuze height; the old burst-height setting no longer applies.

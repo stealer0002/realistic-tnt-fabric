@@ -27,6 +27,9 @@ data class Tuning(
 	val tsunamiMaxHeight: Int = BlastConstants.TSUNAMI_MAX_HEIGHT,
 	val tsunamiFlood: Boolean = BlastConstants.DEFAULT_TSUNAMI_FLOOD,
 	val tsunamiShader: Boolean = BlastConstants.DEFAULT_TSUNAMI_SHADER,
+	val craterMaxRadius: Int = BlastConstants.DEFAULT_CRATER_MAX_RADIUS,
+	val destructionMaxRadius: Int = BlastConstants.DEFAULT_DESTRUCTION_MAX_RADIUS,
+	val visualMaxRadius: Int = BlastConstants.DEFAULT_VISUAL_MAX_RADIUS,
 )
 
 object BlastConfig {
@@ -111,6 +114,9 @@ object BlastConfig {
 		"TSUNAMI_MAX_HEIGHT" -> value.toIntOrNull()?.takeIf { it in 2..64 }?.let { config.copy(tsunamiMaxHeight = it) }
 		"TSUNAMI_FLOOD" -> value.toBooleanStrictOrNull()?.let { config.copy(tsunamiFlood = it) }
 		"TSUNAMI_SHADER" -> value.toBooleanStrictOrNull()?.let { config.copy(tsunamiShader = it) }
+		"CRATER_MAX_RADIUS" -> value.toIntOrNull()?.takeIf { it in 16..512 }?.let { config.copy(craterMaxRadius = it) }
+		"DESTRUCTION_MAX_RADIUS" -> value.toIntOrNull()?.takeIf { it in 64..1024 }?.let { config.copy(destructionMaxRadius = it) }
+		"VISUAL_MAX_RADIUS" -> value.toIntOrNull()?.takeIf { it in 256..4000 }?.let { config.copy(visualMaxRadius = it) }
 		// Claude M18: the volumetric weather clouds were removed; old config files keep loading quietly.
 		"VOLUMETRIC_CLOUDS", "CLOUD_PUSH_MIN_YIELD" -> config
 		else -> null

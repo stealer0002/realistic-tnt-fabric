@@ -1,6 +1,7 @@
 package dev.realistictnt.core
 
 import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.sqrt
 
 object DeferredBlastMath {
@@ -47,31 +48,38 @@ object DeferredBlastMath {
 		liftYield: Float,
 		liftTo: Double,
 		fireTo: Double,
+		tuning: Tuning = BlastConfig.get(),
 	): Int {
+		val maxDestruction = tuning.destructionMaxRadius.toDouble()
+		val scorchTo = min(radius * 1.7, maxDestruction)
+		val rimTo = min(radius * BlastConstants.RIM_REACH, maxDestruction)
+		val cappedLiftTo = min(liftTo, maxDestruction)
+		val cappedFireTo = min(fireTo, maxDestruction)
 		var mask = 0
 		if (minDist <= radius * 1.1) {
 			mask = mask or PASS_CARVE
 		}
-		if (scorch && minDist <= radius * 1.7 && maxDist >= radius * 0.9) {
+		if (scorch && scorchTo > radius * 0.9 && minDist <= scorchTo && maxDist >= radius * 0.9) {
 			mask = mask or PASS_SCORCH
 		}
 		if (BlastMath.rimPeak(radius) > 0.0 &&
-			minDist <= radius * BlastConstants.RIM_REACH &&
+			rimTo > radius * BlastConstants.RIM_START &&
+			minDist <= rimTo &&
 			maxDist >= radius * BlastConstants.RIM_START
 		) {
 			mask = mask or PASS_RIM
 		}
 		if (yieldTnt >= liftYield &&
-			liftTo > radius * 0.9 &&
-			minDist <= liftTo &&
+			cappedLiftTo > radius * 0.9 &&
+			minDist <= cappedLiftTo &&
 			maxDist >= radius * 0.9
 		) {
 			mask = mask or PASS_LIFT
 		}
 		if (fire &&
 			yieldTnt >= BlastConstants.FIRE_YIELD &&
-			fireTo > radius * 0.9 &&
-			minDist <= fireTo &&
+			cappedFireTo > radius * 0.9 &&
+			minDist <= cappedFireTo &&
 			maxDist >= radius * 0.9
 		) {
 			mask = mask or PASS_IGNITE
@@ -87,19 +95,21 @@ object DeferredBlastMath {
 		liftYield: Float,
 		liftTo: Double,
 		fireTo: Double,
+		tuning: Tuning = BlastConfig.get(),
 	): Double {
+		val maxDestruction = tuning.destructionMaxRadius.toDouble()
 		var reach = radius * 1.1
 		if (scorch) {
-			reach = max(reach, radius * 1.7)
+			reach = max(reach, min(radius * 1.7, maxDestruction))
 		}
 		if (BlastMath.rimPeak(radius) > 0.0) {
-			reach = max(reach, radius * BlastConstants.RIM_REACH)
+			reach = max(reach, min(radius * BlastConstants.RIM_REACH, maxDestruction))
 		}
 		if (yieldTnt >= liftYield) {
-			reach = max(reach, liftTo)
+			reach = max(reach, min(liftTo, maxDestruction))
 		}
 		if (fire && yieldTnt >= BlastConstants.FIRE_YIELD) {
-			reach = max(reach, fireTo)
+			reach = max(reach, min(fireTo, maxDestruction))
 		}
 		return reach
 	}

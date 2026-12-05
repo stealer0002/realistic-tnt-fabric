@@ -117,9 +117,10 @@ object BlastEngine {
 			WorldOps.removeBlocksNoNotify(level, folded)
 		}
 
+		val tuning = BlastConfig.get()
 		val added = min(ownYield + foldedWorth.toFloat(), BlastConstants.MAX_YIELD)
 		if (buried) {
-			BurialBlastEffects.onBuriedBlast(level, cell, clusterTopY, BlastMath.visualSize(added))
+			BurialBlastEffects.onBuriedBlast(level, cell, clusterTopY, BlastMath.visualSize(added, tuning))
 		}
 		val deferVanillaFromSource = source is PrimedTnt
 		val existing = blasts.firstOrNull {
@@ -127,10 +128,9 @@ object BlastEngine {
 		}
 		if (existing != null) {
 			existing.yieldTnt = min(existing.yieldTnt + added, BlastConstants.MAX_YIELD)
-			existing.size = BlastMath.visualSize(existing.yieldTnt)
+			existing.size = BlastMath.visualSize(existing.yieldTnt, tuning)
 			existing.big = existing.big || existing.yieldTnt > BlastConstants.BIG_YIELD
 			existing.deferVanillaHit = existing.deferVanillaHit || existing.big || deferVanillaFromSource
-			val tuning = BlastConfig.get()
 			if (existing.big && tuning.deferredChunks) {
 				val data = DeferredBlastData.get(level)
 				val shockSize = BlastMath.shockSize(existing.size, existing.shock)
@@ -186,9 +186,9 @@ object BlastEngine {
 		val blockCoords = if (big) emptyList() else mutableBlocks.map { Int3(it.x, it.y, it.z) }
 		val power = max(
 			BlastMath.reach(centerArr, blockCoords),
-			(BlastMath.craterRadius(added) * 0.6).toFloat()
+			(BlastMath.craterRadius(added, tuning) * 0.6).toFloat()
 		)
-		val size = BlastMath.visualSize(added)
+		val size = BlastMath.visualSize(added, tuning)
 		val seed = BlastMath.unit(BlastMath.mix(cell, 77uL), 1uL).toFloat()
 		val ground = BlastMath.groundUnder(centerArr) { p -> WorldOps.blockName(level, p.x, p.y, p.z) }
 
@@ -196,7 +196,6 @@ object BlastEngine {
 		val crumbs = mutableListOf<BlockState>()
 		val air = Blocks.AIR.defaultBlockState()
 		val kept = if (big) ArrayList<BlockPos>(0) else ArrayList(mutableBlocks)
-		val tuning = BlastConfig.get()
 		val maxDebris = if (buried) BlastConstants.MAX_DEBRIS * 2 else BlastConstants.MAX_DEBRIS
 		val effectivePercent = if (buried) (tuning.debrisPercent * 2).coerceAtMost(100) else tuning.debrisPercent
 		var thrown = 0
@@ -419,14 +418,14 @@ object BlastEngine {
 
 			val speed = BlastMath.shockSpeed(b.size).toDouble()
 			val front = speed * b.ticks.toDouble() / 20.0
-			val radius = BlastMath.craterRadius(b.yieldTnt)
+			val radius = BlastMath.craterRadius(b.yieldTnt, tuning)
 			val carveEnd = radius * 1.1
 			val scorchStart = radius * 0.9
-			val scorchEnd = radius * 1.7
+			val scorchEnd = BlastMath.scorchEnd(b.yieldTnt, tuning)
 			val liftStart = radius * 0.9
 			val liftTo = BlastMath.liftsTo(b.yieldTnt, BlastMath.shockSize(b.size, b.shock), tuning)
 			val rimStart = radius * BlastConstants.RIM_START
-			val rimTo = radius * BlastConstants.RIM_REACH
+			val rimTo = BlastMath.rimReach(b.yieldTnt, tuning)
 			val fireStart = radius * 0.9
 			val fireTo = BlastMath.firesTo(b.yieldTnt, BlastMath.shockSize(b.size, b.shock), tuning)
 			var ranRingWork = false
@@ -527,7 +526,7 @@ object BlastEngine {
 			}
 			b.destructionFront = max(b.destructionFront, computedFront)
 
-			val range = BlastMath.shockRange(BlastMath.shockSize(b.size, b.shock)).toDouble()
+			val range = BlastMath.destructionShockRange(b.yieldTnt, b.size, b.shock, tuning)
 			val shockFront = ShockSync.entityShockFront(speed, b.ticks, b.destructionFront, range, b.shockReached)
 			if (shockFront != null) {
 				val previousShockFront = b.shockReached
@@ -541,7 +540,7 @@ object BlastEngine {
 			val glassTo = if (b.shock.id == ShockProfile.STANDARD.id) {
 				b.shockReached
 			} else {
-				min(BlastMath.glassRange(b.size, b.shock), max(b.shockReached, front))
+				min(BlastMath.glassRange(b.yieldTnt, b.size, b.shock, tuning), max(b.shockReached, front))
 			}
 			if (b.glassReached < glassTo) {
 				b.glassReached = BlastDestruction.shatterWindows(level, b, b.glassReached, glassTo)
@@ -565,8 +564,10 @@ object BlastEngine {
 		processDueImpacts(level, active)
 		BlastEffects.sendSync(level, active)
 		val expired = blasts.filter {
-			val shockDone = it.shockReached >= BlastMath.shockRange(BlastMath.shockSize(it.size, it.shock)).toDouble() - 1e-3 &&
-				it.glassReached >= it.shockReached - 1e-3
+			val destRange = BlastMath.destructionShockRange(it.yieldTnt, it.size, it.shock, tuning)
+			val gRange = BlastMath.glassRange(it.yieldTnt, it.size, it.shock, tuning)
+			val shockDone = it.shockReached >= destRange - 1e-3 &&
+				it.glassReached >= min(gRange, it.shockReached) - 1e-3
 			val remove = it.dimension == dimension && it.impacts.isEmpty() && it.ticks > BlastMath.lifeTicks(it.size) &&
 				((!it.big && shockDone) || (it.passesDone && shockDone) || it.ticks > BlastMath.lifeTicks(it.size) * 3)
 			if (remove) WaveReactions.forget(it.id)
