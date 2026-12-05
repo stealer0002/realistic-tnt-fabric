@@ -10,9 +10,10 @@ import dev.realistictnt.OpenAssemblyScreenPayload
 import dev.realistictnt.OpenTacticalRemotePayload
 import dev.realistictnt.RealisticTnt
 import dev.realistictnt.ShockImpactPayload
-import dev.realistictnt.TacticalRemoteItem
 import dev.realistictnt.TsunamiSpawnPayload
 import dev.realistictnt.TsunamiSyncPayload
+import dev.realistictnt.client.holo.HoloPanelController
+import dev.realistictnt.client.holo.HoloPanelRenderer
 import net.fabricmc.api.ClientModInitializer
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLevelEvents
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents
@@ -20,6 +21,7 @@ import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking
 import net.fabricmc.fabric.api.client.rendering.v1.EntityRendererRegistry
+import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderEvents
 import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry
 import net.fabricmc.fabric.api.client.rendering.v1.hud.VanillaHudElements
 import net.minecraft.client.KeyMapping
@@ -84,43 +86,35 @@ object RealisticTntClient : ClientModInitializer {
 		}
 		ClientPlayNetworking.registerGlobalReceiver(OpenAssemblyScreenPayload.TYPE) { payload, context ->
 			context.client().execute {
-				context.client().gui.setScreen(BombAssemblyScreen(payload.pos))
+				HoloPanelController.openAssembly(context.client(), payload.pos)
 			}
 		}
 		ClientPlayNetworking.registerGlobalReceiver(OpenTacticalRemotePayload.TYPE) { payload, context ->
 			context.client().execute {
-				context.client().gui.setScreen(TacticalRemoteScreen(payload.offHand))
+				HoloPanelController.openTacticalRemote(context.client(), payload.offHand)
+			}
+		}
+		LevelRenderEvents.COLLECT_SUBMITS.register { ctx ->
+			HoloPanelRenderer.onCollectSubmits(ctx)
+		}
+		ClientTickEvents.START_CLIENT_TICK.register { client ->
+			HoloPanelController.onStartTick(client)
+			while (tacticalMenuKey.consumeClick()) {
+				if (client.gui.screen() == null) {
+					HoloPanelController.toggleFromKey(client)
+				}
 			}
 		}
 		ClientTickEvents.END_CLIENT_TICK.register { client ->
 			ClientBlastManager.onClientTick(client)
 			AutoShot.onClientTick(client)
-			while (tacticalMenuKey.consumeClick()) {
-				if (client.gui.screen() == null) {
-					val player = client.player
-					if (player != null) {
-						val mainRemote = player.mainHandItem.item is TacticalRemoteItem
-						val offRemote = !mainRemote && player.offhandItem.item is TacticalRemoteItem
-						val invRemote = if (!mainRemote && !offRemote) {
-							val inv = player.inventory
-							(0 until inv.containerSize).any { slot ->
-								val stack = inv.getItem(slot)
-								!stack.isEmpty && stack.item is TacticalRemoteItem
-							}
-						} else {
-							false
-						}
-						if (mainRemote || offRemote || invRemote) {
-							client.gui.setScreen(TacticalRemoteScreen(offHand = offRemote))
-						}
-					}
-				}
-			}
 		}
 		ClientPlayConnectionEvents.DISCONNECT.register { _, _ ->
+			HoloPanelController.close()
 			ClientBlastManager.clear()
 		}
 		ClientLevelEvents.AFTER_CLIENT_LEVEL_CHANGE.register { _, _ ->
+			HoloPanelController.close()
 			ClientBlastManager.clear()
 		}
 	}
