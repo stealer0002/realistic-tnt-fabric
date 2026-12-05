@@ -1,0 +1,109 @@
+{
+  "variants": {
+    "facing=north,part=nose": {
+      "model": "realistic_tnt:block/trocano_nose"
+    },
+    "facing=east,part=nose": {
+      "model": "realistic_tnt:block/trocano_nose",
+      "y": 90
+    },
+    "facing=south,part=nose": {
+      "model": "realistic_tnt:block/trocano_nose",
+      "y": 180
+    },
+    "facing=west,part=nose": {
+      "model": "realistic_tnt:block/trocano_nose",
+      "y": 270
+    },
+    "facing=north,part=core": {
+      "model": "realistic_tnt:block/trocano_core"
+    },
+    "facing=east,part=core": {
+      "model": "realistic_tnt:block/trocano_core",
+      "y": 90
+    },
+    "facing=south,part=core": {
+      "model": "realistic_tnt:block/trocano_core",
+      "y": 180
+    },
+    "facing=west,part=core": {
+      "model": "realistic_tnt:block/trocano_core",
+      "y": 270
+    },
+    "facing=north,part=tail": {
+      "model": "realistic_tnt:block/trocano_tail"
+    },
+    "facing=east,part=tail": {
+      "model": "realistic_tnt:block/trocano_tail",
+      "y": 90
+    },
+    "facing=south,part=tail": {
+      "model": "realistic_tnt:block/trocano_tail",
+      "y": 180
+    },
+    "facing=west,part=tail": {
+      "model": "realistic_tnt:block/trocano_tail",
+      "y": 270
+    },
+    "facing=north,part=parachute": {
+      "model": "realistic_tnt:block/trocano_parachute"
+    },
+    "facing=east,part=parachute": {
+      "model": "realistic_tnt:block/trocano_parachute",
+      "y": 90
+    },
+    "facing=south,part=parachute": {
+      "model": "realistic_tnt:block/trocano_parachute",
+      "y": 180
+    },
+    "facing=west,part=parachute": {
+      "model": "realistic_tnt:block/trocano_parachute",
+      "y": 270
+    },
+    "facing=north,part=nose_air": {
+      "model": "realistic_tnt:block/trocano_nose_air"
+    },
+    "facing=east,part=nose_air": {
+      "model": "realistic_tnt:block/trocano_nose_air",
+      "y": 90
+    },
+    "facing=south,part=nose_air": {
+      "model": "realistic_tnt:block/trocano_nose_air",
+      "y": 180
+    },
+    "facing=west,part=nose_air": {
+      "model": "realistic_tnt:block/trocano_nose_air",
+      "y": 270
+    },
+    "facing=north,part=core_air": {
+      "model": "realistic_tnt:block/trocano_core_air"
+    },
+    "facing=east,part=core_air": {
+      "model": "realistic_tnt:block/trocano_core_air",
+      "y": 90
+    },
+    "facing=south,part=core_air": {
+      "model": "realistic_tnt:block/trocano_core_air",
+      "y": 180
+    },
+    "facing=west,part=core_air": {
+      "model": "realistic_tnt:block/trocano_core_air",
+      "y": 270
+    },
+    "facing=north,part=tail_air": {
+      "model": "realistic_tnt:block/trocano_tail_air"
+    },
+    "facing=east,part=tail_air": {
+      "model": "realistic_tnt:block/trocano_tail_air",
+      "y": 90
+    },
+    "facing=south,part=tail_air": {
+      "model": "realistic_tnt:block/trocano_tail_air",
+      "y": 180
+    },
+    "facing=west,part=tail_air": {
+      "model": "realistic_tnt:block/trocano_tail_air",
+      "y": 270
+    }
+  }
+}

@@ -17,5 +17,17 @@
   "subtitles.realistic_tnt.moab.siren": "Sirene antiaérea dispara",
   "entity.realistic_tnt.mc130": "MC-130 Combat Talon II",
   "subtitles.realistic_tnt.aircraft.drone": "Zumbido de turbo-hélice",
-  "subtitles.realistic_tnt.anthem.us": "Hino nacional toca"
+  "subtitles.realistic_tnt.anthem.us": "Hino nacional toca",
+  "block.realistic_tnt.rds37": "RDS-37",
+  "entity.realistic_tnt.rds37": "RDS-37",
+  "block.realistic_tnt.sc500": "SC 500",
+  "entity.realistic_tnt.sc500": "SC 500",
+  "block.realistic_tnt.trocano": "Trocano",
+  "entity.realistic_tnt.trocano": "Trocano",
+  "entity.realistic_tnt.tu16": "Tu-16 Badger",
+  "entity.realistic_tnt.ju87": "Ju 87 Stuka",
+  "subtitles.realistic_tnt.anthem.su": "Hino nacional toca",
+  "subtitles.realistic_tnt.anthem.de": "Hino nacional toca",
+  "subtitles.realistic_tnt.anthem.br": "Hino nacional toca",
+  "subtitles.realistic_tnt.stuka.jericho": "Trombeta de Jericó uiva"
 }

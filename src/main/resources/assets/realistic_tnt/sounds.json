@@ -153,5 +153,42 @@
         "stream": true
       }
     ]
+  },
+  "anthem.su": {
+    "subtitle": "subtitles.realistic_tnt.anthem.su",
+    "sounds": [
+      {
+        "name": "realistic_tnt:anthem/su",
+        "stream": true
+      }
+    ]
+  },
+  "anthem.de": {
+    "subtitle": "subtitles.realistic_tnt.anthem.de",
+    "sounds": [
+      {
+        "name": "realistic_tnt:anthem/de",
+        "stream": true
+      }
+    ]
+  },
+  "anthem.br": {
+    "subtitle": "subtitles.realistic_tnt.anthem.br",
+    "sounds": [
+      {
+        "name": "realistic_tnt:anthem/br",
+        "stream": true
+      }
+    ]
+  },
+  "stuka.jericho": {
+    "subtitle": "subtitles.realistic_tnt.stuka.jericho",
+    "sounds": [
+      {
+        "name": "realistic_tnt:stuka/jericho",
+        "stream": false,
+        "attenuation_distance": 256
+      }
+    ]
   }
 }

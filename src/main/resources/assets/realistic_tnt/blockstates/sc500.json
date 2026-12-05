@@ -1,0 +1,34 @@
+{
+  "variants": {
+    "air=false,facing=north": {
+      "model": "realistic_tnt:block/sc500"
+    },
+    "air=false,facing=east": {
+      "model": "realistic_tnt:block/sc500",
+      "y": 90
+    },
+    "air=false,facing=south": {
+      "model": "realistic_tnt:block/sc500",
+      "y": 180
+    },
+    "air=false,facing=west": {
+      "model": "realistic_tnt:block/sc500",
+      "y": 270
+    },
+    "air=true,facing=north": {
+      "model": "realistic_tnt:block/sc500_air"
+    },
+    "air=true,facing=east": {
+      "model": "realistic_tnt:block/sc500_air",
+      "y": 90
+    },
+    "air=true,facing=south": {
+      "model": "realistic_tnt:block/sc500_air",
+      "y": 180
+    },
+    "air=true,facing=west": {
+      "model": "realistic_tnt:block/sc500_air",
+      "y": 270
+    }
+  }
+}
