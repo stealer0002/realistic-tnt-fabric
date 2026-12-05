@@ -78,7 +78,8 @@
 
 ### 💣 Heavy ordnance: GBU-43/B MOAB
 - **3-block cradle:** place it on the ground and light it with redstone, Flint & Steel, a Fire Charge, a nearby explosion, or a linked Remote Detonator.
-- **11,000 TNT (11 t) yield,** the real GBU-43/B's TNT equivalent, scalable from **5,500 to 44,000** TNT with the Tactical Remote's power setting (`×0.5` to `×4.0`). One yield unit is one kilogram of TNT.
+- **Ivy Mike, 10.4 Mt real yield:** the bomb is the Ivy Mike, and its real 10.4 Mt yield is what it delivers in game. The Tactical Remote's power setting scales it from `×0.5` to `×4.0` (5.2 Mt to 41.6 Mt). One yield unit is one kilogram of TNT.
+- **Scale limits:** Minecraft cannot simulate kilometres, so the reach is capped: destruction at 512 blocks (`DESTRUCTION_MAX_RADIUS`), craters at 250 blocks (`CRATER_MAX_RADIUS`) and shockwave visuals at 1500 blocks (`VISUAL_MAX_RADIUS`).
 - **Airburst 1.8 m, like the real bomb:** a placed or air-dropped MOAB fires 1.8 m above the ground. It scars the surface instead of digging a crater. Heavy structural damage reaches about 130 m, windows break to about 380 m, and a bare player dies to about 50 m.
 - **Air-raid siren:** a real siren wails at the target and on the falling bomb, and whenever a placed MOAB is lit. Audible up to about 256 blocks.
 

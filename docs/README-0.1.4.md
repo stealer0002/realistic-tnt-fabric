@@ -8,11 +8,12 @@ Realistic TNT `0.1.4` builds on `0.1.3` for **Fabric**, **Minecraft 26.3** and *
 
 * **Placement:** a 3-block horizontal cradle (`realistic_tnt:moab`). Craft it at the Bomb Assembly Table.
 * **Ignition:** redstone signal, Flint and Steel, Fire Charge, a nearby explosion, or a linked Remote Detonator.
-* **Yield:** 11,000 TNT (11 t), the TNT equivalent of the real GBU-43/B. One yield unit is one kilogram of TNT. The Tactical Remote power setting scales it from `×0.5` to `×4.0` (5,500 to 44,000 TNT).
+* **Yield:** the bomb is the Ivy Mike, with a real yield of 10.4 Mt (10.4 million tonnes of TNT equivalent). One yield unit is one kilogram of TNT. The Tactical Remote power setting scales it from `×0.5` to `×4.0` (5.2 Mt to 41.6 Mt).
+* **Scale limits:** Minecraft cannot simulate kilometres, so the reach is capped. Destruction, damage and window breakage stop at `DESTRUCTION_MAX_RADIUS` (512 blocks), craters at `CRATER_MAX_RADIUS` (250 blocks) and shockwave visuals at `VISUAL_MAX_RADIUS` (1500 blocks).
 * **Airburst 1.8 m:** the real bomb airbursts about 1.8 m (6 ft) above the target. Placed and air-dropped MOABs use the same fuze height, so they produce the same blast at the same height. The fuze fires when the bomb is 1.8 m above the surface. A safety timeout still snaps a slow parachute drop to the same height if it runs long.
 * **One blast for placed and air-dropped bombs:** the same yield at power `×1.0`, the same airburst height and the same surface scar.
 * **Shallow scar, no crater:** the Achin strike left no identifiable crater, so the MOAB scrapes only the top layers of the surface near ground zero (at most about 2 blocks deep at the centre).
-* **Calibrated shock:** the MOAB shock is tuned to overpressure data (Hopkinson-Cranz scaling, 11 t at 1.8 m height): structural breakage to about 130 m (5 psi band), wood and light blocks to about 200 m (2 psi band), windows to about 380 m (1 psi band). Entity damage: a bare player dies to about 50 m, takes heavy damage to about 120 m and light damage to about 245 m. Nothing beyond about 325 m is hurt by the shock. These values scale with the power setting as the yield does. Ordinary TNT, `/tnt` and detonators keep their existing behaviour.
+* **Calibrated shock:** the MOAB shock is tuned to overpressure data (Hopkinson-Cranz scaling, 10.4 Mt at 1.8 m height): structural breakage to about 130 m (5 psi band), wood and light blocks to about 200 m (2 psi band), windows to about 380 m (1 psi band). Entity damage: a bare player dies to about 50 m, takes heavy damage to about 120 m and light damage to about 245 m. Nothing beyond about 325 m is hurt by the shock. These values scale with the power setting as the yield does. Ordinary TNT, `/tnt` and detonators keep their existing behaviour.
 
 ## Air-raid siren
 
@@ -47,7 +48,7 @@ Menus are floating panels in the world. Use the normal crosshair to operate them
 |---|---|---|
 | Parachute | on / off | — |
 | Warning siren | on / off | — |
-| Power | `×0.5` to `×4.0` (5,500 to 44,000 TNT) | — |
+| Power | `×0.5` to `×4.0` (5.2 Mt to 41.6 Mt) | — |
 | Drop speed | `×0.5` to `×2.0` | — |
 | Drop altitude | 32 to 160 blocks | 96 |
 | Strike range | 64 to 320 blocks | 192 |
