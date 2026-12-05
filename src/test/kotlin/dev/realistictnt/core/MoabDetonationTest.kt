@@ -2,6 +2,7 @@ package dev.realistictnt.core
 
 import org.junit.jupiter.api.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class MoabDetonationTest {
@@ -12,25 +13,34 @@ class MoabDetonationTest {
 		val aerial = OrdnanceSpec.detonationPlan(OrdnanceRegistry.MOAB.baseYield, 1.0f)
 		assertEquals(placed, aerial)
 		assertEquals(1.04e10f, placed.yieldTnt)
-		assertTrue(placed.airburst)
+		// The 1.8 m burst is a surface burst for cratering, so the engine digs the full crater.
+		assertFalse(placed.airburst)
 	}
 
 	@Test
-	fun detonationPlanScalesWithPowerAndAlwaysAirbursts() {
+	fun detonationPlanScalesWithPowerAndDigsACrater() {
 		val weak = OrdnanceSpec.detonationPlan(11_000.0f, 0.5f)
 		val strong = OrdnanceSpec.detonationPlan(11_000.0f, 4.0f)
 		assertEquals(5_500.0f, weak.yieldTnt)
 		assertEquals(44_000.0f, strong.yieldTnt)
 		assertTrue(strong.radius > weak.radius)
-		assertTrue(weak.airburst)
-		assertTrue(strong.airburst)
+		assertFalse(weak.airburst)
+		assertFalse(strong.airburst)
 
 		val ivyOverdrive = OrdnanceSpec.detonationPlan(OrdnanceSpec.MOAB_BASE_YIELD, 4.0f)
 		// x4.0 is 41.6 Mt, below MAX_YIELD (5e10), so the overdrive is not capped.
 		assertEquals(OrdnanceSpec.MOAB_BASE_YIELD * 4.0f, ivyOverdrive.yieldTnt)
 		assertEquals(4.16e10f, ivyOverdrive.yieldTnt, 1f)
 		assertEquals(250.0f, ivyOverdrive.radius)
-		assertTrue(ivyOverdrive.airburst)
+		assertFalse(ivyOverdrive.airburst)
+		// Ivy Mike's crater is the CRATER_MAX_RADIUS cap.
+		assertEquals(
+			BlastConstants.DEFAULT_CRATER_MAX_RADIUS.toDouble(),
+			BlastMath.craterRadius(OrdnanceSpec.MOAB_BASE_YIELD, Tuning()),
+			1e-9,
+		)
+		assertTrue(OrdnanceSpec.isHighAirburst(150.0))
+		assertFalse(OrdnanceSpec.isHighAirburst(OrdnanceSpec.MOAB_BURST_HEIGHT))
 	}
 
 	@Test

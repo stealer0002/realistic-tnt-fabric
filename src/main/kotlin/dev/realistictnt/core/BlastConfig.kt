@@ -102,7 +102,7 @@ object BlastConfig {
 				Setting("MAX_THROW_SPEED", d.maxThrowSpeed, "speed cap for thrown blocks (max 3.9)"),
 				Setting("MAX_FALLING", d.maxFalling, "cap on falling-block entities"),
 				Setting("SCORCH", d.scorch, "scorched ground"),
-				Setting("FIRE", d.fire, "secondary fires"),
+				Setting("FIRE", d.fire, "secondary fires (thermobaric blasts only, e.g. Trocano)"),
 				Setting("KNOCKBACK", d.knockback, "knockback multiplier"),
 			),
 			"Tsunami" to listOf(

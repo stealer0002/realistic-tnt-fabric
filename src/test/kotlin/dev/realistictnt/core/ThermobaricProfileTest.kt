@@ -56,10 +56,13 @@ class ThermobaricProfileTest {
 		assertEquals(stdVel[0] * 1.4, thermVel[0], 1e-9)
 		assertEquals(stdVel[2] * 1.4, thermVel[2], 1e-9)
 
-		// Fire reach: 1.3x of base (wood * 1.3 is larger than crater * FIRE_REACH for 9,500 kg).
-		val stdFire = BlastMath.fireReach(yieldTnt, size, tuning, BlastProfile.STANDARD)
+		// Fire: only thermobaric blasts set fires, with 1.3x the base reach (capped by DESTRUCTION_MAX_RADIUS).
+		assertEquals(0.0, BlastMath.fireReach(yieldTnt, size, tuning, BlastProfile.STANDARD))
+		val wood = BlastMath.pushReach(yieldTnt, size, tuning.breaksAt[BlastConstants.WOOD], tuning)
+		val base = kotlin.math.max(thermCrater * BlastConstants.FIRE_REACH, wood * 1.3)
 		val thermFire = BlastMath.fireReach(yieldTnt, size, tuning, BlastProfile.THERMOBARIC)
-		assertEquals(stdFire * 1.3, thermFire, 1e-9)
+		assertEquals(kotlin.math.min(base * 1.3, tuning.destructionMaxRadius.toDouble()), thermFire, 1e-9)
+		assertTrue(thermFire > 0.0)
 	}
 
 	@Test

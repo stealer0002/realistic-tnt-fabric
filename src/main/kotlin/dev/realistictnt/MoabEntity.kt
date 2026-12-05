@@ -248,8 +248,8 @@ class MoabEntity(type: EntityType<MoabEntity>, level: Level) : Entity(type, leve
 
 	/**
 	 * The single MOAB detonation path, used by placed and air-dropped bombs alike. The fuze fires at
-	 * [burstY], by default [OrdnanceSpec.MOAB_BURST_HEIGHT] above the bomb. Always an airburst (see
-	 * [OrdnanceSpec.detonationPlan]): the engine scrapes only the surface skin. The entity is the source.
+	 * [burstY], by default [OrdnanceSpec.MOAB_BURST_HEIGHT] above the bomb. That height counts as a
+	 * surface burst (see [OrdnanceSpec.detonationPlan]): the engine digs a full crater. The entity is the source.
 	 */
 	fun detonate(level: ServerLevel, burstY: Double = y + OrdnanceSpec.MOAB_BURST_HEIGHT) {
 		val entry = OrdnanceRegistry.resolveOrDefault(ordnanceId)

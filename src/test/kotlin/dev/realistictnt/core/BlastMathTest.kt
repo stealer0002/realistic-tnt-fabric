@@ -51,15 +51,16 @@ class BlastMathTest {
 		big = big,
 	)
 
-	private fun finishedBlast(yieldTnt: Float): BlastState {
+	private fun finishedBlast(yieldTnt: Float, profile: BlastProfile = BlastProfile.STANDARD): BlastState {
 		val size = BlastMath.visualSize(yieldTnt)
-		val radius = BlastMath.craterRadius(yieldTnt)
+		val radius = BlastMath.craterRadius(yieldTnt, profile = profile)
 		return testBlast(yieldTnt = yieldTnt, size = size, big = true).apply {
+			this.profile = profile
 			carved = radius * 1.1
-			scorched = radius * 1.7
+			scorched = BlastMath.scorchEnd(yieldTnt, profile = profile)
 			lifted = BlastMath.liftsTo(yieldTnt, size)
-			rimmed = radius * BlastConstants.RIM_REACH
-			fired = BlastMath.firesTo(yieldTnt, size)
+			rimmed = BlastMath.rimReach(yieldTnt, profile = profile)
+			fired = BlastMath.firesTo(yieldTnt, size, profile = profile)
 			slumped = BlastMath.slumpTicks(radius)
 		}
 	}
@@ -137,16 +138,21 @@ class BlastMathTest {
 
 	@Test
 	fun landIsHeldUntilBlastHasDoneAllItDoes() {
-		assertNull(BlastMath.stillDigging(finishedBlast(4096.0f)))
-		val fresh = testBlast(yieldTnt = 4096.0f, size = BlastMath.visualSize(4096.0f), big = true)
+		assertNull(BlastMath.stillDigging(finishedBlast(512.0f)))
+		val fresh = testBlast(yieldTnt = 512.0f, size = BlastMath.visualSize(512.0f), big = true)
 		val (_, reach) = assertNotNull(BlastMath.stillDigging(fresh))
-		assertTrue(reach >= BlastMath.firesTo(4096.0f, BlastMath.visualSize(4096.0f)))
-		assertTrue(reach >= BlastMath.liftsTo(4096.0f, BlastMath.visualSize(4096.0f)))
-		val slumping = finishedBlast(4096.0f).apply { slumped = 0 }
+		assertTrue(reach >= BlastMath.craterRadius(512.0f) * BlastConstants.RIM_REACH)
+		assertTrue(reach >= BlastMath.liftsTo(512.0f, BlastMath.visualSize(512.0f)))
+		val slumping = finishedBlast(512.0f).apply { slumped = 0 }
 		assertNotNull(BlastMath.stillDigging(slumping))
-		val unlit = finishedBlast(4096.0f).apply { fired = 0.0 }
-		assertNotNull(BlastMath.stillDigging(unlit))
-		val landing = finishedBlast(4096.0f).apply {
+		// Standard blasts set no fires, so an unlit standard blast is already done...
+		val unlitStandard = finishedBlast(512.0f).apply { fired = 0.0 }
+		assertNull(BlastMath.stillDigging(unlitStandard))
+		// ...but a thermobaric blast holds the land until its fires are lit.
+		assertNull(BlastMath.stillDigging(finishedBlast(512.0f, BlastProfile.THERMOBARIC)))
+		val unlitThermobaric = finishedBlast(512.0f, BlastProfile.THERMOBARIC).apply { fired = 0.0 }
+		assertNotNull(BlastMath.stillDigging(unlitThermobaric))
+		val landing = finishedBlast(512.0f).apply {
 			impacts.add(Impact(due = 50, x = 300.5, y = 64.0, z = 0.5, radius = 2.0))
 		}
 		val (_, impReach) = assertNotNull(BlastMath.stillDigging(landing))
@@ -555,26 +561,56 @@ class BlastMathTest {
 	}
 
 	@Test
-	fun realisticCraterFloorAndCaps() {
-		assertEquals(0.0, BlastMath.craterRadius(0.0f))
-		assertTrue(BlastMath.craterRadius(0.4f) < 1.0)
-		// Floor is 2.5 blocks for any yield >= 1 kg (about one vanilla TNT hole), not 1.0.
-		assertEquals(2.5, BlastMath.craterRadius(1.0f), 1e-9)
-		assertTrue(BlastMath.craterRadius(2.0f) >= 2.5)
-		assertEquals(2.5, BlastMath.craterRadius(171.0f), 1e-6)
-		assertTrue(BlastMath.craterRadius(11_000.0f) in 9.0..11.0, "11k crater=${BlastMath.craterRadius(11_000.0f)}")
+	fun craterRadiusMatchesPreRealisticFormulaWithCap() {
+		val t = Tuning()
+		// Same as 0.1.3 / pre-427b1cd: radius = 4.5 * cbrt(Y), no floor; capped by CRATER_MAX_RADIUS (250).
+		assertEquals(4.5, BlastConstants.CRATER)
+		assertEquals(0.0, BlastMath.craterRadius(0.0f, t))
+		assertEquals(4.5 * kotlin.math.cbrt(0.4), BlastMath.craterRadius(0.4f, t), 1e-6)
+		for (y in listOf(1.0f, 4.0f, 1_000.0f, 11_000.0f)) {
+			assertEquals(4.5 * kotlin.math.cbrt(y.toDouble()), BlastMath.craterRadius(y, t), 1e-9, "Y=$y")
+		}
+		assertEquals(4.5, BlastMath.craterRadius(1.0f, t), 1e-9)
+		assertEquals(45.0, BlastMath.craterRadius(1_000.0f, t), 1e-9)
+		assertTrue(BlastMath.craterRadius(11_000.0f, t) in 100.0..100.2, "11k crater=${BlastMath.craterRadius(11_000.0f, t)}")
+		// Thermobaric keeps its 0.6x crater relative to standard.
+		assertEquals(0.6 * 45.0, BlastMath.craterRadius(1_000.0f, t, BlastProfile.THERMOBARIC), 1e-9)
+	}
 
+	@Test
+	fun ivyMikeCraterHitsTheCapAndOtherReachesStayCapped() {
+		val t = Tuning()
 		val ivy = OrdnanceSpec.MOAB_BASE_YIELD
-		val size = BlastMath.visualSize(ivy)
-		assertEquals(250.0, BlastMath.craterRadius(ivy), 1e-6)
-		assertEquals(512.0, BlastMath.destructionShockRange(ivy, size, OrdnanceSpec.MOAB_SHOCK), 1e-6)
-		assertEquals(250.0 * BlastConstants.RIM_REACH, BlastMath.rimReach(ivy), 1e-6)
-		assertEquals(250.0 * 1.7, BlastMath.scorchEnd(ivy), 1e-6)
-		assertEquals(512.0, BlastMath.liftsTo(ivy, size), 1e-6)
-		assertEquals(512.0, BlastMath.firesTo(ivy, size), 1e-6)
-		assertEquals(512.0, BlastMath.glassRange(ivy, size, OrdnanceSpec.MOAB_SHOCK), 1e-6)
+		val size = BlastMath.visualSize(ivy, t)
+		assertEquals(BlastConstants.DEFAULT_CRATER_MAX_RADIUS.toDouble(), BlastMath.craterRadius(ivy, t), 1e-6)
+		assertEquals(250.0, BlastMath.craterRadius(ivy, t, BlastProfile.THERMOBARIC), 1e-6)
+		assertEquals(512.0, BlastMath.destructionShockRange(ivy, size, OrdnanceSpec.MOAB_SHOCK, t), 1e-6)
+		assertEquals(250.0 * BlastConstants.RIM_REACH, BlastMath.rimReach(ivy, t), 1e-6)
+		assertEquals(250.0 * 1.7, BlastMath.scorchEnd(ivy, t), 1e-6)
+		assertEquals(512.0, BlastMath.liftsTo(ivy, size, t), 1e-6)
+		// A nuke sets no fires: only thermobaric blasts do.
+		assertEquals(0.0, BlastMath.firesTo(ivy, size, t), 1e-6)
+		assertEquals(512.0, BlastMath.glassRange(ivy, size, OrdnanceSpec.MOAB_SHOCK, t), 1e-6)
 		assertEquals(1500.0f, BlastMath.shockRange(size), 1e-3f)
 		assertEquals(0.0, BlastMath.rimPeak(1.0))
+	}
+
+	@Test
+	fun fireReachIsZeroForStandardAndPositiveForThermobaric() {
+		val t = Tuning()
+		for (y in listOf(16.0f, 1_000.0f, 9_500.0f, OrdnanceSpec.MOAB_BASE_YIELD)) {
+			val size = BlastMath.visualSize(y, t)
+			assertEquals(0.0, BlastMath.fireReach(y, size, t, BlastProfile.STANDARD), "Y=$y")
+			assertEquals(0.0, BlastMath.firesTo(y, size, t, BlastProfile.STANDARD), "Y=$y")
+			assertTrue(BlastMath.fireReach(y, size, t, BlastProfile.THERMOBARIC) > 0.0, "Y=$y")
+			assertTrue(BlastMath.firesTo(y, size, t, BlastProfile.THERMOBARIC) > 0.0, "Y=$y")
+		}
+		// FIRE=false turns the Trocano fires off too.
+		val noFire = t.copy(fire = false)
+		val size = BlastMath.visualSize(9_500.0f, noFire)
+		assertEquals(0.0, BlastMath.firesTo(9_500.0f, size, noFire, BlastProfile.THERMOBARIC))
+		assertFalse(ThermobaricProfile.setsFire(BlastProfile.STANDARD))
+		assertTrue(ThermobaricProfile.setsFire(BlastProfile.THERMOBARIC))
 	}
 
 	@Test
@@ -610,7 +646,7 @@ class BlastMathTest {
 
 	@Test
 	fun legacyTsunamiCraterKeepsZeroPointOneThreeGeometry() {
-		// The tsunami still uses the 0.1.3 crater scale (4.5 * cbrt(Y), no floor or cap), not the 0.1.4 crater.
+		// The tsunami uses the uncapped crater scale (4.5 * cbrt(Y)), unaffected by CRATER_MAX_RADIUS.
 		assertEquals(0.0, BlastMath.legacyTsunamiCraterRadius(0.0f))
 		for (y in listOf(1.0f, 64.0f, 1_000.0f, 1_000_000.0f)) {
 			assertEquals(4.5 * kotlin.math.cbrt(y.toDouble()), BlastMath.legacyTsunamiCraterRadius(y), 1e-9)

@@ -943,6 +943,7 @@ object BlastDestruction {
 	}
 
 	fun ignite(level: ServerLevel, blast: BlastState, from: Double, to: Double) {
+		if (!ThermobaricProfile.setsFire(blast.profile)) return
 		val reach = BlastMath.fireReach(blast.yieldTnt, BlastMath.shockSize(blast.size, blast.shock), BlastConfig.get(), blast.profile)
 		val blastId = blast.id.toULong()
 		var tried = 0
@@ -1179,7 +1180,7 @@ object BlastDestruction {
 	}
 
 	fun igniteChunk(level: ServerLevel, record: DeferredBlastRecord, minX: Int, minZ: Int): Int {
-		if (!record.fire || record.yieldTnt < BlastConstants.FIRE_YIELD) return 0
+		if (!record.fire || !ThermobaricProfile.setsFire(record.profile) || record.yieldTnt < BlastConstants.FIRE_YIELD) return 0
 		val radius = record.radius()
 		val minR = radius * 0.9
 		val reach = BlastMath.fireReach(record.yieldTnt, record.size, record.tuning(), record.profile)

@@ -59,7 +59,8 @@ class MultiBombBehaviorTest {
 		assertEquals(DeliveryType.CARGO_DROP, trocano.deliveryType)
 
 		val plan = OrdnanceSpec.detonationPlan(trocano, 1.0f)
-		assertTrue(plan.airburst)
+		// The fuze fires 1.8 m up, which counts as a surface burst: the full (0.6x) crater is dug.
+		assertFalse(plan.airburst)
 		assertFalse(plan.noCrater)
 		assertEquals(BlastProfile.THERMOBARIC, plan.profile)
 		assertEquals(1.8, plan.burstHeight)

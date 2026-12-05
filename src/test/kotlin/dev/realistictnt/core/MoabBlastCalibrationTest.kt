@@ -36,11 +36,12 @@ class MoabBlastCalibrationTest {
 	}
 
 	@Test
-	fun placedAndAirDroppedBlastsShareOneAirburstPlan() {
+	fun placedAndAirDroppedBlastsShareOneSurfaceBurstPlan() {
 		val placed = OrdnanceSpec.detonationPlan(OrdnanceRegistry.MOAB.baseYield, 1.0f)
 		val aerial = OrdnanceSpec.detonationPlan(OrdnanceRegistry.MOAB.baseYield, 1.0f)
 		assertEquals(placed, aerial)
-		assertTrue(placed.airburst)
+		// 1.8 m is a surface burst for cratering: the full crater is dug, not a surface scar.
+		assertFalse(placed.airburst)
 		assertEquals(OrdnanceSpec.MOAB_BASE_YIELD, placed.yieldTnt)
 		assertEquals(250.0f, placed.radius)
 	}
@@ -76,7 +77,8 @@ class MoabBlastCalibrationTest {
 		assertEquals(250.0, BlastMath.craterRadius(ivyYield), 1e-6)
 		assertEquals(512.0, ivyStructuralReach(BlastConstants.DEFAULT_BREAKS_AT[BlastConstants.MASONRY]), 1e-6)
 		assertEquals(512.0, ivyStructuralReach(BlastConstants.DEFAULT_BREAKS_AT[BlastConstants.WOOD]), 1e-6)
-		assertEquals(512.0, BlastMath.firesTo(ivyYield, BlastMath.shockSize(ivySize, moabShock)), 1e-6)
+		// A nuke sets no fires: only thermobaric blasts (Trocano) do.
+		assertEquals(0.0, BlastMath.firesTo(ivyYield, BlastMath.shockSize(ivySize, moabShock)), 1e-6)
 		assertEquals(250.0 * BlastConstants.RIM_REACH, BlastMath.rimReach(ivyYield), 1e-6)
 	}
 

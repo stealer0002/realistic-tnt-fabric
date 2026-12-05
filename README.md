@@ -38,10 +38,10 @@
 <td width="50%" valign="top">
 
 ### 🕳️ Progressive craters
-- **Multi-stage destruction:** crater carving, raised rims, wall slumping, surface lift, flying debris and secondary fires.
+- **Multi-stage destruction:** crater carving, raised rims, wall slumping, surface lift and flying debris. The shockwave flattens plants, leaves and glass, throws wood and dirt and knocks buildings down. Only thermobaric blasts (Trocano) leave secondary fires.
 - **Shattered windows:** glass and panes break as the shockwave sweeps past, all the way to the end of its reach, with a natural falloff near the edge. Cities feel the blast.
 - **Thermal scorching:** blasts cook the ground into `blackstone`, `glass` and `coarse_dirt`.
-- **Deferred megablasts:** chunks that were unloaded during a huge blast get their crater, rim, scorch and fire when they load later, even after a server restart.
+- **Deferred megablasts:** chunks that were unloaded during a huge blast get their crater, rim, scorch (and Trocano fires) when they load later, even after a server restart.
 - **Smooth at scale:** adaptive tick budgeting and chunk batching keep `100,000+` TNT from freezing the server.
 
 </td>
@@ -80,7 +80,7 @@
 - **3-block cradle:** place it on the ground and light it with redstone, Flint & Steel, a Fire Charge, a nearby explosion, or a linked Remote Detonator.
 - **Ivy Mike, 10.4 Mt real yield:** the bomb is the Ivy Mike, and its real 10.4 Mt yield is what it delivers in game. The Tactical Remote's power setting scales it from `×0.5` to `×4.0` (5.2 Mt to 41.6 Mt). One yield unit is one kilogram of TNT.
 - **Scale limits:** Minecraft cannot simulate kilometres, so the reach is capped: destruction at 512 blocks (`DESTRUCTION_MAX_RADIUS`), craters at 250 blocks (`CRATER_MAX_RADIUS`) and shockwave visuals at 1500 blocks (`VISUAL_MAX_RADIUS`).
-- **Airburst 1.8 m, like the real bomb:** a placed or air-dropped MOAB fires 1.8 m above the ground. It scars the surface instead of digging a crater. Its shock reaches the 512-block destruction cap: structural damage, fires and window breakage all reach it, and a bare player takes lethal shock damage out to 500 blocks.
+- **Airburst 1.8 m, like the real bomb:** a placed or air-dropped MOAB fires 1.8 m above the ground, low enough to act as a surface burst: it digs a full crater up to the 250-block cap. Its shock reaches the 512-block destruction cap: structural damage and window breakage reach it (no fires: only the thermobaric Trocano sets fires), and a bare player takes lethal shock damage out to 500 blocks.
 - **Air-raid siren:** a real siren wails at the target and on the falling bomb, and whenever a placed MOAB is lit. Audible up to about 256 blocks.
 
 </td>
@@ -175,7 +175,7 @@ Everything lives in `config/realistic_tnt.conf` as `KEY = value` lines. The file
 | `LIFT_THROWS` | `20` | Max lifted blocks launched as flying debris |
 | `MAX_THROW_SPEED` | `1.6` | Speed cap for thrown blocks |
 | `MAX_FALLING` | `1024` | Cap on falling-block entities |
-| `SCORCH` / `FIRE` | `true` | Thermal scorching / secondary fires |
+| `SCORCH` / `FIRE` | `true` | Thermal scorching / secondary fires (thermobaric blasts such as the Trocano only) |
 | `KNOCKBACK` | `1.35` | Knockback multiplier |
 | `TSUNAMI` | `true` | Water blasts create tsunamis |
 | `TSUNAMI_MIN_YIELD` | `10` | Smallest blast that makes a wave |

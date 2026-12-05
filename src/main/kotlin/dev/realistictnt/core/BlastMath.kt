@@ -308,18 +308,16 @@ object BlastMath {
 	): Double {
 		if (yieldTnt <= 0.0f) return 0.0
 		val raw = BlastConstants.CRATER * cbrt(yieldTnt.toDouble())
-		val floored = if (yieldTnt >= 1.0f) max(raw, BlastConstants.MIN_CRATER_RADIUS) else raw
-		return min(floored * ThermobaricProfile.craterScale(profile), tuning.craterMaxRadius.toDouble())
+		return min(raw * ThermobaricProfile.craterScale(profile), tuning.craterMaxRadius.toDouble())
 	}
 
 	/**
-	 * Crater scale the tsunami used in 0.1.3 (4.5 * cbrt(Y), no floor or cap). The tsunami keeps this
-	 * so its water sampling ring and wave start radius match the 0.1.3 wave geometry, unlike the
-	 * 0.1.4 crater above, which is rescaled for the realistic crater.
+	 * Uncapped crater scale (CRATER * cbrt(Y)) the tsunami uses for its water sampling ring and wave
+	 * start radius, so the wave geometry stays as in 0.1.3 even above the CRATER_MAX_RADIUS cap.
 	 */
 	fun legacyTsunamiCraterRadius(yieldTnt: Float): Double {
 		if (yieldTnt <= 0.0f) return 0.0
-		return BlastConstants.LEGACY_TSUNAMI_CRATER * cbrt(yieldTnt.toDouble())
+		return BlastConstants.CRATER * cbrt(yieldTnt.toDouble())
 	}
 
 	fun rimReach(
@@ -589,12 +587,17 @@ object BlastMath {
 	fun liftsTo(yieldTnt: Float, size: Float, tuning: Tuning = BlastConfig.get()): Double =
 		if (yieldTnt >= tuning.liftYield) liftReach(yieldTnt, size, tuning) else 0.0
 
+	/**
+	 * Reach of the secondary fires a blast leaves behind. Only thermobaric blasts (Trocano) set fires;
+	 * every other blast, nukes included, returns 0 (their shock still breaks, pushes and lifts blocks).
+	 */
 	fun fireReach(
 		yieldTnt: Float,
 		size: Float,
 		tuning: Tuning = BlastConfig.get(),
 		profile: BlastProfile = BlastProfile.STANDARD,
 	): Double {
+		if (!ThermobaricProfile.setsFire(profile)) return 0.0
 		val wood = pushReach(yieldTnt, size, tuning.breaksAt[BlastConstants.WOOD], tuning)
 		val base = max(craterRadius(yieldTnt, tuning, profile) * BlastConstants.FIRE_REACH, wood * 1.3)
 		return min(base * ThermobaricProfile.fireReachScale(profile), tuning.destructionMaxRadius.toDouble())
@@ -606,7 +609,11 @@ object BlastMath {
 		tuning: Tuning = BlastConfig.get(),
 		profile: BlastProfile = BlastProfile.STANDARD,
 	): Double =
-		if (tuning.fire && yieldTnt >= BlastConstants.FIRE_YIELD) fireReach(yieldTnt, size, tuning, profile) else 0.0
+		if (tuning.fire && ThermobaricProfile.setsFire(profile) && yieldTnt >= BlastConstants.FIRE_YIELD) {
+			fireReach(yieldTnt, size, tuning, profile)
+		} else {
+			0.0
+		}
 
 	fun launchVelocity(center: DoubleArray, pos: Int3, power: Double, seed: ULong): DoubleArray {
 		val d0 = pos.x.toDouble() + 0.5 - center[0]

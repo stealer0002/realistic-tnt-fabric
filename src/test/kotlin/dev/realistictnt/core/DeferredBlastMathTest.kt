@@ -45,14 +45,26 @@ class DeferredBlastMathTest {
 		assertTrue((rimZone and DeferredBlastMath.PASS_SCORCH) != 0)
 		assertTrue((rimZone and DeferredBlastMath.PASS_RIM) != 0)
 		assertTrue((rimZone and DeferredBlastMath.PASS_LIFT) != 0)
-		assertTrue((rimZone and DeferredBlastMath.PASS_IGNITE) != 0)
+		// Standard blasts set no fires.
+		assertEquals(0.0, fireTo)
+		assertEquals(0, rimZone and DeferredBlastMath.PASS_IGNITE)
 
-		// Outer scorch + lift + ignite only
+		// Outer scorch + lift only
 		val outer = DeferredBlastMath.applicableMask(radius * 1.56, radius * 1.65, radius, yieldTnt, true, true, tuning.liftYield, liftTo, fireTo)
 		assertEquals(
-			DeferredBlastMath.PASS_SCORCH or DeferredBlastMath.PASS_LIFT or DeferredBlastMath.PASS_IGNITE,
+			DeferredBlastMath.PASS_SCORCH or DeferredBlastMath.PASS_LIFT,
 			outer
 		)
+
+		// A thermobaric blast of the same yield does ignite outside its crater.
+		val tbRadius = BlastMath.craterRadius(yieldTnt, tuning, BlastProfile.THERMOBARIC)
+		val tbFireTo = BlastMath.firesTo(yieldTnt, size, tuning, BlastProfile.THERMOBARIC)
+		assertTrue(tbFireTo > tbRadius)
+		val tbRim = DeferredBlastMath.applicableMask(tbRadius * 1.02, tbRadius * 1.12, tbRadius, yieldTnt, true, true, tuning.liftYield, liftTo, tbFireTo)
+		assertTrue((tbRim and DeferredBlastMath.PASS_IGNITE) != 0)
+		// FIRE=false keeps the ignite pass off even for thermobaric blasts.
+		val tbNoFire = DeferredBlastMath.applicableMask(tbRadius * 1.02, tbRadius * 1.12, tbRadius, yieldTnt, true, false, tuning.liftYield, liftTo, tbFireTo)
+		assertEquals(0, tbNoFire and DeferredBlastMath.PASS_IGNITE)
 
 		// Beyond everything
 		val reach = DeferredBlastMath.maxReach(radius, yieldTnt, true, true, tuning.liftYield, liftTo, fireTo)

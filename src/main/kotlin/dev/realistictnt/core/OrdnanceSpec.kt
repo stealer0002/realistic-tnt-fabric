@@ -505,14 +505,29 @@ object OrdnanceSpec {
 	}
 
 	/**
-	 * Detonation parameters for a legacy Ivy Mike call (placed or air-dropped).
-	 * Always an airburst at [MOAB_BURST_HEIGHT] above the ground, through the airburst engine path.
+	 * Detonation parameters for a legacy Ivy Mike call (placed or air-dropped). The fuze fires
+	 * [MOAB_BURST_HEIGHT] above the ground, which is low enough to count as a surface burst: the blast
+	 * digs a full crater, so the engine's surface-skin airburst path is not used.
 	 */
 	fun detonationPlan(baseYield: Float, powerMult: Float): DetonationPlan {
 		val yieldTnt = effectiveYield(baseYield, powerMult)
 		val radius = BlastMath.craterRadius(yieldTnt).toFloat().coerceAtLeast(MIN_DETONATION_RADIUS)
-		return DetonationPlan(yieldTnt = yieldTnt, radius = radius, airburst = true)
+		return DetonationPlan(
+			yieldTnt = yieldTnt,
+			radius = radius,
+			airburst = isHighAirburst(MOAB_BURST_HEIGHT),
+		)
 	}
+
+	/**
+	 * Highest burst height (metres) that still counts as a surface burst for cratering. Bursts at or
+	 * below it (Ivy Mike and Trocano at 1.8 m) dig a full crater; only higher airbursts (RDS-37 at
+	 * 150 m) use the engine's airburst path, which leaves the deeper ground intact.
+	 */
+	const val SURFACE_BURST_MAX_HEIGHT: Double = 10.0
+
+	/** Whether a burst at [burstHeight] metres is a true airburst (see [SURFACE_BURST_MAX_HEIGHT]). */
+	fun isHighAirburst(burstHeight: Double): Boolean = burstHeight > SURFACE_BURST_MAX_HEIGHT
 
 	/**
 	 * Detonation parameters derived from an [OrdnanceEntry] and [powerMult].
@@ -522,14 +537,15 @@ object OrdnanceSpec {
 		val radius = BlastMath.craterRadius(yieldTnt, BlastConfig.get(), entry.blastProfile)
 			.toFloat()
 			.coerceAtLeast(MIN_DETONATION_RADIUS)
-		val airburst = entry.detonationMode == DetonationMode.AIRBURST
+		val fuzedAbove = entry.detonationMode == DetonationMode.AIRBURST
 		return DetonationPlan(
 			yieldTnt = yieldTnt,
 			radius = radius,
-			airburst = airburst,
+			// A 1.8 m burst is effectively a surface burst and digs a crater; only high bursts skip the ground.
+			airburst = fuzedAbove && isHighAirburst(entry.burstHeight),
 			noCrater = !entry.opensCrater,
 			profile = entry.blastProfile,
-			burstHeight = if (airburst) entry.burstHeight else 0.0,
+			burstHeight = if (fuzedAbove) entry.burstHeight else 0.0,
 		)
 	}
 

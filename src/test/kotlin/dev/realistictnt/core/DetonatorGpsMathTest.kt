@@ -132,9 +132,9 @@ class DetonatorGpsMathTest {
 		assertEquals(DetonatorGpsMath.DANGER_CAUTION, DetonatorGpsMath.dangerForTarget(155.0, 1_000L))
 		assertEquals(DetonatorGpsMath.DANGER_SAFE_SEISMIC, DetonatorGpsMath.dangerForTarget(185.0, 1_000L))
 
-		// Vanilla TNT (yield = 1, crater = 1.0, shockRange = 18.0)
-		assertEquals(DetonatorGpsMath.DANGER_LETHAL, DetonatorGpsMath.dangerForTarget(2.5, 1L))
-		assertEquals(DetonatorGpsMath.DANGER_CAUTION, DetonatorGpsMath.dangerForTarget(5.0, 1L))
+		// Vanilla TNT (yield = 1, crater = 4.5, crater*1.1 = 4.95, shockRange = 18.0)
+		assertEquals(DetonatorGpsMath.DANGER_LETHAL, DetonatorGpsMath.dangerForTarget(3.0, 1L))
+		assertEquals(DetonatorGpsMath.DANGER_CAUTION, DetonatorGpsMath.dangerForTarget(7.0, 1L))
 		assertEquals(DetonatorGpsMath.DANGER_SAFE_SEISMIC, DetonatorGpsMath.dangerForTarget(20.0, 1L))
 	}
 
@@ -167,25 +167,23 @@ class DetonatorGpsMathTest {
 	fun hardDifficultyAndLowHealthEscalateYellowToLethal() {
 		val links = DetonatorLinks()
 		links.toggle("minecraft:overworld", Int3(0, 64, 0), 1_000L)
-		// At 47m from 1,000 TNT: Normal 20 HP -> CAUTION (~14 < 16); Hard -> LETHAL (~17.6 >= 16); 10 HP -> LETHAL
-		val normal = DetonatorGpsMath.assessDanger(
-			links, "minecraft:overworld", 47.5, 64.5, 0.5,
-			effectiveHealth = 20.0f,
-			difficulty = DetonatorGpsMath.DifficultyScale.NORMAL,
-		)
-		val hard = DetonatorGpsMath.assessDanger(
-			links, "minecraft:overworld", 47.5, 64.5, 0.5,
-			effectiveHealth = 20.0f,
-			difficulty = DetonatorGpsMath.DifficultyScale.HARD,
-		)
-		val injured = DetonatorGpsMath.assessDanger(
-			links, "minecraft:overworld", 47.5, 64.5, 0.5,
-			effectiveHealth = 10.0f,
-			difficulty = DetonatorGpsMath.DifficultyScale.NORMAL,
-		)
-		assertEquals(DetonatorGpsMath.DANGER_CAUTION, normal.tier)
-		assertEquals(DetonatorGpsMath.DANGER_LETHAL, hard.tier)
-		assertEquals(DetonatorGpsMath.DANGER_LETHAL, injured.tier)
+		// 75 m from 1,000 TNT is outside the crater rim (45 * 1.55 = 69.75 m), so only the shock counts.
+		val x = 75.5
+		fun at(health: Float, difficulty: DetonatorGpsMath.DifficultyScale) =
+			DetonatorGpsMath.assessDanger(links, "minecraft:overworld", x, 64.5, 0.5, effectiveHealth = health, difficulty = difficulty)
+		val normal20 = at(20.0f, DetonatorGpsMath.DifficultyScale.NORMAL)
+		val hard20 = at(20.0f, DetonatorGpsMath.DifficultyScale.HARD)
+		assertFalse(normal20.inCraterOrRim)
+		assertEquals(DetonatorGpsMath.DANGER_CAUTION, normal20.tier)
+		assertTrue(hard20.estimatedDamage > normal20.estimatedDamage)
+		// Pick a health whose lethal limit falls between the Normal and Hard estimates.
+		val limit = (normal20.estimatedDamage + hard20.estimatedDamage) / 2.0f
+		val health = limit + 3.0f
+		assertEquals(limit, DetonatorGpsMath.lethalThresholdForHealth(health), 1e-4f)
+		assertEquals(DetonatorGpsMath.DANGER_CAUTION, at(health, DetonatorGpsMath.DifficultyScale.NORMAL).tier)
+		assertEquals(DetonatorGpsMath.DANGER_LETHAL, at(health, DetonatorGpsMath.DifficultyScale.HARD).tier)
+		// Badly injured -> LETHAL on Normal too.
+		assertEquals(DetonatorGpsMath.DANGER_LETHAL, at(1.0f, DetonatorGpsMath.DifficultyScale.NORMAL).tier)
 	}
 
 	@Test
@@ -210,12 +208,16 @@ class DetonatorGpsMathTest {
 
 	@Test
 	fun multiTntMergesAndAccumulatesAndRetreatDistancesReachExpectedZones() {
-		// Two 1,000-TNT piles 94m apart both hit a player at x=0 with ~14 dmg each -> combined > 16 -> LETHAL
+		// Two 1,000-TNT piles 94m apart (too far to merge) both hit a player at x=0; their damage adds up -> LETHAL
 		val links = DetonatorLinks()
 		links.toggle("minecraft:overworld", Int3(-47, 64, 0), 1_000L)
 		links.toggle("minecraft:overworld", Int3(47, 64, 0), 1_000L)
 		val multi = DetonatorGpsMath.assessDanger(links, "minecraft:overworld", 0.5, 64.5, 0.5)
-		assertTrue(multi.estimatedDamage >= 20.0f, "Expected summed damage >= 20, got ${multi.estimatedDamage}")
+		val one = DetonatorLinks().apply { toggle("minecraft:overworld", Int3(-47, 64, 0), 1_000L) }
+		val single47 = DetonatorGpsMath.assessDanger(one, "minecraft:overworld", 0.5, 64.5, 0.5)
+		assertEquals(2, DetonatorGpsMath.mergeLinkedTargets(links, "minecraft:overworld").size)
+		assertTrue(multi.estimatedDamage >= 16.0f, "Expected summed damage >= 16, got ${multi.estimatedDamage}")
+		assertTrue(multi.estimatedDamage > single47.estimatedDamage * 1.9f)
 		assertEquals(DetonatorGpsMath.DANGER_LETHAL, multi.tier)
 
 		// Touching TNTs (<= 1.5m apart) do not double-count yield
@@ -265,7 +267,7 @@ class DetonatorGpsMathTest {
 	}
 
 	@Test
-	fun thermobaricProfileShrinksCraterAndWidensFireInSafeRadius() {
+	fun thermobaricProfileShrinksCraterAndAddsFireInSafeRadius() {
 		val y = 1_000f
 		val t = BlastConfig.get()
 		val std = BlastProfile.STANDARD
@@ -326,6 +328,33 @@ class DetonatorGpsMathTest {
 			profileOf = { BlastProfile.THERMOBARIC },
 		)
 		assertTrue(tb.extraDistForSafe >= std.extraDistForSafe)
-		assertTrue(tb.fireHazard || !std.fireHazard)
+		// Only thermobaric blasts set fires, so only they raise the HUD fire hazard.
+		assertFalse(std.fireHazard)
+		assertTrue(tb.fireHazard)
+	}
+
+	@Test
+	fun hudFireReachIsZeroForStandardBlasts() {
+		val t = Tuning()
+		val y = 9_500.0f
+		val size = BlastMath.visualSize(y, t)
+		assertEquals(0.0, BlastMath.firesTo(y, size, t, BlastProfile.STANDARD))
+		assertTrue(BlastMath.firesTo(y, size, t, BlastProfile.THERMOBARIC) > 0.0)
+		val links = DetonatorLinks()
+		links.toggle("minecraft:overworld", Int3(0, 64, 0), 9_500L)
+		val x = BlastMath.firesTo(y, size, t, BlastProfile.THERMOBARIC) - 5.0
+		val std = DetonatorGpsMath.assessDanger(links, "minecraft:overworld", x, 64.5, 0.5, tuning = t)
+		val tb = DetonatorGpsMath.assessDanger(
+			links, "minecraft:overworld", x, 64.5, 0.5, tuning = t,
+			profileOf = { BlastProfile.THERMOBARIC },
+		)
+		assertFalse(std.fireHazard)
+		assertTrue(tb.fireHazard)
+		// FIRE=false disables the Trocano fire hazard too.
+		val off = DetonatorGpsMath.assessDanger(
+			links, "minecraft:overworld", x, 64.5, 0.5, tuning = t.copy(fire = false),
+			profileOf = { BlastProfile.THERMOBARIC },
+		)
+		assertFalse(off.fireHazard)
 	}
 }

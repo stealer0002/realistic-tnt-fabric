@@ -6,11 +6,8 @@ object BlastConstants {
 	const val LIFE_SECS: Float = 12.0f
 	const val SHOCK_SPEED: Float = 42.0f
 	const val BASE_SIZE: Float = 4.8f
-	const val CRATER: Double = 0.45
-	/** Crater scale of 0.1.3 (4.5 * cbrt(Y)), kept only for the tsunami wave geometry. */
-	const val LEGACY_TSUNAMI_CRATER: Double = 4.5
-	/** Floor for the crater of any blast with yield >= 1 kg: about the hole one vanilla TNT digs (2-3 blocks). */
-	const val MIN_CRATER_RADIUS: Double = 2.5
+	/** Crater radius scale: radius = CRATER * cbrt(Y) blocks (capped by CRATER_MAX_RADIUS). Same as 0.1.3. */
+	const val CRATER: Double = 4.5
 	const val BIG_YIELD: Float = 1.5f
 	const val MAX_FOLD: Int = 200_000
 	const val SHOCK_DAMAGE_LETHAL_HP: Double = 20.0

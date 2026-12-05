@@ -41,13 +41,13 @@
   ],
   "scale": [
     {"yield":0.000000000e0,"crater_radius":0.00000000000000000e0,"visual_size":1.768335223e0,"shock_speed":4.200000000e1},
-    {"yield":4.000000060e-1,"crater_radius":3.31562836524525206e-1,"visual_size":3.536670446e0,"shock_speed":4.200000000e1},
-    {"yield":1.000000000e0,"crater_radius":2.50000000000000000e0,"visual_size":4.800000191e0,"shock_speed":4.200000000e1},
-    {"yield":2.000000000e0,"crater_radius":2.50000000000000000e0,"visual_size":6.047621250e0,"shock_speed":4.714340591e1},
-    {"yield":1.000000000e1,"crater_radius":2.50000000000000000e0,"visual_size":1.034128666e1,"shock_speed":6.164757156e1},
-    {"yield":6.400000000e1,"crater_radius":2.50000000000000000e0,"visual_size":1.920000076e1,"shock_speed":8.400000000e1},
-    {"yield":1.000000000e3,"crater_radius":4.50000000000000000e0,"visual_size":4.800000000e1,"shock_speed":1.328156586e2},
-    {"yield":1.000000000e6,"crater_radius":4.50000000000000000e1,"visual_size":4.000000000e2,"shock_speed":3.834057617e2}
+    {"yield":4.000000060e-1,"crater_radius":3.31562836524525206e0,"visual_size":3.536670446e0,"shock_speed":4.200000000e1},
+    {"yield":1.000000000e0,"crater_radius":4.50000000000000000e0,"visual_size":4.800000191e0,"shock_speed":4.200000000e1},
+    {"yield":2.000000000e0,"crater_radius":5.66964472452692814e0,"visual_size":6.047621250e0,"shock_speed":4.714340591e1},
+    {"yield":1.000000000e1,"crater_radius":9.69495610514347739e0,"visual_size":1.034128666e1,"shock_speed":6.164757156e1},
+    {"yield":6.400000000e1,"crater_radius":1.80000000000000000e1,"visual_size":1.920000076e1,"shock_speed":8.400000000e1},
+    {"yield":1.000000000e3,"crater_radius":4.50000000000000000e1,"visual_size":4.800000000e1,"shock_speed":1.328156586e2},
+    {"yield":1.000000000e6,"crater_radius":2.50000000000000000e2,"visual_size":4.000000000e2,"shock_speed":3.834057617e2}
   ],
   "launch_velocity": [
     {"center":[5.00000000000000000e-1,6.40000000000000000e1,5.00000000000000000e-1],"pos":[0,64,0],"power":1.00000000000000000e1,"seed":"1","out":[-1.98083646697840704e-1,1.21920055071735933e0,1.00784684000601987e0]},

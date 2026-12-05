@@ -15,7 +15,8 @@ enum class BlastProfile {
  * Physical rationale: a thermobaric munition disperses a fuel aerosol cloud before igniting it with
  * atmospheric oxygen rather than relying on an internal oxidizer. That produces:
  * - a larger, longer-burning fireball ([FIREBALL_SIZE_MULTIPLIER], [FIREBALL_DURATION_MULTIPLIER]),
- * - stronger sustained overpressure push ([PUSH_MULTIPLIER]) and wider ignition reach ([FIRE_REACH_MULTIPLIER]),
+ * - stronger sustained overpressure push ([PUSH_MULTIPLIER]) and secondary fires ([setsFire]) with a wider ignition
+ *   reach ([FIRE_REACH_MULTIPLIER]); standard blasts, nukes included, set no fires at all,
  * - a shallower crater ([CRATER_MULTIPLIER]) because energy couples into the air rather than excavating rock,
  * - a trailing inward suction phase ([SUCTION_PUSH_RATIO], [SUCTION_DURATION_TICKS]) as oxygen is consumed and
  *   combustion gases cool,
@@ -44,6 +45,9 @@ object ThermobaricProfile {
 
 	fun pushScale(profile: BlastProfile): Double =
 		if (profile == BlastProfile.THERMOBARIC) PUSH_MULTIPLIER else 1.0
+
+	/** Whether a blast of [profile] leaves secondary fires. Only thermobaric blasts do (still subject to the FIRE config). */
+	fun setsFire(profile: BlastProfile): Boolean = profile == BlastProfile.THERMOBARIC
 
 	fun fireReachScale(profile: BlastProfile): Double =
 		if (profile == BlastProfile.THERMOBARIC) FIRE_REACH_MULTIPLIER else 1.0
