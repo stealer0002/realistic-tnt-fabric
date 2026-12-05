@@ -18,6 +18,9 @@ object DetonatorGpsMath {
 	 * Worth a linked ordnance block should store now, or null when [blockName] is not a registered ordnance block.
 	 * Used only by the detonator's link refresh, so [BlastMath.tntWorth] (and cluster folding) stay unchanged.
 	 */
+	/** Blast profile of the ordnance block [blockName] (STANDARD for TNT and unknown blocks); feeds the `profileOf` hooks below. */
+	fun profileForBlock(blockName: String): BlastProfile = OrdnanceRegistry.blastProfileForBlock(blockName)
+
 	fun refreshedOrdnanceWorth(blockName: String): Long? {
 		val entry = OrdnanceRegistry.byBlockId(blockName) ?: return null
 		return entry.baseYield.toLong().coerceIn(1L, BlastConstants.MAX_YIELD_LONG)
@@ -60,6 +63,7 @@ object DetonatorGpsMath {
 		val cy: Double,
 		val cz: Double,
 		val yieldTnt: Float,
+		val profile: BlastProfile = BlastProfile.STANDARD,
 	)
 
 	data class HazardAssessment(
@@ -194,12 +198,13 @@ object DetonatorGpsMath {
 		links: DetonatorLinks,
 		dimension: String,
 		tuning: Tuning = BlastConfig.get(),
+		profileOf: (Int3) -> BlastProfile = { BlastProfile.STANDARD },
 	): List<EffectiveBlast> {
 		val list = links.positionsIn(dimension)
 		if (list.isEmpty()) return emptyList()
 		val merged = list.map { pos ->
 			val w = links.worthOf(dimension, pos).coerceIn(1L, BlastConstants.MAX_YIELD_LONG).toFloat()
-			EffectiveBlast(pos.x.toDouble() + 0.5, pos.y.toDouble() + 0.5, pos.z.toDouble() + 0.5, w)
+			EffectiveBlast(pos.x.toDouble() + 0.5, pos.y.toDouble() + 0.5, pos.z.toDouble() + 0.5, w, profileOf(pos))
 		}.toMutableList()
 		var changed = true
 		while (changed) {
@@ -212,7 +217,9 @@ object DetonatorGpsMath {
 					val dy = a.cy - b.cy
 					val dz = a.cz - b.cz
 					val dist = sqrt(dx * dx + dy * dy + dz * dz)
-					val reach = BlastMath.craterRadius(max(a.yieldTnt, b.yieldTnt), tuning) + 6.0
+					// The engine only merges blasts of the same profile, so mixed profiles never join here either.
+					if (a.profile != b.profile) continue
+					val reach = BlastMath.craterRadius(max(a.yieldTnt, b.yieldTnt), tuning, a.profile) + 6.0
 					if (dist <= reach) {
 						val newYield = if (dist <= 1.5) {
 							max(a.yieldTnt, b.yieldTnt)
@@ -225,6 +232,7 @@ object DetonatorGpsMath {
 							cy = (a.cy * a.yieldTnt + b.cy * b.yieldTnt) / wSum,
 							cz = (a.cz * a.yieldTnt + b.cz * b.yieldTnt) / wSum,
 							yieldTnt = newYield,
+							profile = a.profile,
 						)
 						merged.removeAt(j)
 						changed = true
@@ -237,15 +245,19 @@ object DetonatorGpsMath {
 	}
 
 	/** Full hazard envelope radius (shockwave, crater/rim burial, ignition reach, and small-TNT buffer). */
-	fun safeRadiusForBlast(yieldTnt: Float, tuning: Tuning = BlastConfig.get()): Double {
+	fun safeRadiusForBlast(
+		yieldTnt: Float,
+		tuning: Tuning = BlastConfig.get(),
+		profile: BlastProfile = BlastProfile.STANDARD,
+	): Double {
 		val size = BlastMath.visualSize(yieldTnt, tuning)
 		val craterRim = if (yieldTnt > BlastConstants.BIG_YIELD) {
-			BlastMath.rimReach(yieldTnt, tuning)
+			BlastMath.rimReach(yieldTnt, tuning, profile)
 		} else {
-			min(BlastMath.craterRadius(yieldTnt, tuning) * 1.1, tuning.destructionMaxRadius.toDouble())
+			min(BlastMath.craterRadius(yieldTnt, tuning, profile) * 1.1, tuning.destructionMaxRadius.toDouble())
 		}
 		val shockReach = BlastMath.destructionShockRange(yieldTnt, size, ShockProfile.STANDARD, tuning)
-		val fire = BlastMath.firesTo(yieldTnt, size, tuning)
+		val fire = BlastMath.firesTo(yieldTnt, size, tuning, profile)
 		val smallFallback = if (yieldTnt <= BlastConstants.BIG_YIELD) 8.0 else 0.0
 		return max(max(shockReach, fire), max(craterRim, smallFallback)) + 2.0
 	}
@@ -264,6 +276,7 @@ object DetonatorGpsMath {
 		effectiveHealth: Float = 20.0f,
 		difficulty: DifficultyScale = DifficultyScale.NORMAL,
 		tuning: Tuning = BlastConfig.get(),
+		profileOf: (Int3) -> BlastProfile = { BlastProfile.STANDARD },
 	): HazardAssessment {
 		if (links.isEmpty()) {
 			return HazardAssessment(
@@ -280,7 +293,7 @@ object DetonatorGpsMath {
 				combinedYield = 0L,
 			)
 		}
-		val merged = mergeLinkedTargets(links, dimension, tuning)
+		val merged = mergeLinkedTargets(links, dimension, tuning, profileOf)
 		if (merged.isEmpty()) {
 			return HazardAssessment(
 				tier = DANGER_NO_SIGNAL,
@@ -340,15 +353,15 @@ object DetonatorGpsMath {
 
 			val size = BlastMath.visualSize(b.yieldTnt, tuning)
 			val rimReach = if (b.yieldTnt > BlastConstants.BIG_YIELD) {
-				BlastMath.rimReach(b.yieldTnt, tuning)
+				BlastMath.rimReach(b.yieldTnt, tuning, b.profile)
 			} else {
-				min(BlastMath.craterRadius(b.yieldTnt, tuning) * 1.1, tuning.destructionMaxRadius.toDouble())
+				min(BlastMath.craterRadius(b.yieldTnt, tuning, b.profile) * 1.1, tuning.destructionMaxRadius.toDouble())
 			}
 			if (dist3d <= rimReach) {
 				inCraterOrRim = true
 			}
 
-			val effect = BlastMath.shockEffect(dist3d, b.yieldTnt, size, tuning)
+			val effect = BlastMath.shockEffect(dist3d, b.yieldTnt, size, tuning, b.profile)
 			var localDangerScore = if (dist3d <= rimReach) 10_000.0 else 0.0
 			if (effect != null) {
 				anyImpact = true
@@ -369,13 +382,13 @@ object DetonatorGpsMath {
 				localDangerScore += 1.0
 			}
 
-			val fireReach = BlastMath.firesTo(b.yieldTnt, size, tuning)
+			val fireReach = BlastMath.firesTo(b.yieldTnt, size, tuning, b.profile)
 			if (fireReach > 0.0 && dist3d <= fireReach) {
 				fireHazard = true
 				localDangerScore += FIRE_MARGIN_DAMAGE.toDouble()
 			}
 
-			val safeNeed = max(0.0, safeRadiusForBlast(b.yieldTnt, tuning) - dist3d)
+			val safeNeed = max(0.0, safeRadiusForBlast(b.yieldTnt, tuning, b.profile) - dist3d)
 			if (safeNeed > extraDistForSafe) extraDistForSafe = safeNeed
 			if (localDangerScore + safeNeed > worstWeight) {
 				worstWeight = localDangerScore + safeNeed
@@ -457,10 +470,11 @@ object DetonatorGpsMath {
 		yieldTnt: Long,
 		effectiveHealth: Float = 20.0f,
 		difficulty: DifficultyScale = DifficultyScale.NORMAL,
+		profile: BlastProfile = BlastProfile.STANDARD,
 	): Float {
 		val y = yieldTnt.coerceAtLeast(1L).toFloat().coerceAtMost(BlastConstants.MAX_YIELD)
 		return assessMerged(
-			merged = listOf(EffectiveBlast(0.0, 0.0, 0.0, y)),
+			merged = listOf(EffectiveBlast(0.0, 0.0, 0.0, y, profile)),
 			viewerX = dist3d,
 			viewerY = 0.0,
 			viewerZ = 0.0,
@@ -480,6 +494,7 @@ object DetonatorGpsMath {
 		viewerZ: Double,
 		effectiveHealth: Float = 20.0f,
 		difficulty: DifficultyScale = DifficultyScale.NORMAL,
+		profileOf: (Int3) -> BlastProfile = { BlastProfile.STANDARD },
 	): Float = assessDanger(
 		links = links,
 		dimension = dimension,
@@ -488,5 +503,6 @@ object DetonatorGpsMath {
 		viewerZ = viewerZ,
 		effectiveHealth = effectiveHealth,
 		difficulty = difficulty,
+		profileOf = profileOf,
 	).tier
 }

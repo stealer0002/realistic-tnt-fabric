@@ -3,6 +3,7 @@ package dev.realistictnt.core
 import org.junit.jupiter.api.Test
 import kotlin.math.cbrt
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -123,5 +124,94 @@ class ThermobaricProfileTest {
 			0.0,
 		)
 		assertEquals(5.0f, slots[1][2])
+	}
+
+	@Test
+	fun suctionStartsAfterDelayAndLastsTwentyTicks() {
+		assertEquals(20, ThermobaricProfile.SUCTION_DURATION_TICKS)
+		assertTrue(ThermobaricProfile.SUCTION_START_DELAY_TICKS in 6..10)
+		assertEquals(
+			ThermobaricProfile.SUCTION_START_DELAY_TICKS + ThermobaricProfile.SUCTION_DURATION_TICKS,
+			ThermobaricProfile.SUCTION_TOTAL_TICKS,
+		)
+		val perTick = ThermobaricProfile.suctionPerTick(ThermobaricProfile.suctionStrength(2.0, BlastProfile.THERMOBARIC))
+		assertEquals(0.5 / 20.0, perTick, 1e-12)
+		assertEquals(0.0, ThermobaricProfile.suctionPerTick(Double.NaN))
+		assertEquals(0.0, ThermobaricProfile.suctionPerTick(-1.0))
+
+		// Simulate the per-tick countdown used by tickSuction.
+		var ticksLeft = ThermobaricProfile.SUCTION_TOTAL_TICKS
+		var firstActive = -1
+		var active = 0
+		var total = 0.0
+		var tick = 0
+		while (ticksLeft > 0) {
+			val impulse = ThermobaricProfile.suctionImpulseAt(ticksLeft, perTick)
+			if (impulse > 0.0) {
+				if (firstActive < 0) firstActive = tick
+				active++
+				total += impulse
+			}
+			ticksLeft--
+			tick++
+		}
+		assertEquals(ThermobaricProfile.SUCTION_START_DELAY_TICKS, firstActive)
+		assertEquals(20, active)
+		assertEquals(0.5, total, 1e-9)
+		// Nothing applied on the very first tick (same tick as the push) or once expired.
+		assertEquals(0.0, ThermobaricProfile.suctionImpulseAt(ThermobaricProfile.SUCTION_TOTAL_TICKS, perTick))
+		assertEquals(0.0, ThermobaricProfile.suctionImpulseAt(0, perTick))
+	}
+
+	@Test
+	fun fallingBlocksOnlyGetSuctionWhenLaunchedOutward() {
+		val t = BlastProfile.THERMOBARIC
+		assertTrue(ThermobaricProfile.fallingBlockGetsSuction(1.0, 0.8, t))
+		assertFalse(ThermobaricProfile.fallingBlockGetsSuction(1.0, 0.0, t))
+		assertFalse(ThermobaricProfile.fallingBlockGetsSuction(1.0, -0.5, t))
+		assertFalse(ThermobaricProfile.fallingBlockGetsSuction(0.0, 0.8, t))
+		assertFalse(ThermobaricProfile.fallingBlockGetsSuction(1.0, Double.NaN, t))
+		assertFalse(ThermobaricProfile.fallingBlockGetsSuction(1.0, 0.8, BlastProfile.STANDARD))
+	}
+
+	@Test
+	fun enclosedDecisionNeedsCeilingAndThreeWalls() {
+		// Open field.
+		assertFalse(ThermobaricProfile.isEnclosed(false, false, false, false, false))
+		// Four walls but no roof (open courtyard).
+		assertFalse(ThermobaricProfile.isEnclosed(false, true, true, true, true))
+		// Roof only.
+		assertFalse(ThermobaricProfile.isEnclosed(true, false, false, false, false))
+		// Roof plus two walls (corridor) is not enough.
+		assertFalse(ThermobaricProfile.isEnclosed(true, true, true, false, false))
+		assertFalse(ThermobaricProfile.isEnclosed(true, false, false, true, true))
+		// Roof plus any three walls (dead end) is enclosed.
+		assertTrue(ThermobaricProfile.isEnclosed(true, true, true, true, false))
+		assertTrue(ThermobaricProfile.isEnclosed(true, true, true, false, true))
+		assertTrue(ThermobaricProfile.isEnclosed(true, true, false, true, true))
+		assertTrue(ThermobaricProfile.isEnclosed(true, false, true, true, true))
+		// Fully roofed room.
+		assertTrue(ThermobaricProfile.isEnclosed(true, true, true, true, true))
+	}
+
+	@Test
+	fun shaderFireballLiteralsMatchKotlinConstants() {
+		val shader = java.io.File("src/client/resources/assets/realistic_tnt/shaders/post/shockwave.fsh")
+		assertTrue(shader.exists(), "shader not found at ${shader.absolutePath}")
+		val text = shader.readText()
+		val re = Regex("""float\s+(fireScale|fireDur)\s*=\s*mix\(\s*1\.0\s*,\s*([0-9.]+)\s*,\s*b\.thermobaric\s*\)""")
+		val matches = re.findAll(text).toList()
+		assertTrue(matches.any { it.groupValues[1] == "fireScale" })
+		assertTrue(matches.any { it.groupValues[1] == "fireDur" })
+		for (m in matches) {
+			val expected = if (m.groupValues[1] == "fireScale") {
+				ThermobaricProfile.FIREBALL_SIZE_MULTIPLIER
+			} else {
+				ThermobaricProfile.FIREBALL_DURATION_MULTIPLIER
+			}
+			assertEquals(expected, m.groupValues[2].toFloat(), "shader ${m.groupValues[1]} literal")
+		}
+		// No other hardcoded thermobaric mix may exist outside fireScale/fireDur.
+		assertEquals(matches.size, Regex("""mix\(\s*1\.0\s*,\s*[0-9.]+\s*,\s*b\.thermobaric""").findAll(text).count())
 	}
 }

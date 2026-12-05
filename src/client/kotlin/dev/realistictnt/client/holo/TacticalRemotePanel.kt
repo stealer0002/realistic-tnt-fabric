@@ -3,7 +3,9 @@ package dev.realistictnt.client.holo
 import dev.realistictnt.SaveTacticalRemotePayload
 import dev.realistictnt.TacticalRemoteItem
 import dev.realistictnt.core.BlastMath
+import dev.realistictnt.core.DeliveryType
 import dev.realistictnt.core.OrdnanceEntry
+import dev.realistictnt.core.PowerMemory
 import dev.realistictnt.core.OrdnanceRegistry
 import dev.realistictnt.core.TacticalRemoteState
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking
@@ -64,6 +66,8 @@ class TacticalRemotePanel(
 
 	private var state: TacticalRemoteState = initial.sanitized()
 
+	private val powerMemory = PowerMemory()
+
 	/** True between the first and second click of the reset button. */
 	var resetArmed: Boolean = false
 		private set
@@ -106,15 +110,22 @@ class TacticalRemotePanel(
 		) { dir ->
 			applyState(state.copy(powerMult = stepFloat(state.powerMult, dir, 0.1f, entry.minPowerMult, entry.maxPowerMult)))
 		}
-		stepRow(
-			ui, 80, "Drop speed",
-			info = null,
-			value = String.format(Locale.ROOT, "x%.1f", state.dropSpeed),
-		) { dir ->
-			applyState(state.copy(dropSpeed = stepFloat(state.dropSpeed, dir, 0.1f, 0.5f, 2.0f)))
-		}
-		stepRow(ui, 98, "Drop altitude", info = null, value = "${state.dropAltitude} blk") { dir ->
-			applyState(state.copy(dropAltitude = (state.dropAltitude + dir * 8).coerceIn(32, 160)))
+		// A dive bomber flies its own profile, so speed and altitude do not apply to it.
+		val dive = entry.deliveryType == DeliveryType.DIVE
+		if (dive) {
+			disabledStepRow(ui, 80, "Drop speed")
+			disabledStepRow(ui, 98, "Drop altitude")
+		} else {
+			stepRow(
+				ui, 80, "Drop speed",
+				info = null,
+				value = String.format(Locale.ROOT, "x%.1f", state.dropSpeed),
+			) { dir ->
+				applyState(state.copy(dropSpeed = stepFloat(state.dropSpeed, dir, 0.1f, 0.5f, 2.0f)))
+			}
+			stepRow(ui, 98, "Drop altitude", info = null, value = "${state.dropAltitude} blk") { dir ->
+				applyState(state.copy(dropAltitude = (state.dropAltitude + dir * 8).coerceIn(32, 160)))
+			}
 		}
 		stepRow(ui, 116, "Strike range", info = null, value = "${state.strikeRange} blk") { dir ->
 			applyState(state.copy(strikeRange = (state.strikeRange + dir * 16).coerceIn(64, 320)))
@@ -156,7 +167,7 @@ class TacticalRemotePanel(
 
 		val all = OrdnanceRegistry.ALL
 		val index = all.indexOfFirst { it.id == entry.id }.coerceAtLeast(0)
-		ui.button(x + 6, y + 5, 16, 14, "<", HoloColors.BTN, id = "prev_bomb") {
+		ui.button(x + 6, y + 5, 16, 14, "◀", HoloColors.BTN, id = "prev_bomb") {
 			selectBomb(OrdnanceRegistry.prev(state.selectedId))
 		}
 		ui.text(
@@ -167,7 +178,7 @@ class TacticalRemotePanel(
 			HoloUi.Align.CENTER,
 			bold = true,
 		)
-		ui.button(x + w - 22, y + 5, 16, 14, ">", HoloColors.BTN, id = "next_bomb") {
+		ui.button(x + w - 22, y + 5, 16, 14, "▶", HoloColors.BTN, id = "next_bomb") {
 			selectBomb(OrdnanceRegistry.next(state.selectedId))
 		}
 
@@ -236,7 +247,8 @@ class TacticalRemotePanel(
 	}
 
 	private fun selectBomb(next: OrdnanceEntry) {
-		val clampedPower = state.powerMult.coerceIn(next.minPowerMult, next.maxPowerMult)
+		powerMemory.remember(state.selectedId, state.powerMult)
+		val clampedPower = powerMemory.restore(next, state.powerMult)
 		val nextParachute = if (next.supportsParachute) {
 			if (!selectedEntry().supportsParachute) DEFAULTS.parachute else state.parachute
 		} else {
@@ -284,6 +296,14 @@ class TacticalRemotePanel(
 		ui.button(RX + 216, y + 1, 16, 14, "+", HoloColors.BTN, id = "$label [+]") { step(1) }
 	}
 
+	/** Greyed-out step row (N/A), keeping the button ids registered like [disabledToggleRow]. */
+	private fun disabledStepRow(ui: HoloUi, y: Int, label: String) {
+		ui.text(RX + 8, y + 4, label, HoloColors.DIM)
+		ui.text(RX + 168, y + 4, "N/A", HoloColors.DIM, HoloUi.Align.CENTER)
+		ui.button(RX + 196, y + 1, 16, 14, "-", HoloColors.BTN, enabled = false, id = "$label [-]") {}
+		ui.button(RX + 216, y + 1, 16, 14, "+", HoloColors.BTN, enabled = false, id = "$label [+]") {}
+	}
+
 	private fun stepFloat(value: Float, dir: Int, step: Float, lo: Float, hi: Float): Float {
 		val next = ((value + dir * step) * 10.0f).roundToInt() / 10.0f
 		return next.coerceIn(lo, hi)
@@ -315,6 +335,7 @@ class TacticalRemotePanel(
 
 	private fun applyState(newState: TacticalRemoteState) {
 		state = newState.sanitized()
+		powerMemory.remember(state.selectedId, state.powerMult)
 		RemoteAccess.resolve(offHand)?.let { TacticalRemoteItem.writeState(it, state) }
 		ClientPlayNetworking.send(SaveTacticalRemotePayload(offHand, state))
 	}

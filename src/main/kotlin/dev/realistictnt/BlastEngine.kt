@@ -6,6 +6,7 @@ import dev.realistictnt.core.BlastMath
 import dev.realistictnt.core.BlastProfile
 import dev.realistictnt.core.BlastState
 import dev.realistictnt.core.DeferredBlastMath
+import dev.realistictnt.core.OrdnanceRegistry
 import dev.realistictnt.core.OrdnanceSpec
 import dev.realistictnt.core.ShockProfile
 import dev.realistictnt.core.Int2
@@ -13,6 +14,7 @@ import dev.realistictnt.core.Int3
 import dev.realistictnt.core.ShockSync
 import dev.realistictnt.core.Trail
 import net.minecraft.core.BlockPos
+import net.minecraft.core.registries.BuiltInRegistries
 import net.minecraft.server.level.ServerLevel
 import net.minecraft.world.damagesource.DamageSource
 import net.minecraft.world.damagesource.DamageTypes
@@ -98,6 +100,17 @@ object BlastEngine {
 		return min(yieldTnt, BlastConstants.MAX_YIELD)
 	}
 
+	/**
+	 * Shock calibration for the blast of [source]. Ordnance entities are matched to their registry entry by
+	 * entity type path (which equals the entry id), so every nuclear device (Ivy Mike, RDS-37) gets its
+	 * calibrated profile and everything else stays [ShockProfile.STANDARD].
+	 */
+	fun shockProfileOf(source: Entity?): ShockProfile {
+		if (source is MoabEntity) return OrdnanceSpec.MOAB_SHOCK
+		if (source !is OrdnanceYieldSource) return ShockProfile.STANDARD
+		return OrdnanceRegistry.shockFor(BuiltInRegistries.ENTITY_TYPE.getKey(source.type).path)
+	}
+
 	fun onExplosionDetonate(
 		level: ServerLevel,
 		source: Entity?,
@@ -106,7 +119,7 @@ object BlastEngine {
 		rawBlocks: List<BlockPos>,
 	): DetonateOutcome {
 		val mutableBlocks = rawBlocks.toMutableList()
-		val shock = if (source is MoabEntity) OrdnanceSpec.MOAB_SHOCK else ShockProfile.STANDARD
+		val shock = shockProfileOf(source)
 		val dimension = WorldOps.dimensionId(level)
 		val centerArr = doubleArrayOf(center.x, center.y, center.z)
 		val airburstMode = airburst.get()
@@ -401,7 +414,7 @@ object BlastEngine {
 		val centerArr = doubleArrayOf(center.x, center.y, center.z)
 		val matched = blasts
 			.filter { it.dimension == dim && it.ticks <= BlastConstants.MERGE_TICKS }
-			.firstOrNull { BlastMath.distance(it.center, centerArr) <= BlastMath.craterRadius(it.yieldTnt) + 6.0 }
+			.firstOrNull { BlastMath.distance(it.center, centerArr) <= BlastMath.craterRadius(it.yieldTnt, profile = it.profile) + 6.0 }
 		val deferVanilla = matched?.deferVanillaHit ?: pendingDeferVanilla
 		if (deferVanilla) {
 			return Vec3.ZERO

@@ -223,4 +223,30 @@ class OrdnanceSpecTest {
 		assertEquals(1.35 * 2.0, OrdnanceSpec.fallSpeedPerTick(parachute = false, dropSpeedMult = 5.0f), 1e-6)
 		assertEquals(0.42, OrdnanceSpec.fallSpeedPerTick(parachute = true, dropSpeedMult = Float.NaN), 1e-6)
 	}
+
+	@Test
+	fun nuclearEntriesUseMoabShockAndOthersStandard() {
+		assertEquals(OrdnanceSpec.MOAB_SHOCK, OrdnanceRegistry.MOAB.shockProfile)
+		assertEquals(OrdnanceSpec.MOAB_SHOCK, OrdnanceRegistry.RDS37.shockProfile)
+		assertEquals(ShockProfile.STANDARD, OrdnanceRegistry.SC500.shockProfile)
+		assertEquals(ShockProfile.STANDARD, OrdnanceRegistry.TROCANO.shockProfile)
+	}
+
+	@Test
+	fun shockForResolvesByEntryIdAndFallsBackToStandard() {
+		// Ivy Mike behaviour is unchanged: the "moab" id still maps to MOAB_SHOCK.
+		assertEquals(OrdnanceSpec.MOAB_SHOCK, OrdnanceRegistry.shockFor("moab"))
+		assertEquals(OrdnanceSpec.MOAB_SHOCK, OrdnanceRegistry.shockFor("rds37"))
+		assertEquals(ShockProfile.STANDARD, OrdnanceRegistry.shockFor("sc500"))
+		assertEquals(ShockProfile.STANDARD, OrdnanceRegistry.shockFor("trocano"))
+		assertEquals(ShockProfile.STANDARD, OrdnanceRegistry.shockFor("tu16"))
+		assertEquals(ShockProfile.STANDARD, OrdnanceRegistry.shockFor(null))
+	}
+
+	@Test
+	fun blastProfileForBlockMatchesEntry() {
+		assertEquals(BlastProfile.THERMOBARIC, OrdnanceRegistry.blastProfileForBlock(OrdnanceRegistry.TROCANO.blockId))
+		assertEquals(BlastProfile.STANDARD, OrdnanceRegistry.blastProfileForBlock(OrdnanceRegistry.RDS37.blockId))
+		assertEquals(BlastProfile.STANDARD, OrdnanceRegistry.blastProfileForBlock("minecraft:tnt"))
+	}
 }

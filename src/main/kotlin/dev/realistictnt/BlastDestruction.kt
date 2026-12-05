@@ -1520,17 +1520,18 @@ object BlastDestruction {
 			}
 		}
 		if (!hasCeiling) return false
-		var walls = 0
-		for ((dx, dz) in CARDINAL_OFFSETS) {
+		val wall = BooleanArray(CARDINAL_OFFSETS.size)
+		for ((i, offset) in CARDINAL_OFFSETS.withIndex()) {
+			val (dx, dz) = offset
 			for (step in 1..ThermobaricProfile.ENCLOSED_CHECK_RADIUS) {
 				pos.set(bx + dx * step, refY, bz + dz * step)
 				if (isSolidForEnclosure(level, pos)) {
-					walls++
+					wall[i] = true
 					break
 				}
 			}
 		}
-		return walls >= ThermobaricProfile.ENCLOSED_MIN_WALLS
+		return ThermobaricProfile.isEnclosed(hasCeiling, wall[0], wall[1], wall[2], wall[3])
 	}
 
 	fun tickSuction(level: ServerLevel, blast: BlastState) {
@@ -1547,15 +1548,16 @@ object BlastDestruction {
 				it.remove()
 				continue
 			}
+			val impulse = ThermobaricProfile.suctionImpulseAt(target.ticksLeft, target.perTickImpulse)
 			val dx = blast.center[0] - entity.x
 			val dy = blast.center[1] - entity.y
 			val dz = blast.center[2] - entity.z
 			val dist = sqrt(dx * dx + dy * dy + dz * dz)
-			if (dist > 1.0) {
+			if (impulse > 0.0 && dist > 1.0) {
 				val ux = dx / dist
 				val uy = max(dy / dist, 0.0) * 0.35
 				val uz = dz / dist
-				val s = target.perTickImpulse
+				val s = impulse
 				entity.push(
 					(ux * s).coerceIn(-0.5, 0.5),
 					(uy * s).coerceIn(-0.5, 0.5),
@@ -1578,8 +1580,8 @@ object BlastDestruction {
 			blast.suctions.add(
 				SuctionTarget(
 					entityId = entityId,
-					ticksLeft = ThermobaricProfile.SUCTION_DURATION_TICKS,
-					perTickImpulse = suction / ThermobaricProfile.SUCTION_DURATION_TICKS.toDouble(),
+					ticksLeft = ThermobaricProfile.SUCTION_TOTAL_TICKS,
+					perTickImpulse = ThermobaricProfile.suctionPerTick(suction),
 				)
 			)
 		}
@@ -1620,7 +1622,15 @@ object BlastDestruction {
 						blast.profile,
 					)
 					if (effect != null) {
-						enqueueSuction(blast, id, effect.second)
+						val ox = entity.x - blast.center[0]
+						val oy = entity.y - blast.center[1]
+						val oz = entity.z - blast.center[2]
+						val od = sqrt(ox * ox + oy * oy + oz * oz)
+						val vel = entity.deltaMovement
+						val radial = if (od > 1e-6) (vel.x * ox + vel.y * oy + vel.z * oz) / od else 0.0
+						if (ThermobaricProfile.fallingBlockGetsSuction(effect.second, radial, blast.profile)) {
+							enqueueSuction(blast, id, effect.second)
+						}
 					}
 				}
 				continue

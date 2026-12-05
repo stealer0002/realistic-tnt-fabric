@@ -2,10 +2,11 @@ package dev.realistictnt.client
 
 import com.mojang.blaze3d.vertex.PoseStack
 import com.mojang.math.Axis
-import dev.realistictnt.MoabBlock
 import dev.realistictnt.MoabCradleEntity
 import dev.realistictnt.MoabPart
 import dev.realistictnt.ModContent
+import dev.realistictnt.ThreeBlockOrdnanceBlock
+import dev.realistictnt.core.OrdnanceRegistry
 import net.minecraft.client.renderer.SubmitNodeCollector
 import net.minecraft.client.renderer.block.BlockModelResolver
 import net.minecraft.client.renderer.entity.EntityRenderer
@@ -18,6 +19,7 @@ import net.minecraft.world.phys.AABB
 
 class MoabCradleRenderState : EntityRenderState() {
 	var yaw: Float = 0.0f
+	var ordnanceId: String = OrdnanceRegistry.MOAB.id
 }
 
 /**
@@ -39,9 +41,16 @@ class MoabCradleRenderer(context: EntityRendererProvider.Context) : EntityRender
 	override fun extractRenderState(entity: MoabCradleEntity, state: MoabCradleRenderState, partialTick: Float) {
 		super.extractRenderState(entity, state, partialTick)
 		state.yaw = entity.cradleYaw()
-		val chute = ModContent.MOAB.defaultBlockState()
-			.setValue(MoabBlock.FACING, Direction.NORTH)
-			.setValue(MoabBlock.PART, MoabPart.PARACHUTE)
+		state.ordnanceId = entity.ordnanceId
+		// The canopy must match the bomb that was dropped, or it visibly changes mid-drop.
+		val block = when (entity.ordnanceId) {
+			OrdnanceRegistry.TROCANO.id -> ModContent.TROCANO
+			OrdnanceRegistry.RDS37.id -> ModContent.RDS37
+			else -> ModContent.MOAB
+		}
+		val chute = block.defaultBlockState()
+			.setValue(ThreeBlockOrdnanceBlock.FACING, Direction.NORTH)
+			.setValue(ThreeBlockOrdnanceBlock.PART, MoabPart.PARACHUTE)
 		parts.resolve(chute)
 	}
 

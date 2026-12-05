@@ -47,3 +47,24 @@ data class TacticalRemoteState(
 		return OrdnanceSpec.effectiveYield(clean.selectedEntry(), clean.powerMult)
 	}
 }
+
+/**
+ * Remembers the power multiplier chosen for each bomb while the remote is being configured, so a
+ * bomb with a narrower range (clamping x4 down to x2.7) does not lose the wider value on the way back.
+ * Only the value used for the current bomb is clamped.
+ */
+class PowerMemory {
+	private val values = HashMap<String, Float>()
+
+	/** Records [power] as the wanted multiplier for [id]. */
+	fun remember(id: String, power: Float) {
+		if (power.isFinite()) values[id] = power
+	}
+
+	/** The multiplier to use for [next]: its remembered value, else [current], clamped to its range. */
+	fun restore(next: OrdnanceEntry, current: Float): Float {
+		val wanted = values[next.id] ?: current
+		val base = if (wanted.isFinite()) wanted else 1.0f
+		return base.coerceIn(next.minPowerMult, next.maxPowerMult)
+	}
+}

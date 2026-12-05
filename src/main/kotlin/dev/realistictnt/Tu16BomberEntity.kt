@@ -172,7 +172,10 @@ class Tu16BomberEntity(type: EntityType<Tu16BomberEntity>, level: Level) : Abstr
 		super.tick()
 		val serverLevel = level() as? ServerLevel ?: return
 
-		setPos(x + headingX * SPEED, y, z + headingZ * SPEED)
+		// Clamp the final approach step so the plane lands exactly on the release point.
+		val toRelease = -releaseLead - alongTrack()
+		val step = if (!released && toRelease > 0.0 && toRelease < SPEED) toRelease else SPEED
+		setPos(x + headingX * step, y, z + headingZ * step)
 		deltaMovement = Vec3(headingX * SPEED, 0.0, headingZ * SPEED)
 		yRot = planeYaw()
 		updateTicket(serverLevel)
@@ -180,7 +183,7 @@ class Tu16BomberEntity(type: EntityType<Tu16BomberEntity>, level: Level) : Abstr
 		val along = alongTrack()
 		val releaseAlong = -releaseLead
 		val ticksToRelease = (releaseAlong - along) / SPEED
-		if (!released && ticksToRelease <= 0.0) {
+		if (!released && ticksToRelease <= 1e-6) {
 			release(serverLevel)
 		}
 
@@ -199,9 +202,7 @@ class Tu16BomberEntity(type: EntityType<Tu16BomberEntity>, level: Level) : Abstr
 	private fun release(level: ServerLevel) {
 		released = true
 		releaseTick = tickCount
-		val rx = targetX - headingX * releaseLead
-		val rz = targetZ - headingZ * releaseLead
-		val rds37 = Rds37Entity(level, rx, y - BELLY_DROP_OFFSET, rz).apply {
+		val rds37 = Rds37Entity(level, x, y - BELLY_DROP_OFFSET, z).apply {
 			setParachute(this@Tu16BomberEntity.parachute)
 			siren = this@Tu16BomberEntity.siren
 			dropSpeed = this@Tu16BomberEntity.dropSpeed

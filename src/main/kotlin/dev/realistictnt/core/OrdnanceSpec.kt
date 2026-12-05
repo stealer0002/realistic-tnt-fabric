@@ -73,6 +73,8 @@ data class OrdnanceEntry(
 	val contextNote: String? = null,
 	val warningBadge: Boolean = true,
 	val defaultKeyLabel: String = "K",
+	/** Shock calibration of this device's blast. Nuclear entries use [OrdnanceSpec.MOAB_SHOCK]; everything else is [ShockProfile.STANDARD]. */
+	val shockProfile: ShockProfile = ShockProfile.STANDARD,
 ) {
 	/**
 	 * Effective height above [surfaceY] at which the device detonates, clamping high-altitude airbursts
@@ -166,6 +168,7 @@ object OrdnanceRegistry {
 		contextNote = null,
 		warningBadge = true,
 		defaultKeyLabel = "K",
+		shockProfile = OrdnanceSpec.MOAB_SHOCK,
 	)
 
 	val RDS37 = OrdnanceEntry(
@@ -214,6 +217,7 @@ object OrdnanceRegistry {
 		contextNote = "Killed 2 people (a soldier and a 3-year-old girl) when the shock wave was focused back to the ground.",
 		warningBadge = true,
 		defaultKeyLabel = "K",
+		shockProfile = OrdnanceSpec.MOAB_SHOCK,
 	)
 
 	val SC500 = OrdnanceEntry(
@@ -382,6 +386,15 @@ object OrdnanceRegistry {
 	)
 
 	fun byId(id: String): OrdnanceEntry? = ALL.firstOrNull { it.id == id }
+
+	/**
+	 * Shock profile for the ordnance registered under [id] (an entry id such as "rds37", which is also the
+	 * entity type path). Unknown or null ids get [ShockProfile.STANDARD].
+	 */
+	fun shockFor(id: String?): ShockProfile = id?.let(::byId)?.shockProfile ?: ShockProfile.STANDARD
+
+	/** Blast profile for the ordnance whose block is [blockId]; [BlastProfile.STANDARD] when it is not ordnance. */
+	fun blastProfileForBlock(blockId: String): BlastProfile = byBlockId(blockId)?.blastProfile ?: BlastProfile.STANDARD
 
 	fun byBlockId(blockId: String): OrdnanceEntry? = ALL.firstOrNull { it.blockId == blockId }
 

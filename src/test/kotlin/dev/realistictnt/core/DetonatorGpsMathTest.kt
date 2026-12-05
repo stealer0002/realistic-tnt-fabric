@@ -263,4 +263,69 @@ class DetonatorGpsMathTest {
 		val outside = DetonatorGpsMath.assessDanger(links, "minecraft:overworld", 520.5, 64.5, 0.5)
 		assertEquals(DetonatorGpsMath.DANGER_SAFE_SEISMIC, outside.tier)
 	}
+
+	@Test
+	fun thermobaricProfileShrinksCraterAndWidensFireInSafeRadius() {
+		val y = 1_000f
+		val t = BlastConfig.get()
+		val std = BlastProfile.STANDARD
+		val tb = BlastProfile.THERMOBARIC
+		assertTrue(BlastMath.rimReach(y, t, tb) < BlastMath.rimReach(y, t, std))
+		val size = BlastMath.visualSize(y, t)
+		assertTrue(BlastMath.firesTo(y, size, t, tb) > BlastMath.firesTo(y, size, t, std))
+		// Default argument keeps the STANDARD golden behaviour.
+		assertEquals(
+			DetonatorGpsMath.safeRadiusForBlast(y, t, std),
+			DetonatorGpsMath.safeRadiusForBlast(y, t),
+		)
+		assertEquals(
+			DetonatorGpsMath.dangerForTarget(25.0, 1_000L),
+			DetonatorGpsMath.dangerForTarget(25.0, 1_000L, profile = std),
+		)
+		// Fire reach grows and the crater shrinks, so the envelope never drops below the fire reach.
+		assertTrue(DetonatorGpsMath.safeRadiusForBlast(y, t, tb) >= BlastMath.firesTo(y, size, t, tb) + 2.0)
+	}
+
+	@Test
+	fun thermobaricLinkedTargetUsesItsOwnMergeReach() {
+		val t = BlastConfig.get()
+		val y = 1_000f
+		val stdReach = BlastMath.craterRadius(y, t) + 6.0
+		val tbReach = BlastMath.craterRadius(y, t, BlastProfile.THERMOBARIC) + 6.0
+		assertTrue(tbReach < stdReach)
+		val gap = ((tbReach + stdReach) / 2.0).toInt()
+		assertTrue(gap > tbReach && gap < stdReach, "gap $gap must fall between $tbReach and $stdReach")
+
+		val links = DetonatorLinks()
+		links.toggle("minecraft:overworld", Int3(0, 64, 0), 1_000L)
+		links.toggle("minecraft:overworld", Int3(gap, 64, 0), 1_000L)
+
+		assertEquals(1, DetonatorGpsMath.mergeLinkedTargets(links, "minecraft:overworld").size)
+		val thermo = DetonatorGpsMath.mergeLinkedTargets(links, "minecraft:overworld", profileOf = { BlastProfile.THERMOBARIC })
+		assertEquals(2, thermo.size)
+		assertTrue(thermo.all { it.profile == BlastProfile.THERMOBARIC })
+
+		// Mixed profiles never merge, matching the engine's profile check.
+		val mixed = DetonatorGpsMath.mergeLinkedTargets(
+			links,
+			"minecraft:overworld",
+			profileOf = { if (it.x == 0) BlastProfile.THERMOBARIC else BlastProfile.STANDARD },
+		)
+		assertEquals(2, mixed.size)
+	}
+
+	@Test
+	fun assessDangerThreadsProfileThroughHud() {
+		assertEquals(BlastProfile.THERMOBARIC, DetonatorGpsMath.profileForBlock("realistic_tnt:trocano"))
+		assertEquals(BlastProfile.STANDARD, DetonatorGpsMath.profileForBlock("minecraft:tnt"))
+		val links = DetonatorLinks()
+		links.toggle("minecraft:overworld", Int3(0, 64, 0), 1_000L)
+		val std = DetonatorGpsMath.assessDanger(links, "minecraft:overworld", 0.5, 64.5, 0.5)
+		val tb = DetonatorGpsMath.assessDanger(
+			links, "minecraft:overworld", 0.5, 64.5, 0.5,
+			profileOf = { BlastProfile.THERMOBARIC },
+		)
+		assertTrue(tb.extraDistForSafe >= std.extraDistForSafe)
+		assertTrue(tb.fireHazard || !std.fireHazard)
+	}
 }

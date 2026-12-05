@@ -29,6 +29,12 @@ object ThermobaricProfile {
 	const val CRATER_MULTIPLIER: Double = 0.6
 	const val SUCTION_PUSH_RATIO: Double = 0.25
 	const val SUCTION_DURATION_TICKS: Int = 20
+
+	/** Ticks after an entity is hit before its inward pull starts, so the outward push is not cancelled. */
+	const val SUCTION_START_DELAY_TICKS: Int = 8
+
+	/** Minimum outward speed (blocks/tick) a falling block needs to count as launched by the blast. */
+	const val SUCTION_MIN_OUTWARD_SPEED: Double = 0.05
 	const val ENCLOSED_DAMAGE_MULTIPLIER: Float = 1.5f
 	const val ENCLOSED_CHECK_RADIUS: Int = 6
 	const val ENCLOSED_MIN_WALLS: Int = 3
@@ -61,5 +67,38 @@ object ThermobaricProfile {
 	fun suctionStrength(outwardPush: Double, profile: BlastProfile): Double {
 		if (profile != BlastProfile.THERMOBARIC || !outwardPush.isFinite() || outwardPush <= 0.0) return 0.0
 		return outwardPush * SUCTION_PUSH_RATIO
+	}
+
+	/** Total lifetime of a queued suction: the start delay followed by the active pull. */
+	const val SUCTION_TOTAL_TICKS: Int = SUCTION_START_DELAY_TICKS + SUCTION_DURATION_TICKS
+
+	/** Per-tick inward impulse for a queued suction of total [suction] strength spread over the active window. */
+	fun suctionPerTick(suction: Double): Double =
+		if (suction.isFinite() && suction > 0.0) suction / SUCTION_DURATION_TICKS.toDouble() else 0.0
+
+	/**
+	 * Inward impulse to apply this tick for a suction with [ticksLeft] of [SUCTION_TOTAL_TICKS] remaining.
+	 * Zero while the start delay is still running (ticksLeft above [SUCTION_DURATION_TICKS]) and once expired.
+	 */
+	fun suctionImpulseAt(ticksLeft: Int, perTickImpulse: Double): Double =
+		if (ticksLeft in 1..SUCTION_DURATION_TICKS) perTickImpulse else 0.0
+
+	/**
+	 * Whether a falling block should be pulled back: it must have been inside the thermobaric push
+	 * ([outwardPush] > 0) and actually be moving away from the centre ([radialSpeed] along the outward direction).
+	 */
+	fun fallingBlockGetsSuction(outwardPush: Double, radialSpeed: Double, profile: BlastProfile): Boolean =
+		profile == BlastProfile.THERMOBARIC &&
+			outwardPush.isFinite() && outwardPush > 0.0 &&
+			radialSpeed.isFinite() && radialSpeed > SUCTION_MIN_OUTWARD_SPEED
+
+	/**
+	 * Enclosed-space decision from the five probe rays (up, N, S, E, W) that each hit a solid block within
+	 * [ENCLOSED_CHECK_RADIUS]: a ceiling is required plus at least [ENCLOSED_MIN_WALLS] walls.
+	 */
+	fun isEnclosed(ceiling: Boolean, north: Boolean, south: Boolean, east: Boolean, west: Boolean): Boolean {
+		if (!ceiling) return false
+		val walls = (if (north) 1 else 0) + (if (south) 1 else 0) + (if (east) 1 else 0) + (if (west) 1 else 0)
+		return walls >= ENCLOSED_MIN_WALLS
 	}
 }

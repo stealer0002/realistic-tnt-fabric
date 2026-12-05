@@ -399,6 +399,7 @@ class TrocanoEntity(
 		stageTicks = 0
 		entityData.set(DATA_PITCH, 0.0f)
 		val cradle = MoabCradleEntity(level, x, y, z)
+		cradle.ordnanceId = OrdnanceRegistry.TROCANO.id
 		cradle.launch(bombYaw(), deltaMovement.x, deltaMovement.z)
 		level.addFreshEntity(cradle)
 	}

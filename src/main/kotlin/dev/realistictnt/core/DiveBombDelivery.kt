@@ -16,7 +16,7 @@ import kotlin.math.tan
  * Units: blocks, ticks, degrees.
  */
 object DiveBombDelivery {
-	const val APPROACH_ALTITUDE: Double = 230.0
+	const val APPROACH_ALTITUDE: Double = 250.0
 	const val DIVE_ANGLE_DEG: Double = 75.0
 	const val RELEASE_ALTITUDE: Double = 60.0
 	const val LEVEL_SPEED: Double = 3.5
@@ -25,6 +25,9 @@ object DiveBombDelivery {
 	const val BOMB_GRAVITY: Double = 0.08
 	const val ROLL_IN_TICKS: Int = 16
 	const val PULL_OUT_TICKS: Int = 30
+	/** Ticks over which the nose pitches up from the dive angle to [CLIMB_PITCH_DEG] (fast, ~6 g style recovery). */
+	const val PULL_OUT_PITCH_TICKS: Int = 12
+	const val CLIMB_PITCH_DEG: Double = -16.0
 	const val APPROACH_BLOCKS: Double = 260.0
 	const val DEPART_BLOCKS: Double = 320.0
 
@@ -182,6 +185,28 @@ object DiveBombDelivery {
 			}
 		}
 		return BombImpact(x, y, z, maxTicks.toDouble())
+	}
+
+	/** One pull-out tick: nose-down [pitchDeg], total [speed], horizontal speed and vertical velocity [vy]. */
+	data class PullOutStep(
+		val pitchDeg: Double,
+		val speed: Double,
+		val horizSpeed: Double,
+		val vy: Double,
+	)
+
+	/**
+	 * Pull-out state at [tick] (1-based ticks since release). Pitch eases from [startPitchDeg] to
+	 * [CLIMB_PITCH_DEG] over [PULL_OUT_PITCH_TICKS] (faster than the speed bleed-off over
+	 * [PULL_OUT_TICKS]) so the aircraft keeps its height above the release point.
+	 */
+	fun pullOutStep(startPitchDeg: Double, tick: Int): PullOutStep {
+		val sSpeed = MoabDelivery.smooth(tick.toDouble() / PULL_OUT_TICKS.toDouble())
+		val sPitch = MoabDelivery.smooth(tick.toDouble() / PULL_OUT_PITCH_TICKS.toDouble())
+		val speed = DIVE_MAX_SPEED + (LEVEL_SPEED - DIVE_MAX_SPEED) * sSpeed
+		val pitch = startPitchDeg + (CLIMB_PITCH_DEG - startPitchDeg) * sPitch
+		val rad = Math.toRadians(pitch)
+		return PullOutStep(pitch, speed, cos(rad) * speed, -sin(rad) * speed)
 	}
 
 	/** Yaw in degrees following Minecraft's convention (forward is (-sin yaw, cos yaw)). */

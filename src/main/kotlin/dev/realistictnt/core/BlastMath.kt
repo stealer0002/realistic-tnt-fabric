@@ -367,10 +367,10 @@ object BlastMath {
 	fun joins(blast: BlastState, dimension: String, center: DoubleArray): Boolean =
 		blast.dimension == dimension &&
 			blast.ticks <= BlastConstants.MERGE_TICKS &&
-			distance(blast.center, center) <= craterRadius(blast.yieldTnt) + 6.0
+			distance(blast.center, center) <= craterRadius(blast.yieldTnt, profile = blast.profile) + 6.0
 
 	fun digsOver(blast: BlastState, center: DoubleArray): Boolean =
-		blast.big && distance(blast.center, center) <= craterRadius(blast.yieldTnt) * 0.85
+		blast.big && distance(blast.center, center) <= craterRadius(blast.yieldTnt, profile = blast.profile) * 0.85
 
 	fun tntWorth(name: String): Long? {
 		if (name == "minecraft:tnt") return 1L
@@ -900,7 +900,15 @@ object BlastMath {
 	fun slumpTicks(radius: Double): Int =
 		min(60.0 + radius * 1.5, 600.0).toInt()
 
-	fun predict(at: DoubleArray, velocity: DoubleArray, ground: Double, tick: Int, center: DoubleArray, yieldTnt: Float): Impact? {
+	fun predict(
+		at: DoubleArray,
+		velocity: DoubleArray,
+		ground: Double,
+		tick: Int,
+		center: DoubleArray,
+		yieldTnt: Float,
+		profile: BlastProfile = BlastProfile.STANDARD,
+	): Impact? {
 		val flight = Trail(at[0], at[1], at[2], velocity[0], velocity[1], velocity[2], 0)
 		while (flight.age < 300) {
 			flight.advance()
@@ -909,7 +917,7 @@ object BlastMath {
 				val dx = flight.x - center[0]
 				val dz = flight.z - center[2]
 				val r = sqrt(dx * dx + dz * dz)
-				if (speed < BlastConstants.IMPACT_SPEED || r < craterRadius(yieldTnt) * 1.1) {
+				if (speed < BlastConstants.IMPACT_SPEED || r < craterRadius(yieldTnt, profile = profile) * 1.1) {
 					return null
 				}
 				return Impact(

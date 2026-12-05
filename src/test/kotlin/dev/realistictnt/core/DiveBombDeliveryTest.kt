@@ -30,19 +30,28 @@ class DiveBombDeliveryTest {
 				assertTrue(plan.approachY <= maxBuildY - 12.0 + 1e-9)
 				assertTrue(plan.releaseY > ty)
 
-				val impact = DiveBombDelivery.simulateBombImpact(
-					startX = plan.releaseX,
-					startY = plan.releaseY,
-					startZ = plan.releaseZ,
-					vx = plan.releaseVx,
-					vy = plan.releaseVy,
-					vz = plan.releaseVz,
-					groundY = ty,
-					drag = 1.0,
-				)
-				val miss = hypot(impact.x - tx, impact.z - tz)
+				// Independent integration mirroring Sc500Entity.tickAerial (gravity, then move), not simulateBombImpact.
+				var px = plan.releaseX
+				var py = plan.releaseY
+				var pz = plan.releaseZ
+				var vy = plan.releaseVy
+				var ix = px
+				var iz = pz
+				for (i in 0 until 5000) {
+					vy -= DiveBombDelivery.BOMB_GRAVITY
+					val ny = py + vy
+					if (ny <= ty) {
+						val f = (py - ty) / (py - ny)
+						ix = px + plan.releaseVx * f
+						iz = pz + plan.releaseVz * f
+						break
+					}
+					px += plan.releaseVx
+					py = ny
+					pz += plan.releaseVz
+				}
+				val miss = hypot(ix - tx, iz - tz)
 				assertTrue(miss < 1.0, "miss=$miss at target=($tx,$ty,$tz) maxY=$maxBuildY heading=($hx,$hz)")
-				assertEquals(ty, impact.y, 1e-6)
 			}
 		}
 	}
@@ -71,5 +80,31 @@ class DiveBombDeliveryTest {
 
 		assertTrue(DiveBombDelivery.jerichoPitch(Double.NaN).isFinite())
 		assertTrue(DiveBombDelivery.jerichoVolume(Double.NaN, inDive = true).isFinite())
+	}
+
+	@Test
+	fun approachAltitudeIs250AndClampedBelowBuildLimit() {
+		assertEquals(250.0, DiveBombDelivery.APPROACH_ALTITUDE, 0.0)
+		val high = DiveBombDelivery.divePlan(0.5, 64.0, 0.5, 1.0, 0.0, 600.0)
+		assertEquals(314.0, high.approachY, 1e-9)
+		val clamped = DiveBombDelivery.divePlan(0.5, 64.0, 0.5, 1.0, 0.0, 200.0)
+		assertEquals(188.0, clamped.approachY, 1e-9)
+	}
+
+	@Test
+	fun pullOutKeepsAltitudeAndEndsClimbing() {
+		val plan = DiveBombDelivery.divePlan(0.5, 64.0, 0.5, 1.0, 0.0, 320.0)
+		val startPitch = DiveBombDelivery.DIVE_ANGLE_DEG
+		var y = plan.releaseY
+		var minY = y
+		var last = DiveBombDelivery.pullOutStep(startPitch, 1)
+		for (tick in 1..DiveBombDelivery.PULL_OUT_TICKS) {
+			last = DiveBombDelivery.pullOutStep(startPitch, tick)
+			y += last.vy
+			minY = minOf(minY, y)
+		}
+		assertTrue(minY >= plan.targetY + 15.0, "minY=$minY target=${plan.targetY}")
+		assertTrue(last.vy > 0.0, "should end climbing, vy=${last.vy}")
+		assertTrue(last.pitchDeg < 0.0)
 	}
 }

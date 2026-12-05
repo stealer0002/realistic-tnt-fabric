@@ -185,16 +185,13 @@ class StukaEntity(type: EntityType<StukaEntity>, level: Level) : AbstractStrikeA
 	}
 
 	private fun tickPullOut(level: ServerLevel, p: DiveBombDelivery.DivePlan) {
-		val t = phaseTicks.toDouble() / DiveBombDelivery.PULL_OUT_TICKS.toDouble()
-		val s = MoabDelivery.smooth(t)
-		currentSpeed = DiveBombDelivery.DIVE_MAX_SPEED + (DiveBombDelivery.LEVEL_SPEED - DiveBombDelivery.DIVE_MAX_SPEED) * s
-		val pitch = pullOutStartPitchDeg + (CLIMB_PITCH_DEG - pullOutStartPitchDeg) * s
-		val brakes = (1.0 - s).toFloat()
-
-		val pitchRad = Math.toRadians(pitch)
-		val vx = p.hx * cos(pitchRad) * currentSpeed
-		val vy = -sin(pitchRad) * currentSpeed
-		val vz = p.hz * cos(pitchRad) * currentSpeed
+		val step = DiveBombDelivery.pullOutStep(pullOutStartPitchDeg, phaseTicks)
+		currentSpeed = step.speed
+		val pitch = step.pitchDeg
+		val brakes = (1.0 - MoabDelivery.smooth(phaseTicks.toDouble() / DiveBombDelivery.PULL_OUT_TICKS.toDouble())).toFloat()
+		val vx = p.hx * step.horizSpeed
+		val vy = step.vy
+		val vz = p.hz * step.horizSpeed
 		val nextY = min(y + vy, (level.maxY - 6).toDouble())
 		setPos(x + vx, nextY, z + vz)
 		deltaMovement = Vec3(vx, nextY - y, vz)
@@ -249,7 +246,6 @@ class StukaEntity(type: EntityType<StukaEntity>, level: Level) : AbstractStrikeA
 	companion object {
 		private const val ROLL_RECOVER_TICKS: Int = 12
 		private const val DIVE_ACCEL_PER_TICK: Double = 0.16
-		private const val CLIMB_PITCH_DEG: Double = -16.0
 		private const val DEPART_CLIMB_PITCH_DEG: Double = -12.0
 
 		private val DATA_YAW: EntityDataAccessor<Float> =

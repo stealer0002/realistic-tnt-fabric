@@ -1,6 +1,7 @@
 package dev.realistictnt
 
 import dev.realistictnt.core.MoabDelivery
+import dev.realistictnt.core.OrdnanceRegistry
 import net.minecraft.core.particles.ParticleTypes
 import net.minecraft.network.syncher.EntityDataAccessor
 import net.minecraft.network.syncher.EntityDataSerializers
@@ -37,6 +38,7 @@ class MoabCradleEntity(type: EntityType<MoabCradleEntity>, level: Level) : Entit
 
 	override fun defineSynchedData(builder: SynchedEntityData.Builder) {
 		builder.define(DATA_YAW, 0.0f)
+		builder.define(DATA_ORDNANCE_ID, OrdnanceRegistry.MOAB.id)
 	}
 
 	/** Sets the heading (Minecraft yaw) and the horizontal drift the cradle inherits from the bomb. */
@@ -49,6 +51,13 @@ class MoabCradleEntity(type: EntityType<MoabCradleEntity>, level: Level) : Entit
 	}
 
 	fun cradleYaw(): Float = entityData.get(DATA_YAW)
+
+	/** Id of the ordnance this cradle carried; picks the matching parachute model on the client. */
+	var ordnanceId: String
+		get() = entityData.get(DATA_ORDNANCE_ID)
+		set(value) {
+			entityData.set(DATA_ORDNANCE_ID, OrdnanceRegistry.resolveOrDefault(value).id)
+		}
 
 	override fun getMovementEmission(): MovementEmission = MovementEmission.NONE
 
@@ -88,14 +97,20 @@ class MoabCradleEntity(type: EntityType<MoabCradleEntity>, level: Level) : Entit
 	}
 
 	override fun readAdditionalSaveData(input: ValueInput) {
-		// Not persisted: shouldBeSaved() is false.
+		// Not normally persisted (shouldBeSaved() is false); kept so old or forced saves load as MOAB.
+		ordnanceId = input.getStringOr(TAG_ORDNANCE_ID, OrdnanceRegistry.MOAB.id)
 	}
 
 	override fun addAdditionalSaveData(output: ValueOutput) {
-		// Not persisted.
+		output.putString(TAG_ORDNANCE_ID, ordnanceId)
 	}
 
 	companion object {
+		private const val TAG_ORDNANCE_ID = "ordnance_id"
+
+		private val DATA_ORDNANCE_ID: EntityDataAccessor<String> =
+			SynchedEntityData.defineId(MoabCradleEntity::class.java, EntityDataSerializers.STRING)
+
 		private val DATA_YAW: EntityDataAccessor<Float> =
 			SynchedEntityData.defineId(MoabCradleEntity::class.java, EntityDataSerializers.FLOAT)
 	}
