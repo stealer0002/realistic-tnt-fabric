@@ -750,7 +750,7 @@ object BlastDestruction {
 				val lx = x and 15
 				val lz = z and 15
 				val r = BlastMath.columnDistance(blast.center, x, z)
-				val (_, basePush) = BlastMath.shockEffect(r, blast.yieldTnt, blast.size) ?: continue
+				val (_, basePush) = BlastMath.shockEffect(r, blast.yieldTnt, BlastMath.shockSize(blast.size, blast.shock)) ?: continue
 				val seed = BlastMath.mix(Int3(x, 13, z), blastId)
 				val push = basePush * (0.75 + 0.5 * BlastMath.unit(seed, 0uL))
 				val near = nearestDist(x.toDouble() + 0.5, z.toDouble() + 0.5)
@@ -930,7 +930,7 @@ object BlastDestruction {
 	}
 
 	fun ignite(level: ServerLevel, blast: BlastState, from: Double, to: Double) {
-		val reach = BlastMath.fireReach(blast.yieldTnt, blast.size)
+		val reach = BlastMath.fireReach(blast.yieldTnt, BlastMath.shockSize(blast.size, blast.shock))
 		val blastId = blast.id.toULong()
 		var tried = 0
 		var lit = 0
@@ -1349,7 +1349,7 @@ object BlastDestruction {
 	 */
 	fun shatterWindows(level: ServerLevel, blast: BlastState, from: Double, to: Double): Double {
 		if (to <= from) return from
-		val range = BlastMath.shockRange(blast.size).toDouble()
+		val range = BlastMath.glassRange(blast.size, blast.shock)
 		val cx = blast.center[0]
 		val cy = blast.center[1]
 		val cz = blast.center[2]
@@ -1410,7 +1410,7 @@ object BlastDestruction {
 								if (d2 <= from2 || d2 > to2) continue
 								val pos = Int3(x, y, z)
 								val dist = sqrt(d2)
-								if (!BlastMath.glassShatters(pos, blast.seed, dist, range)) continue
+								if (!BlastMath.glassShatters(pos, blast.seed, dist, range, blast.shock.glassSureFraction)) continue
 								if (!glass && !fixture && facadeMaterial == null) {
 									if (gustReaction(level, state, pos, fx < BlastConstants.GLASS_FX_PER_TICK)) {
 										fx++
@@ -1503,7 +1503,12 @@ object BlastDestruction {
 			reached.add(id)
 			val kind = WorldOps.entityKind(entity)
 			if (!BlastMath.feelsShockwave(kind)) continue
-			val (rawDamage, rawPush) = BlastMath.shockEffect(dist, blast.yieldTnt, blast.size) ?: continue
+			val (shockDamage, rawPush) = BlastMath.shockEffect(
+				dist,
+				blast.yieldTnt,
+				BlastMath.shockSize(blast.size, blast.shock),
+			) ?: continue
+			val rawDamage = shockDamage * blast.shock.damageScale.toFloat()
 			val covered = entity is LivingEntity && WorldOps.hasBlastCover(entity, blast.center)
 			val damage = if (covered) rawDamage * 0.25f else rawDamage
 			val push = if (covered) rawPush * 0.2 else rawPush

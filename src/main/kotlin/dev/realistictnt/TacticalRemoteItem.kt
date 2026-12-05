@@ -45,7 +45,8 @@ class TacticalRemoteItem(properties: Properties) : Item(properties) {
 			Component.literal("Power: ${formatMult(state.powerMult)}x (${state.effectiveYield().toInt()} TNT)")
 				.withStyle { it.withColor(0x55FF55) }
 		)
-		val airburstText = if (state.airburst) "${state.burstHeight}m above ground" else "Off (Impact)"
+		// Every strike airbursts at the real MOAB fuze height; the old burst-height setting no longer applies.
+		val airburstText = "${OrdnanceSpec.MOAB_BURST_HEIGHT} m above ground (real MOAB fuze)"
 		tooltipAdder.accept(
 			Component.literal("Airburst: $airburstText · Parachute: ${if (state.parachute) "On" else "Off"}")
 				.withStyle { it.withColor(0xAAAAAA) }

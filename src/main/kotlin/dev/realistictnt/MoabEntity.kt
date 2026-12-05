@@ -148,7 +148,8 @@ class MoabEntity(type: EntityType<MoabEntity>, level: Level) : Entity(type, leve
 				if (aerialDeadlineTick < 0) {
 					aerialDeadlineTick = tickCount + OrdnanceSpec.aerialSafetyTicks(max(0.0, y - groundY), fallPerTick)
 				}
-				val landed = onGround() || verticalCollision || y <= groundY + 0.5
+				// The fuze fires once the bomb is within the real burst height of the ground.
+				val landed = onGround() || verticalCollision || y <= groundY + OrdnanceSpec.MOAB_BURST_HEIGHT
 				val timedOut = tickCount >= aerialDeadlineTick
 				if (landed || timedOut) {
 					detonateAtGround(currentLevel, groundY)
@@ -223,13 +224,13 @@ class MoabEntity(type: EntityType<MoabEntity>, level: Level) : Entity(type, leve
 	}
 
 	/**
-	 * Aerial drops land on the same spot a placed bomb sits: block centre in XZ, on the
-	 * MOTION_BLOCKING surface (fluids included) at [groundY]. Then the one common detonation runs.
+	 * Aerial drops burst over the same spot a placed bomb sits: block centre in XZ, at exactly
+	 * [OrdnanceSpec.MOAB_BURST_HEIGHT] above the MOTION_BLOCKING surface (fluids included) at [groundY].
 	 */
 	private fun detonateAtGround(level: ServerLevel, groundY: Double) {
 		if (isRemoved) return
 		setPos(floor(x) + 0.5, groundY, floor(z) + 0.5)
-		detonate(level)
+		detonate(level, groundY + OrdnanceSpec.MOAB_BURST_HEIGHT)
 	}
 
 	private fun playSiren(level: ServerLevel, px: Double, py: Double, pz: Double) {
@@ -237,13 +238,16 @@ class MoabEntity(type: EntityType<MoabEntity>, level: Level) : Entity(type, leve
 	}
 
 	/**
-	 * The single MOAB detonation path, used by placed and air-dropped bombs alike.
-	 * Ground blast at the entity position (airburst is never used). Entity is the explosion source.
+	 * The single MOAB detonation path, used by placed and air-dropped bombs alike. The fuze fires at
+	 * [burstY], by default [OrdnanceSpec.MOAB_BURST_HEIGHT] above the bomb. Always an airburst (see
+	 * [OrdnanceSpec.detonationPlan]): the engine scrapes only the surface skin. The entity is the source.
 	 */
-	fun detonate(level: ServerLevel) {
+	fun detonate(level: ServerLevel, burstY: Double = y + OrdnanceSpec.MOAB_BURST_HEIGHT) {
 		if (isRemoved) return
 		val plan = OrdnanceSpec.detonationPlan(OrdnanceRegistry.resolveOrDefault(ordnanceId).baseYield, powerMult())
-		level.explode(this, x, y, z, plan.radius, false, Level.ExplosionInteraction.TNT)
+		setPos(x, burstY, z)
+		val explode = { level.explode(this, x, burstY, z, plan.radius, false, Level.ExplosionInteraction.TNT) }
+		if (plan.airburst) BlastEngine.withAirburst(explode) else explode()
 		discard()
 	}
 	override fun readAdditionalSaveData(input: ValueInput) {

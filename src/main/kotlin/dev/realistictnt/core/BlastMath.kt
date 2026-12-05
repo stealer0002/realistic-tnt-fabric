@@ -119,6 +119,8 @@ data class BlastState(
 	var deferVanillaHit: Boolean = big,
 	/** Keep aerial bursts shallow in both live and deferred terrain passes. */
 	var airburst: Boolean = false,
+	/** Shock calibration of this blast (live only, not saved). Ordinary TNT keeps [ShockProfile.STANDARD]. */
+	var shock: ShockProfile = ShockProfile.STANDARD,
 ) {
 	fun origin(): DoubleArray {
 		val y = ground ?: (center[1] - size.toDouble() * 0.45)
@@ -215,18 +217,30 @@ object BlastMath {
 	fun shockRange(size: Float): Float =
 		size * 3.75f
 
+	/** Shock range used for damage, pushes and reach: the blast size scaled by its [shock] profile. */
+	fun shockSize(size: Float, shock: ShockProfile): Float = size * shock.rangeScale.toFloat()
+
+	/** Window-breaking range of a blast: its shock range scaled by its [shock] profile. */
+	fun glassRange(size: Float, shock: ShockProfile): Double = shockRange(size).toDouble() * shock.glassRangeScale
+
 	/** Claude M31: chance that a window [dist] blocks from the blast shatters when the shock front reaches it. */
-	fun glassShatterChance(dist: Double, range: Double): Double {
+	fun glassShatterChance(dist: Double, range: Double, sureFraction: Double = BlastConstants.GLASS_SURE_FRACTION): Double {
 		if (range <= 0.0 || dist > range) return 0.0
-		val sure = range * BlastConstants.GLASS_SURE_FRACTION
+		val sure = range * sureFraction
 		if (dist <= sure) return 1.0
 		val t = (dist - sure) / (range - sure)
 		return 1.0 - t * (1.0 - BlastConstants.GLASS_EDGE_CHANCE)
 	}
 
 	/** Claude M31: whether the window at [pos] breaks for the blast with [seed]; fixed per block and blast. */
-	fun glassShatters(pos: Int3, seed: Float, dist: Double, range: Double): Boolean {
-		val chance = glassShatterChance(dist, range)
+	fun glassShatters(
+		pos: Int3,
+		seed: Float,
+		dist: Double,
+		range: Double,
+		sureFraction: Double = BlastConstants.GLASS_SURE_FRACTION,
+	): Boolean {
+		val chance = glassShatterChance(dist, range, sureFraction)
 		if (chance >= 1.0) return true
 		if (chance <= 0.0) return false
 		val roll = unit(mix(pos, BlastConstants.GLASS_SALT), seed.toRawBits().toULong())

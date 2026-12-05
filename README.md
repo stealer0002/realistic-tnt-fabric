@@ -78,8 +78,8 @@
 
 ### 💣 Heavy ordnance: GBU-43/B MOAB
 - **3-block cradle:** place it on the ground and light it with redstone, Flint & Steel, a Fire Charge, a nearby explosion, or a linked Remote Detonator.
-- **3,200 TNT yield,** scalable from **1,600 to 12,800** TNT with the Tactical Remote's power setting (`×0.5` to `×4.0`).
-- **Air-dropped strikes** produce the same ground blast as a placed MOAB, at the impact point. The bomb never detonates in mid-air.
+- **11,000 TNT (11 t) yield,** the real GBU-43/B's TNT equivalent, scalable from **5,500 to 44,000** TNT with the Tactical Remote's power setting (`×0.5` to `×4.0`). One yield unit is one kilogram of TNT.
+- **Airburst 1.8 m, like the real bomb:** a placed or air-dropped MOAB fires 1.8 m above the ground. It scars the surface instead of digging a crater. Heavy structural damage reaches about 130 m, windows break to about 380 m, and a bare player dies to about 50 m.
 - **Air-raid siren:** a real siren wails at the target and on the falling bomb, and whenever a placed MOAB is lit. Audible up to about 256 blocks.
 
 </td>
