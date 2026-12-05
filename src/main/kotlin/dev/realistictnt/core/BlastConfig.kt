@@ -1,7 +1,9 @@
 package dev.realistictnt.core
 
+import java.nio.charset.StandardCharsets
 import java.nio.file.Files
 import java.nio.file.Path
+import java.nio.file.StandardOpenOption
 
 data class Tuning(
 	val escapeSpeed: Float = BlastConstants.DEFAULT_ESCAPE_SPEED,
@@ -43,9 +45,12 @@ object BlastConfig {
 		current = tuning
 	}
 
+	const val FILE_NAME = "realistic_tnt.conf"
+
 	fun load(configDir: Path, warn: (String) -> Unit = {}): Tuning {
-		val path = configDir.resolve("realistic_tnt.conf")
+		val path = configDir.resolve(FILE_NAME)
 		if (!Files.exists(path)) {
+			createDefaultFile(path, warn)
 			current = DEFAULTS
 			return current
 		}
@@ -57,6 +62,75 @@ object BlastConfig {
 		}
 		current = loaded
 		return loaded
+	}
+
+	/** Writes [defaultFileText] to [path] only if nothing is there yet; never overwrites. */
+	private fun createDefaultFile(path: Path, warn: (String) -> Unit) {
+		try {
+			path.parent?.let { Files.createDirectories(it) }
+			Files.writeString(path, defaultFileText(), StandardCharsets.UTF_8, StandardOpenOption.CREATE_NEW)
+		} catch (e: Exception) {
+			warn("Could not create $path: ${e.message}")
+		}
+	}
+
+	private class Setting(val key: String, val value: Any, val comment: String) {
+		fun line(): String {
+			val lhs = "$key = $value"
+			return lhs + " ".repeat(maxOf(1, 30 - lhs.length)) + "# $comment"
+		}
+	}
+
+	/** The commented first-launch config file. Every value is taken from [DEFAULTS]. */
+	fun defaultFileText(): String {
+		val d = DEFAULTS
+		val sections = listOf(
+			"Visuals" to listOf(
+				Setting("TNT_FLASH", d.tntFlash, "screen flash strength, 0 to 2 (0 for photosensitivity)"),
+				Setting("TNT_DISTORTION", d.tntDistortion, "shockwave distortion strength, 0 to 2"),
+				Setting("TNT_DETAIL", d.tntDetail, "shader quality: 0 low, 1 normal, 2 high"),
+				Setting("MUSHROOM_MIN_YIELD", d.mushroomMinYield, "TNT count where the mushroom cloud starts to form"),
+				Setting("MUSHROOM_FULL_YIELD", d.mushroomFullYield, "TNT count for a fully formed mushroom cloud"),
+			),
+			"Destruction" to listOf(
+				Setting("DEBRIS_PERCENT", d.debrisPercent, "% of destroyed blocks thrown as flying debris, 0 to 100"),
+				Setting("LIFT_YIELD", d.liftYield, "yield where blasts start lifting the surface"),
+				Setting("LIFT_THROWS", d.liftThrows, "max lifted blocks launched as debris"),
+				Setting("MAX_THROW_SPEED", d.maxThrowSpeed, "speed cap for thrown blocks (max 3.9)"),
+				Setting("MAX_FALLING", d.maxFalling, "cap on falling-block entities"),
+				Setting("SCORCH", d.scorch, "scorched ground"),
+				Setting("FIRE", d.fire, "secondary fires"),
+				Setting("KNOCKBACK", d.knockback, "knockback multiplier"),
+			),
+			"Tsunami" to listOf(
+				Setting("TSUNAMI", d.tsunami, "blasts in water make tsunamis"),
+				Setting("TSUNAMI_MIN_YIELD", d.tsunamiMinYield, "smallest blast that makes a wave"),
+				Setting("TSUNAMI_MAX_HEIGHT", d.tsunamiMaxHeight, "wave height cap in blocks, 2 to 64"),
+				Setting("TSUNAMI_FLOOD", d.tsunamiFlood, "coastal flooding"),
+				Setting("TSUNAMI_SHADER", d.tsunamiShader, "foamy crest shader on waves"),
+			),
+			"Bombs" to listOf(
+				Setting("ANTHEM", d.anthem, "national anthem while the Tactical Remote menu is open"),
+			),
+			"Performance" to listOf(
+				Setting("DEFERRED_CHUNKS", d.deferredChunks, "finish craters in chunks that load later"),
+				Setting("HOLD_CHUNKS", d.holdChunks, "chunk radius kept loaded around a lit blast, 1 to 32"),
+			),
+			"Expert (leave alone unless you know what you are tuning)" to listOf(
+				Setting("ESCAPE_SPEED", d.escapeSpeed, "fuse escape speed used for long fuses"),
+				Setting("MAX_FOLD", d.maxFold, "max TNT blocks merged into one blast"),
+				Setting("BREAKS_AT", d.breaksAt.joinToString(", "), "push needed to break fragile, wood, soil, masonry"),
+			),
+		)
+		val out = StringBuilder()
+		out.append("# Realistic TNT config. Edit a value and restart the game.\n")
+		out.append("# Format: KEY = value. Lines starting with # are ignored.\n")
+		out.append("# Every value below is the default. Delete this file to go back to defaults.\n")
+		sections.forEach { (title, settings) ->
+			out.append('\n').append("# --- $title ---\n")
+			settings.forEach { out.append(it.line()).append('\n') }
+		}
+		return out.toString()
 	}
 
 	fun parse(contents: String, warn: (String) -> Unit = {}): Tuning {

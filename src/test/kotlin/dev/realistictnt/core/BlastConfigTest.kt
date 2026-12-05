@@ -1,6 +1,8 @@
 package dev.realistictnt.core
 
 import org.junit.jupiter.api.Test
+import java.nio.charset.StandardCharsets
+import java.nio.file.Files
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
@@ -79,5 +81,61 @@ class BlastConfigTest {
 		assertTrue(BlastConfig.DEFAULTS.anthem)
 		assertTrue(config.anthem)
 		assertTrue(BlastConfig.DEFAULTS.fire)
+	}
+
+	// Every key apply() accepts. Keep in sync with BlastConfig.apply (legacy keys are excluded on purpose).
+	private val ACCEPTED_KEYS = listOf(
+		"ESCAPE_SPEED", "MAX_FOLD", "HOLD_CHUNKS", "LIFT_YIELD", "BREAKS_AT", "SCORCH", "FIRE",
+		"KNOCKBACK", "MAX_FALLING", "TNT_FLASH", "TNT_DISTORTION", "TNT_DETAIL", "DEFERRED_CHUNKS",
+		"DEBRIS_PERCENT", "LIFT_THROWS", "MAX_THROW_SPEED", "MUSHROOM_MIN_YIELD", "MUSHROOM_FULL_YIELD",
+		"TSUNAMI", "TSUNAMI_MIN_YIELD", "TSUNAMI_MAX_HEIGHT", "TSUNAMI_FLOOD", "TSUNAMI_SHADER", "ANTHEM",
+	)
+
+	@Test
+	fun defaultFileParsesBackToDefaultsWithoutWarnings() {
+		val warnings = mutableListOf<String>()
+		val parsed = BlastConfig.parse(BlastConfig.defaultFileText()) { warnings += it }
+		assertEquals(BlastConfig.DEFAULTS, parsed)
+		assertEquals(emptyList(), warnings)
+	}
+
+	@Test
+	fun defaultFileDocumentsEveryAcceptedKey() {
+		val text = BlastConfig.defaultFileText()
+		val documented = text.lines()
+			.filter { !it.startsWith("#") && it.contains('=') }
+			.map { it.substringBefore('=').trim() }
+		assertEquals(ACCEPTED_KEYS.sorted(), documented.sorted())
+		ACCEPTED_KEYS.forEach { key -> assertTrue(text.lines().any { it.startsWith("$key =") }, key) }
+	}
+
+	@Test
+	fun loadCreatesDefaultFileWhenMissing() {
+		val dir = Files.createTempDirectory("realistic-tnt-config").resolve("config")
+		val warnings = mutableListOf<String>()
+		try {
+			val loaded = BlastConfig.load(dir) { warnings += it }
+			val file = dir.resolve("realistic_tnt.conf")
+			assertTrue(Files.exists(file))
+			assertEquals(BlastConfig.defaultFileText(), Files.readString(file, StandardCharsets.UTF_8))
+			assertEquals(BlastConfig.DEFAULTS, loaded)
+			assertEquals(emptyList(), warnings)
+		} finally {
+			BlastConfig.setForTest(BlastConfig.DEFAULTS)
+		}
+	}
+
+	@Test
+	fun loadNeverOverwritesExistingFile() {
+		val dir = Files.createTempDirectory("realistic-tnt-config")
+		val file = dir.resolve("realistic_tnt.conf")
+		Files.writeString(file, "ANTHEM = false\n")
+		try {
+			val loaded = BlastConfig.load(dir)
+			assertFalse(loaded.anthem)
+			assertEquals("ANTHEM = false\n", Files.readString(file))
+		} finally {
+			BlastConfig.setForTest(BlastConfig.DEFAULTS)
+		}
 	}
 }

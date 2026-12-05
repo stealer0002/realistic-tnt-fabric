@@ -160,7 +160,7 @@ See the [0.1.3 release notes](https://github.com/stealer0002/realistic-tnt-fabri
 
 ## ⚙️ Configuration
 
-Everything lives in `config/realistic_tnt.conf` as `KEY = value` lines.
+Everything lives in `config/realistic_tnt.conf` as `KEY = value` lines. The file is created automatically at `config/realistic_tnt.conf` the first time the game (or server) starts.
 
 | Key | Default | What it does |
 |---|:---:|---|
