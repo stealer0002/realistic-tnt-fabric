@@ -45,13 +45,81 @@ class OrdnanceSpecTest {
 	}
 
 	@Test
-	fun everyOrdnanceCountryHasAnAnthem() {
+	fun everyOrdnanceEntryIsCompleteAndWithinBounds() {
+		assertEquals(listOf("moab", "rds37", "sc500", "trocano"), OrdnanceRegistry.ALL.map { it.id })
 		for (entry in OrdnanceRegistry.ALL) {
-			assertNotNull(CountryAnthems.soundIdFor(entry.country), "no anthem for ${entry.id} (${entry.country})")
+			assertTrue(entry.country.isNotBlank(), "blank country for ${entry.id}")
+			assertTrue(entry.countryLabel.isNotBlank(), "blank countryLabel for ${entry.id}")
+			assertTrue(entry.cardTexture.startsWith("textures/gui/") && entry.cardTexture.endsWith(".png"), "bad cardTexture for ${entry.id}: ${entry.cardTexture}")
+			assertNotNull(entry.flagTexture, "missing flagTexture for ${entry.id}")
+			assertTrue(entry.flagTexture.startsWith("textures/gui/") && entry.flagTexture.endsWith(".png"), "bad flagTexture for ${entry.id}")
+			val recipe = OrdnanceRegistry.recipeById(entry.id)
+			assertNotNull(recipe, "missing assembly recipe for ${entry.id}")
+			assertEquals(entry.blockId, recipe.outputItemId)
+			assertTrue(recipe.ingredients.isNotEmpty(), "empty recipe for ${entry.id}")
+
+			val countryAnthem = CountryAnthems.soundIdFor(entry.country)
+			assertEquals(countryAnthem, entry.sounds.anthemSoundId, "anthem mismatch for ${entry.id}")
+			assertNotNull(countryAnthem, "no anthem for ${entry.id} (${entry.country})")
+
+			assertTrue(entry.baseYield > 0.0f && entry.baseYield <= BlastConstants.MAX_YIELD, "baseYield out of range for ${entry.id}")
+			assertTrue(entry.minPowerMult > 0.0f && entry.minPowerMult <= 1.0f, "minPowerMult out of range for ${entry.id}")
+			assertTrue(entry.maxPowerMult >= 1.0f, "maxPowerMult < 1 for ${entry.id}")
+			assertTrue(entry.minPowerMult <= entry.maxPowerMult, "inverted powerMult bounds for ${entry.id}")
+			assertEquals(entry, OrdnanceRegistry.byId(entry.id))
+			assertEquals(entry, OrdnanceRegistry.byBlockId(entry.blockId))
+
+			assertEquals(
+				(entry.baseYield * entry.minPowerMult).coerceAtMost(BlastConstants.MAX_YIELD),
+				OrdnanceSpec.effectiveYield(entry, 0.01f),
+			)
+			assertEquals(
+				(entry.baseYield * entry.maxPowerMult).coerceAtMost(BlastConstants.MAX_YIELD),
+				OrdnanceSpec.effectiveYield(entry, 99.0f),
+			)
+			assertEquals(
+				entry.baseYield.coerceAtMost(BlastConstants.MAX_YIELD),
+				OrdnanceSpec.effectiveYield(entry, Float.NaN),
+			)
 		}
 		assertEquals("US", OrdnanceRegistry.MOAB.country)
 		assertEquals("realistic_tnt:anthem.us", CountryAnthems.soundIdFor("US"))
+		assertEquals("realistic_tnt:anthem.su", CountryAnthems.soundIdFor("SU"))
+		assertEquals("realistic_tnt:anthem.de", CountryAnthems.soundIdFor("DE"))
+		assertEquals("realistic_tnt:anthem.br", CountryAnthems.soundIdFor("BR"))
 		assertNull(CountryAnthems.soundIdFor("XX"))
+	}
+
+	@Test
+	fun tacticalRemoteStateRoundTripsAndSanitizesAllOrdnance() {
+		for (entry in OrdnanceRegistry.ALL) {
+			val base = TacticalRemoteState(
+				selectedId = entry.id,
+				parachute = true,
+				siren = entry.sounds.warningSirenSoundId != null,
+				powerMult = 1.0f,
+				dropSpeed = 1.2f,
+				dropAltitude = 110,
+				strikeRange = 200,
+				cooldownTicks = 40,
+			).sanitized()
+			assertEquals(entry.id, base.selectedId)
+			assertEquals(entry.supportsParachute, base.parachute)
+			assertEquals(1.0f, base.powerMult)
+			assertEquals(OrdnanceSpec.effectiveYield(entry, 1.0f), base.effectiveYield())
+
+			val belowMin = TacticalRemoteState(selectedId = entry.id, powerMult = 0.05f, parachute = true).sanitized()
+			assertEquals(entry.minPowerMult, belowMin.powerMult)
+			assertEquals(entry.supportsParachute, belowMin.parachute)
+
+			val aboveMax = TacticalRemoteState(selectedId = entry.id, powerMult = 9.9f).sanitized()
+			assertEquals(entry.maxPowerMult, aboveMax.powerMult)
+		}
+		assertEquals("rds37", OrdnanceRegistry.next("moab").id)
+		assertEquals("sc500", OrdnanceRegistry.next("rds37").id)
+		assertEquals("trocano", OrdnanceRegistry.next("sc500").id)
+		assertEquals("moab", OrdnanceRegistry.next("trocano").id)
+		assertEquals("trocano", OrdnanceRegistry.prev("moab").id)
 	}
 
 	@Test
