@@ -1,13 +1,16 @@
 package dev.realistictnt
 
 import net.fabricmc.fabric.api.creativetab.v1.FabricCreativeModeTab
+import net.fabricmc.fabric.api.particle.v1.FabricParticleTypes
 import net.fabricmc.fabric.api.registry.FlammableBlockRegistry
 import net.minecraft.core.Registry
+import net.minecraft.core.particles.SimpleParticleType
 import net.minecraft.core.registries.BuiltInRegistries
 import net.minecraft.core.registries.Registries
 import net.minecraft.network.chat.Component
 import net.minecraft.resources.Identifier
 import net.minecraft.resources.ResourceKey
+import net.minecraft.server.level.TicketType
 import net.minecraft.world.entity.EntityType
 import net.minecraft.world.entity.MobCategory
 import net.minecraft.world.item.BlockItem
@@ -80,6 +83,39 @@ object ModContent {
 			.clientTrackingRange(12)
 			.updateInterval(2)
 			.build(MOAB_ENTITY_KEY)
+	)
+
+	/** Keeps chunks around the MC-130 loaded and ticking while it crosses them. */
+	val CARGO_PLANE_TICKET: TicketType = Registry.register(
+		BuiltInRegistries.TICKET_TYPE,
+		id("cargo_plane"),
+		TicketType(
+			0L,
+			TicketType.FLAG_LOADING or TicketType.FLAG_SIMULATION or TicketType.FLAG_KEEP_DIMENSION_ACTIVE
+		)
+	)
+
+	private val CARGO_PLANE_ENTITY_KEY: ResourceKey<EntityType<*>> = ResourceKey.create(
+		Registries.ENTITY_TYPE,
+		id("mc130")
+	)
+
+	val CARGO_PLANE_ENTITY: EntityType<CargoPlaneEntity> = Registry.register(
+		BuiltInRegistries.ENTITY_TYPE,
+		CARGO_PLANE_ENTITY_KEY,
+		EntityType.Builder.of(::CargoPlaneEntity, MobCategory.MISC)
+			.sized(40.0f, 14.0f)
+			.clientTrackingRange(40)
+			.updateInterval(1)
+			.noSave()
+			.build(CARGO_PLANE_ENTITY_KEY)
+	)
+
+	/** Soft white puff left behind the MC-130 engines and wingtips. Client-side only. */
+	val CONTRAIL_PARTICLE: SimpleParticleType = Registry.register(
+		BuiltInRegistries.PARTICLE_TYPE,
+		id("contrail"),
+		FabricParticleTypes.simple()
 	)
 
 	val CREATIVE_TAB_KEY: ResourceKey<CreativeModeTab> = ResourceKey.create(

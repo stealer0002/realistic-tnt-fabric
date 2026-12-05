@@ -14,5 +14,7 @@
   "entity.realistic_tnt.moab": "GBU-43/B MOAB",
   "key.realistic_tnt.tactical_menu": "Tactical Menu",
   "key.category.realistic_tnt": "Realistic TNT",
-  "subtitles.realistic_tnt.moab.siren": "Air-raid siren wails"
+  "subtitles.realistic_tnt.moab.siren": "Air-raid siren wails",
+  "entity.realistic_tnt.mc130": "MC-130 Combat Talon II",
+  "subtitles.realistic_tnt.aircraft.drone": "Turboprop drone"
 }

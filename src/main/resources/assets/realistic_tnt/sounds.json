@@ -134,5 +134,15 @@
         "attenuation_distance": 256
       }
     ]
+  },
+  "aircraft.drone": {
+    "subtitle": "subtitles.realistic_tnt.aircraft.drone",
+    "sounds": [
+      {
+        "name": "realistic_tnt:aircraft/drone",
+        "stream": false,
+        "attenuation_distance": 300
+      }
+    ]
   }
 }

@@ -24,6 +24,7 @@ import net.minecraft.world.phys.HitResult
 import java.util.Locale
 import java.util.function.Consumer
 import kotlin.math.floor
+import kotlin.math.sqrt
 
 class TacticalRemoteItem(properties: Properties) : Item(properties) {
 
@@ -153,19 +154,46 @@ class TacticalRemoteItem(properties: Properties) : Item(properties) {
 			val entry = state.selectedEntry()
 			val minY = (level.minY + 4).toDouble()
 			val maxY = (level.maxY - 4).toDouble().coerceAtLeast(minY)
-			val spawnY = (target.y + state.dropAltitude.toDouble()).coerceIn(minY, maxY)
+			val planeY = (target.y + state.dropAltitude.toDouble()).coerceIn(minY, maxY)
 
-			val moab = MoabEntity(level, target.x, spawnY, target.z).apply {
-				ordnanceId = entry.id
-				setAerial(true)
-				setParachute(state.parachute)
-				siren = state.siren
-				dropSpeed = state.dropSpeed
-				setPowerMult(state.powerMult)
-				setBombYaw(player.yRot)
-				setFuse(400)
+			// The MC-130 flies the player's horizontal line of fire toward the target.
+			var hx = target.x - player.x
+			var hz = target.z - player.z
+			var len = sqrt(hx * hx + hz * hz)
+			if (len < 2.0) {
+				val look = player.lookAngle
+				hx = look.x
+				hz = look.z
+				len = sqrt(hx * hx + hz * hz)
 			}
-			if (!level.addFreshEntity(moab)) {
+			if (len < 1.0e-6) {
+				hx = 1.0
+				hz = 0.0
+				len = 1.0
+			}
+			hx /= len
+			hz /= len
+
+			val startX = CargoPlaneEntity.startX(target.x, hx)
+			val startZ = CargoPlaneEntity.startZ(target.z, hz)
+			// Load the start chunk synchronously so the plane is added to a live chunk.
+			level.getChunk(floor(startX).toInt() shr 4, floor(startZ).toInt() shr 4)
+
+			val plane = CargoPlaneEntity(ModContent.CARGO_PLANE_ENTITY, level).apply {
+				setPos(startX, planeY, startZ)
+				launch(
+					hx = hx,
+					hz = hz,
+					targetX = target.x,
+					targetZ = target.z,
+					ordnanceId = entry.id,
+					siren = state.siren,
+					parachute = state.parachute,
+					dropSpeed = state.dropSpeed,
+					powerMult = state.powerMult,
+				)
+			}
+			if (!level.addFreshEntity(plane)) {
 				return false
 			}
 			// Siren at the target ground point too, so people there hear it even if the bomb is very high.

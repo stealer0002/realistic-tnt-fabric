@@ -36,11 +36,20 @@ object ModSoundEvents {
 	 */
 	val MOAB_SIREN: SoundEvent = SoundEvent.createFixedRangeEvent(MOAB_SIREN_ID, MOAB_SIREN_RANGE)
 
+	/** Audible range of the MC-130 turboprop drone, in blocks. Matches attenuation_distance in sounds.json. */
+	const val CARGO_DRONE_RANGE: Float = 300.0f
+
+	private val CARGO_DRONE_ID: Identifier = Identifier.fromNamespaceAndPath(RealisticTnt.MOD_ID, "aircraft.drone")
+
+	/** Looping turboprop drone; the client plays it from the MC-130 while it is in range. */
+	val CARGO_DRONE: SoundEvent = SoundEvent.createFixedRangeEvent(CARGO_DRONE_ID, CARGO_DRONE_RANGE)
+
 	fun init() {
 		for (name in ALL_EVENTS) {
 			val id = Identifier.fromNamespaceAndPath(RealisticTnt.MOD_ID, name)
 			Registry.register(BuiltInRegistries.SOUND_EVENT, id, SoundEvent.createVariableRangeEvent(id))
 		}
 		Registry.register(BuiltInRegistries.SOUND_EVENT, MOAB_SIREN_ID, MOAB_SIREN)
+		Registry.register(BuiltInRegistries.SOUND_EVENT, CARGO_DRONE_ID, CARGO_DRONE)
 	}
 }

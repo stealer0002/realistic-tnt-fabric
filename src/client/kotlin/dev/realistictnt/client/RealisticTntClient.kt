@@ -2,6 +2,7 @@ package dev.realistictnt.client
 
 import com.mojang.blaze3d.platform.InputConstants
 import dev.realistictnt.BlastPuffPayload
+import dev.realistictnt.CargoPlaneEntity
 import dev.realistictnt.BlastSpawnPayload
 import dev.realistictnt.BlastSyncPayload
 import dev.realistictnt.BlastTrailsPayload
@@ -20,6 +21,8 @@ import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents
 import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking
+import net.fabricmc.fabric.api.client.particle.v1.ParticleProviderRegistry
+import net.fabricmc.fabric.api.client.rendering.v1.ModelLayerRegistry
 import net.fabricmc.fabric.api.client.rendering.v1.EntityRendererRegistry
 import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderEvents
 import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry
@@ -41,6 +44,11 @@ object RealisticTntClient : ClientModInitializer {
 		RangeSelectItemModelProperties.ID_MAPPER.put(DetonatorDangerProperty.ID, DetonatorDangerProperty.MAP_CODEC)
 		HudElementRegistry.attachElementAfter(VanillaHudElements.HOTBAR, DetonatorHud.ID, DetonatorHud)
 		EntityRendererRegistry.register(ModContent.MOAB_ENTITY, ::MoabRenderer)
+		EntityRendererRegistry.register(ModContent.CARGO_PLANE_ENTITY, ::CargoPlaneRenderer)
+		ModelLayerRegistry.registerModelLayer(CargoPlaneModel.LAYER) { CargoPlaneModel.createLayerDefinition() }
+		ParticleProviderRegistry.getInstance().register(ModContent.CONTRAIL_PARTICLE) { sprites ->
+			ContrailParticle.Provider(sprites)
+		}
 
 		tacticalMenuKey = KeyMappingHelper.registerKeyMapping(
 			KeyMapping(
@@ -108,6 +116,7 @@ object RealisticTntClient : ClientModInitializer {
 		ClientTickEvents.END_CLIENT_TICK.register { client ->
 			ClientBlastManager.onClientTick(client)
 			AutoShot.onClientTick(client)
+			CargoPlaneEffects.onClientTick(client)
 		}
 		ClientPlayConnectionEvents.DISCONNECT.register { _, _ ->
 			HoloPanelController.close()
