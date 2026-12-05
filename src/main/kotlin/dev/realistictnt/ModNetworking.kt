@@ -574,6 +574,8 @@ object ModNetworking {
 		}
 
 		val crafted = ItemStack(outputItem, 1)
+		// inv.add() empties the stack, so read the name first (it used to say "Assembled Air").
+		val craftedName = crafted.hoverName.string
 		if (!inv.add(crafted)) {
 			Block.popResource(level, player.blockPosition(), crafted)
 		}
@@ -581,7 +583,7 @@ object ModNetworking {
 		player.inventoryMenu.broadcastChanges()
 		level.playSound(null, pos, SoundEvents.ANVIL_USE, SoundSource.BLOCKS, 0.8f, 1.1f)
 		player.sendOverlayMessage(
-			Component.literal("Assembled ${crafted.hoverName.string}")
+			Component.literal("Assembled $craftedName")
 				.withStyle { it.withColor(0x55FF55) }
 		)
 	}
