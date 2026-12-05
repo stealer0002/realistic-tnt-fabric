@@ -15,11 +15,21 @@ object DetonatorGpsMath {
 	const val MOAB_BLOCK_NAME: String = "realistic_tnt:moab"
 
 	/**
+	 * Worth a linked ordnance block should store now, or null when [blockName] is not a registered ordnance block.
+	 * Used only by the detonator's link refresh, so [BlastMath.tntWorth] (and cluster folding) stay unchanged.
+	 */
+	fun refreshedOrdnanceWorth(blockName: String): Long? {
+		val entry = OrdnanceRegistry.byBlockId(blockName) ?: return null
+		return entry.baseYield.toLong().coerceIn(1L, BlastConstants.MAX_YIELD_LONG)
+	}
+
+	/**
 	 * Worth a linked Ivy Mike should store now, or null when [blockName] is not the Ivy Mike block.
 	 * Used only by the detonator's link refresh, so [BlastMath.tntWorth] (and cluster folding) stay unchanged.
 	 */
 	fun refreshedMoabWorth(blockName: String, moabBaseYield: Float = OrdnanceRegistry.MOAB.baseYield): Long? {
 		if (blockName != MOAB_BLOCK_NAME) return null
+		if (moabBaseYield == OrdnanceRegistry.MOAB.baseYield) return refreshedOrdnanceWorth(blockName)
 		return moabBaseYield.toLong().coerceIn(1L, BlastConstants.MAX_YIELD_LONG)
 	}
 

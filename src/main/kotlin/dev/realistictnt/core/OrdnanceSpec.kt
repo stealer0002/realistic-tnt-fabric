@@ -1,19 +1,92 @@
 package dev.realistictnt.core
 
+import kotlin.math.max
+import kotlin.math.min
+
+enum class DetonationMode {
+	CONTACT,
+	AIRBURST,
+}
+
+enum class DeliveryType {
+	CARGO_DROP,
+	BOMBER_DROP,
+	DIVE,
+}
+
+enum class AircraftKind {
+	MC130_US,
+	TU16_SU,
+	JU87_DE,
+	C130_FAB,
+}
+
+data class AircraftSpec(
+	val kind: AircraftKind,
+	val modelId: String,
+	val texturePath: String,
+	val liveryName: String,
+	val engineSoundId: String,
+	val enginePitch: Float = 1.0f,
+	val diveSirenSoundId: String? = null,
+)
+
+data class OrdnanceSounds(
+	val engineSoundId: String,
+	val enginePitch: Float = 1.0f,
+	val warningSirenSoundId: String?,
+	val diveSirenSoundId: String? = null,
+	val anthemSoundId: String?,
+)
+
+data class CardSpecLine(
+	val label: String,
+	val value: String,
+)
+
 /**
- * Metadata and tactical limits for a selectable ordnance payload.
+ * Metadata, tactical limits, delivery aircraft, audio, and UI card specs for a selectable ordnance payload.
  */
 data class OrdnanceEntry(
 	val id: String,
 	val code: String,
 	val displayName: String,
 	val subtitle: String,
-	val baseYield: Float,
-	val warningBadge: Boolean,
-	val defaultKeyLabel: String,
 	/** ISO 3166-1 alpha-2 code of the country that owns the device. Selects its national anthem (see [CountryAnthems]). */
 	val country: String,
-)
+	val countryLabel: String,
+	val flagTexture: String?,
+	val cardTexture: String,
+	val blockId: String,
+	val baseYield: Float,
+	val minPowerMult: Float,
+	val maxPowerMult: Float,
+	val detonationMode: DetonationMode,
+	val burstHeight: Double,
+	val opensCrater: Boolean,
+	val blastProfile: BlastProfile,
+	val deliveryType: DeliveryType,
+	val supportsParachute: Boolean,
+	val aircraft: AircraftSpec,
+	val sounds: OrdnanceSounds,
+	val cardSpecs: List<CardSpecLine>,
+	val contextNote: String? = null,
+	val warningBadge: Boolean = true,
+	val defaultKeyLabel: String = "K",
+) {
+	/**
+	 * Effective height above [surfaceY] at which the device detonates, clamping high-altitude airbursts
+	 * cleanly below [maxBuildY].
+	 */
+	fun effectiveBurstHeight(surfaceY: Double, maxBuildY: Double): Double {
+		if (detonationMode == DetonationMode.CONTACT) return 0.0
+		return if (burstHeight > 10.0) {
+			min(burstHeight, max(10.0, maxBuildY - surfaceY - 10.0))
+		} else {
+			burstHeight
+		}
+	}
+}
 
 /**
  * One required stack in an ordnance assembly recipe.
@@ -35,7 +108,7 @@ data class AssemblyRecipe(
 )
 
 /**
- * Offset triples (in XZ) for placing and resolving the 3-block horizontal MOAB cradle.
+ * Offset triples (in XZ) for placing and resolving a 3-block horizontal cradle bomb.
  */
 data class MoabMultiblockOffsets(
 	val nose: Int2,
@@ -52,14 +125,197 @@ object OrdnanceRegistry {
 		code = "IVY MIKE",
 		displayName = "Ivy Mike",
 		subtitle = "Atomic device · Airburst 1.8 m",
+		country = "US",
+		countryLabel = "USA",
+		flagTexture = "textures/gui/flag_us.png",
+		cardTexture = "textures/gui/moab_thumb.png",
+		blockId = "realistic_tnt:moab",
 		baseYield = OrdnanceSpec.MOAB_BASE_YIELD,
+		minPowerMult = 0.5f,
+		maxPowerMult = 4.0f,
+		detonationMode = DetonationMode.AIRBURST,
+		burstHeight = OrdnanceSpec.MOAB_BURST_HEIGHT,
+		opensCrater = true,
+		blastProfile = BlastProfile.STANDARD,
+		deliveryType = DeliveryType.CARGO_DROP,
+		supportsParachute = true,
+		aircraft = AircraftSpec(
+			kind = AircraftKind.MC130_US,
+			modelId = "realistic_tnt:mc130",
+			texturePath = "textures/entity/mc130.png",
+			liveryName = "MC-130 Combat Talon II",
+			engineSoundId = "realistic_tnt:aircraft.drone",
+			enginePitch = 1.0f,
+		),
+		sounds = OrdnanceSounds(
+			engineSoundId = "realistic_tnt:aircraft.drone",
+			enginePitch = 1.0f,
+			warningSirenSoundId = "realistic_tnt:moab.siren",
+			diveSirenSoundId = null,
+			anthemSoundId = "realistic_tnt:anthem.us",
+		),
+		cardSpecs = listOf(
+			CardSpecLine("Type", "Thermonuclear"),
+			CardSpecLine("Country", "United States"),
+			CardSpecLine("Test", "Operation Ivy"),
+			CardSpecLine("Date", "1 Nov 1952"),
+			CardSpecLine("Site", "Enewetak Atoll"),
+			CardSpecLine("Real yield", "10.4 Mt"),
+			CardSpecLine("Mass", "~74 t"),
+		),
+		contextNote = null,
 		warningBadge = true,
 		defaultKeyLabel = "K",
-		country = "US",
+	)
+
+	val RDS37 = OrdnanceEntry(
+		id = "rds37",
+		code = "RDS-37",
+		displayName = "RDS-37",
+		subtitle = "Two-stage thermonuclear · Airburst",
+		country = "SU",
+		countryLabel = "USSR",
+		flagTexture = "textures/gui/flag_su.png",
+		cardTexture = "textures/gui/rds37_thumb.png",
+		blockId = "realistic_tnt:rds37",
+		baseYield = 1.6e9f,
+		minPowerMult = 0.5f,
+		maxPowerMult = 2.0f,
+		detonationMode = DetonationMode.AIRBURST,
+		burstHeight = 150.0,
+		opensCrater = false,
+		blastProfile = BlastProfile.STANDARD,
+		deliveryType = DeliveryType.BOMBER_DROP,
+		supportsParachute = true,
+		aircraft = AircraftSpec(
+			kind = AircraftKind.TU16_SU,
+			modelId = "realistic_tnt:tu16",
+			texturePath = "textures/entity/tu16.png",
+			liveryName = "Tupolev Tu-16 Badger",
+			engineSoundId = "realistic_tnt:aircraft.drone",
+			enginePitch = 0.78f,
+		),
+		sounds = OrdnanceSounds(
+			engineSoundId = "realistic_tnt:aircraft.drone",
+			enginePitch = 0.78f,
+			warningSirenSoundId = "realistic_tnt:moab.siren",
+			diveSirenSoundId = null,
+			anthemSoundId = "realistic_tnt:anthem.su",
+		),
+		cardSpecs = listOf(
+			CardSpecLine("Type", "Two-stage thermonuclear"),
+			CardSpecLine("Country", "Soviet Union"),
+			CardSpecLine("Test", "22 Nov 1955, Semipalatinsk"),
+			CardSpecLine("Real yield", "1.6 Mt (reduced from ~3 Mt)"),
+			CardSpecLine("Burst", "Airburst, 1,550 m"),
+			CardSpecLine("Aircraft", "Tu-16, parachute drop"),
+			CardSpecLine("Mass", "~5.6 t (approx.)"),
+		),
+		contextNote = "Killed 2 people (a soldier and a 3-year-old girl) when the shock wave was focused back to the ground.",
+		warningBadge = true,
+		defaultKeyLabel = "K",
+	)
+
+	val SC500 = OrdnanceEntry(
+		id = "sc500",
+		code = "JU 87 STUKA",
+		displayName = "Stuka SC 500",
+		subtitle = "Dive bomber · Contact bomb",
+		country = "DE",
+		countryLabel = "Germany",
+		flagTexture = "textures/gui/flag_de.png",
+		cardTexture = "textures/gui/sc500_thumb.png",
+		blockId = "realistic_tnt:sc500",
+		baseYield = 220.0f,
+		minPowerMult = 0.6f,
+		maxPowerMult = 2.7f,
+		detonationMode = DetonationMode.CONTACT,
+		burstHeight = 0.0,
+		opensCrater = true,
+		blastProfile = BlastProfile.STANDARD,
+		deliveryType = DeliveryType.DIVE,
+		supportsParachute = false,
+		aircraft = AircraftSpec(
+			kind = AircraftKind.JU87_DE,
+			modelId = "realistic_tnt:ju87",
+			texturePath = "textures/entity/ju87.png",
+			liveryName = "Junkers Ju 87 B \"Stuka\"",
+			engineSoundId = "realistic_tnt:aircraft.drone",
+			enginePitch = 1.35f,
+			diveSirenSoundId = "realistic_tnt:stuka.jericho",
+		),
+		sounds = OrdnanceSounds(
+			engineSoundId = "realistic_tnt:aircraft.drone",
+			enginePitch = 1.35f,
+			warningSirenSoundId = null,
+			diveSirenSoundId = "realistic_tnt:stuka.jericho",
+			anthemSoundId = "realistic_tnt:anthem.de",
+		),
+		cardSpecs = listOf(
+			CardSpecLine("Aircraft", "Junkers Ju 87 B \"Stuka\""),
+			CardSpecLine("Country", "Germany"),
+			CardSpecLine("Bomb", "SC 500 (500 kg, ~220 kg fill)"),
+			CardSpecLine("Attack", "Dive bombing, 60-90 deg"),
+			CardSpecLine("Siren", "\"Jericho trumpet\" on gear leg"),
+		),
+		contextNote = "Ju 87s bombed the Polish town of Wielun on 1 Sep 1939, one of the first attacks of WWII.",
+		warningBadge = true,
+		defaultKeyLabel = "K",
+	)
+
+	val TROCANO = OrdnanceEntry(
+		id = "trocano",
+		code = "TROCANO",
+		displayName = "Trocano",
+		subtitle = "Thermobaric blast · Airburst 1.8 m",
+		country = "BR",
+		countryLabel = "Brazil",
+		flagTexture = "textures/gui/flag_br.png",
+		cardTexture = "textures/gui/trocano_thumb.png",
+		blockId = "realistic_tnt:trocano",
+		baseYield = 9_500.0f,
+		minPowerMult = 0.5f,
+		maxPowerMult = 2.0f,
+		detonationMode = DetonationMode.AIRBURST,
+		burstHeight = 1.8,
+		opensCrater = true,
+		blastProfile = BlastProfile.THERMOBARIC,
+		deliveryType = DeliveryType.CARGO_DROP,
+		supportsParachute = true,
+		aircraft = AircraftSpec(
+			kind = AircraftKind.C130_FAB,
+			modelId = "realistic_tnt:mc130",
+			texturePath = "textures/entity/cargo_plane_fab.png",
+			liveryName = "FAB C-130 Hercules",
+			engineSoundId = "realistic_tnt:aircraft.drone",
+			enginePitch = 1.0f,
+		),
+		sounds = OrdnanceSounds(
+			engineSoundId = "realistic_tnt:aircraft.drone",
+			enginePitch = 1.0f,
+			warningSirenSoundId = "realistic_tnt:moab.siren",
+			diveSirenSoundId = null,
+			anthemSoundId = "realistic_tnt:anthem.br",
+		),
+		cardSpecs = listOf(
+			CardSpecLine("Type", "Large-blast (thermobaric-type)"),
+			CardSpecLine("Country", "Brazil"),
+			CardSpecLine("Maker", "IAE / DCTA, Air Force (FAB)"),
+			CardSpecLine("Project", "2004-2011, prototype certified"),
+			CardSpecLine("Status", "Never in series production"),
+			CardSpecLine("Fill", "~9 t tritonal (reported)"),
+			CardSpecLine("Delivery", "C-130, parachute extraction"),
+		),
+		contextNote = null,
+		warningBadge = true,
+		defaultKeyLabel = "K",
 	)
 
 	val ALL: List<OrdnanceEntry> = listOf(
 		MOAB,
+		RDS37,
+		SC500,
+		TROCANO,
 	)
 
 	val ASSEMBLY_RECIPES: List<AssemblyRecipe> = listOf(
@@ -72,6 +328,42 @@ object OrdnanceRegistry {
 				IngredientSpec("minecraft:iron_block", 4),
 				IngredientSpec("realistic_tnt:tnt_x1000", 2),
 				IngredientSpec("minecraft:redstone_block", 4),
+				IngredientSpec("realistic_tnt:detonator", 1),
+			),
+		),
+		AssemblyRecipe(
+			id = "rds37",
+			outputItemId = "realistic_tnt:rds37",
+			titleKey = "block.realistic_tnt.rds37",
+			summary = "RDS-37 two-stage thermonuclear bomb · ${BlastMath.formatYield(RDS37.baseYield)} · High-altitude airburst",
+			ingredients = listOf(
+				IngredientSpec("minecraft:iron_block", 3),
+				IngredientSpec("realistic_tnt:tnt_x1000", 1),
+				IngredientSpec("minecraft:redstone_block", 3),
+				IngredientSpec("realistic_tnt:detonator", 1),
+			),
+		),
+		AssemblyRecipe(
+			id = "sc500",
+			outputItemId = "realistic_tnt:sc500",
+			titleKey = "block.realistic_tnt.sc500",
+			summary = "Stuka SC 500 contact bomb · ${BlastMath.formatYield(SC500.baseYield)} · Ju 87 dive strike",
+			ingredients = listOf(
+				IngredientSpec("minecraft:iron_block", 1),
+				IngredientSpec("realistic_tnt:tnt_x100", 2),
+				IngredientSpec("minecraft:redstone_block", 1),
+				IngredientSpec("realistic_tnt:detonator", 1),
+			),
+		),
+		AssemblyRecipe(
+			id = "trocano",
+			outputItemId = "realistic_tnt:trocano",
+			titleKey = "block.realistic_tnt.trocano",
+			summary = "Trocano thermobaric blast bomb · ${BlastMath.formatYield(TROCANO.baseYield)} · Airburst 1.8 m",
+			ingredients = listOf(
+				IngredientSpec("minecraft:iron_block", 2),
+				IngredientSpec("realistic_tnt:tnt_x1000", 1),
+				IngredientSpec("minecraft:redstone_block", 2),
 				IngredientSpec("realistic_tnt:detonator", 1),
 			),
 		),
@@ -91,15 +383,27 @@ object OrdnanceRegistry {
 
 	fun byId(id: String): OrdnanceEntry? = ALL.firstOrNull { it.id == id }
 
+	fun byBlockId(blockId: String): OrdnanceEntry? = ALL.firstOrNull { it.blockId == blockId }
+
 	fun isKnown(id: String): Boolean = byId(id) != null
 
 	fun resolveOrDefault(id: String): OrdnanceEntry = byId(id) ?: MOAB
 
 	fun recipeById(id: String): AssemblyRecipe? = ASSEMBLY_RECIPES.firstOrNull { it.id == id }
+
+	fun next(currentId: String): OrdnanceEntry {
+		val idx = ALL.indexOfFirst { it.id == currentId }
+		return if (idx < 0) ALL.first() else ALL[(idx + 1) % ALL.size]
+	}
+
+	fun prev(currentId: String): OrdnanceEntry {
+		val idx = ALL.indexOfFirst { it.id == currentId }
+		return if (idx < 0) ALL.first() else ALL[(idx - 1 + ALL.size) % ALL.size]
+	}
 }
 
 /**
- * Pure math and layout helpers for MOAB and tactical airburst ordnance.
+ * Pure math and layout helpers for heavy ordnance and tactical delivery.
  */
 object OrdnanceSpec {
 	const val MIN_POWER_MULT: Float = 0.5f
@@ -150,6 +454,16 @@ object OrdnanceSpec {
 		return (safeBase * clampedMult).coerceAtMost(BlastConstants.MAX_YIELD)
 	}
 
+	fun effectiveYield(entry: OrdnanceEntry, powerMult: Float): Float {
+		val clampedMult = if (powerMult.isFinite()) {
+			powerMult.coerceIn(entry.minPowerMult, entry.maxPowerMult)
+		} else {
+			1.0f.coerceIn(entry.minPowerMult, entry.maxPowerMult)
+		}
+		val safeBase = if (entry.baseYield.isFinite()) entry.baseYield.coerceAtLeast(0.0f) else 0.0f
+		return (safeBase * clampedMult).coerceAtMost(BlastConstants.MAX_YIELD)
+	}
+
 	fun moabMultiblockOffsets(facingStepX: Int, facingStepZ: Int): MoabMultiblockOffsets {
 		val dx = facingStepX.coerceIn(-1, 1)
 		val dz = facingStepZ.coerceIn(-1, 1)
@@ -178,7 +492,7 @@ object OrdnanceSpec {
 	}
 
 	/**
-	 * Detonation parameters shared by every MOAB detonation (placed or air-dropped).
+	 * Detonation parameters for a legacy Ivy Mike call (placed or air-dropped).
 	 * Always an airburst at [MOAB_BURST_HEIGHT] above the ground, through the airburst engine path.
 	 */
 	fun detonationPlan(baseYield: Float, powerMult: Float): DetonationPlan {
@@ -187,16 +501,38 @@ object OrdnanceSpec {
 		return DetonationPlan(yieldTnt = yieldTnt, radius = radius, airburst = true)
 	}
 
+	/**
+	 * Detonation parameters derived from an [OrdnanceEntry] and [powerMult].
+	 */
+	fun detonationPlan(entry: OrdnanceEntry, powerMult: Float): DetonationPlan {
+		val yieldTnt = effectiveYield(entry, powerMult)
+		val radius = BlastMath.craterRadius(yieldTnt, BlastConfig.get(), entry.blastProfile)
+			.toFloat()
+			.coerceAtLeast(MIN_DETONATION_RADIUS)
+		val airburst = entry.detonationMode == DetonationMode.AIRBURST
+		return DetonationPlan(
+			yieldTnt = yieldTnt,
+			radius = radius,
+			airburst = airburst,
+			noCrater = !entry.opensCrater,
+			profile = entry.blastProfile,
+			burstHeight = if (airburst) entry.burstHeight else 0.0,
+		)
+	}
+
 	const val AERIAL_SAFETY_FACTOR: Double = 1.5
 	const val AERIAL_SAFETY_BASE_TICKS: Int = 100
 	const val MIN_DETONATION_RADIUS: Float = 8.0f
 }
 
 /**
- * Explosion parameters for a MOAB detonation.
+ * Explosion parameters for an ordnance detonation.
  */
 data class DetonationPlan(
 	val yieldTnt: Float,
 	val radius: Float,
 	val airburst: Boolean,
+	val noCrater: Boolean = false,
+	val profile: BlastProfile = BlastProfile.STANDARD,
+	val burstHeight: Double = OrdnanceSpec.MOAB_BURST_HEIGHT,
 )

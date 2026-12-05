@@ -5,8 +5,7 @@ package dev.realistictnt.core
  */
 data class TacticalRemoteState(
 	val selectedId: String = OrdnanceRegistry.MOAB.id,
-	// airburst and burstHeight are kept for save/codec compatibility and client code. They are IGNORED:
-	// every MOAB strike is a ground blast at the impact point (same as a placed MOAB).
+	// airburst and burstHeight are kept for save/codec compatibility and client code.
 	val airburst: Boolean = true,
 	val parachute: Boolean = true,
 	val siren: Boolean = true,
@@ -20,9 +19,9 @@ data class TacticalRemoteState(
 	fun sanitized(): TacticalRemoteState {
 		val entry = OrdnanceRegistry.resolveOrDefault(selectedId)
 		val safePower = if (powerMult.isFinite()) {
-			powerMult.coerceIn(OrdnanceSpec.MIN_POWER_MULT, OrdnanceSpec.MAX_POWER_MULT)
+			powerMult.coerceIn(entry.minPowerMult, entry.maxPowerMult)
 		} else {
-			1.0f
+			1.0f.coerceIn(entry.minPowerMult, entry.maxPowerMult)
 		}
 		val safeDrop = if (dropSpeed.isFinite()) {
 			dropSpeed.coerceIn(OrdnanceSpec.MIN_DROP_SPEED, OrdnanceSpec.MAX_DROP_SPEED)
@@ -31,6 +30,7 @@ data class TacticalRemoteState(
 		}
 		return copy(
 			selectedId = entry.id,
+			parachute = if (entry.supportsParachute) parachute else false,
 			powerMult = safePower,
 			burstHeight = burstHeight.coerceIn(0, 24),
 			dropSpeed = safeDrop,
@@ -44,6 +44,6 @@ data class TacticalRemoteState(
 
 	fun effectiveYield(): Float {
 		val clean = sanitized()
-		return OrdnanceSpec.effectiveYield(clean.selectedEntry().baseYield, clean.powerMult)
+		return OrdnanceSpec.effectiveYield(clean.selectedEntry(), clean.powerMult)
 	}
 }

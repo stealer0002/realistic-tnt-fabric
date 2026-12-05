@@ -9,6 +9,9 @@ object CountryAnthems {
 	/** Country code -> sound event id of its anthem. */
 	val BY_COUNTRY: Map<String, String> = mapOf(
 		"US" to "realistic_tnt:anthem.us",
+		"SU" to "realistic_tnt:anthem.su",
+		"DE" to "realistic_tnt:anthem.de",
+		"BR" to "realistic_tnt:anthem.br",
 	)
 
 	/** Sound event id of the anthem for [countryCode], or null if no anthem is registered for it. */

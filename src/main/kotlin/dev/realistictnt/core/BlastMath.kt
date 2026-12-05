@@ -77,6 +77,12 @@ data class Cover(val kind: CoverKind, val breakTier: Int = -1) {
 	}
 }
 
+data class SuctionTarget(
+	val entityId: Int,
+	var ticksLeft: Int,
+	val perTickImpulse: Double,
+)
+
 data class BlastState(
 	val id: Long,
 	val dimension: String,
@@ -121,6 +127,12 @@ data class BlastState(
 	var airburst: Boolean = false,
 	/** Shock calibration of this blast (live only, not saved). Ordinary TNT keeps [ShockProfile.STANDARD]. */
 	var shock: ShockProfile = ShockProfile.STANDARD,
+	/** When true (e.g. high-altitude RDS-37 airburst), crater excavation, rim piling, slump, and ejecta are skipped. */
+	var noCrater: Boolean = false,
+	/** Blast physics profile ([BlastProfile.STANDARD] or [BlastProfile.THERMOBARIC]). */
+	var profile: BlastProfile = BlastProfile.STANDARD,
+	/** Active inward suction pulls for thermobaric blasts. */
+	val suctions: MutableList<SuctionTarget> = mutableListOf(),
 ) {
 	fun origin(): DoubleArray {
 		val y = ground ?: (center[1] - size.toDouble() * 0.45)
@@ -289,11 +301,15 @@ object BlastMath {
 	fun isWindowGlass(path: String): Boolean =
 		path.endsWith("glass") || path.endsWith("glass_pane")
 
-	fun craterRadius(yieldTnt: Float, tuning: Tuning = BlastConfig.get()): Double {
+	fun craterRadius(
+		yieldTnt: Float,
+		tuning: Tuning = BlastConfig.get(),
+		profile: BlastProfile = BlastProfile.STANDARD,
+	): Double {
 		if (yieldTnt <= 0.0f) return 0.0
 		val raw = BlastConstants.CRATER * cbrt(yieldTnt.toDouble())
 		val floored = if (yieldTnt >= 1.0f) max(raw, BlastConstants.MIN_CRATER_RADIUS) else raw
-		return min(floored, tuning.craterMaxRadius.toDouble())
+		return min(floored * ThermobaricProfile.craterScale(profile), tuning.craterMaxRadius.toDouble())
 	}
 
 	/**
@@ -306,11 +322,19 @@ object BlastMath {
 		return BlastConstants.LEGACY_TSUNAMI_CRATER * cbrt(yieldTnt.toDouble())
 	}
 
-	fun rimReach(yieldTnt: Float, tuning: Tuning = BlastConfig.get()): Double =
-		min(craterRadius(yieldTnt, tuning) * BlastConstants.RIM_REACH, tuning.destructionMaxRadius.toDouble())
+	fun rimReach(
+		yieldTnt: Float,
+		tuning: Tuning = BlastConfig.get(),
+		profile: BlastProfile = BlastProfile.STANDARD,
+	): Double =
+		min(craterRadius(yieldTnt, tuning, profile) * BlastConstants.RIM_REACH, tuning.destructionMaxRadius.toDouble())
 
-	fun scorchEnd(yieldTnt: Float, tuning: Tuning = BlastConfig.get()): Double =
-		min(craterRadius(yieldTnt, tuning) * 1.7, tuning.destructionMaxRadius.toDouble())
+	fun scorchEnd(
+		yieldTnt: Float,
+		tuning: Tuning = BlastConfig.get(),
+		profile: BlastProfile = BlastProfile.STANDARD,
+	): Double =
+		min(craterRadius(yieldTnt, tuning, profile) * 1.7, tuning.destructionMaxRadius.toDouble())
 
 	fun reach(center: DoubleArray, blocks: List<Int3>): Float {
 		var best = 2.0
@@ -516,14 +540,23 @@ object BlastMath {
 		return min(dmg, BlastConstants.SHOCK_DAMAGE_CAP.toDouble()).toFloat()
 	}
 
-	fun shockEffect(dist: Double, yieldTnt: Float, size: Float, tuning: Tuning = BlastConfig.get()): Pair<Float, Double>? {
+	fun shockEffect(
+		dist: Double,
+		yieldTnt: Float,
+		size: Float,
+		tuning: Tuning = BlastConfig.get(),
+		profile: BlastProfile = BlastProfile.STANDARD,
+	): Pair<Float, Double>? {
 		val realRange = unclampedShockRange(yieldTnt, size, tuning)
 		val effectiveRange = min(realRange, tuning.destructionMaxRadius.toDouble())
 		if (dist < 0.0 || dist > effectiveRange || effectiveRange <= 0.0) return null
 		val damage = shockDamage(dist, yieldTnt, effectiveRange)
 		val u = max(0.0, 1.0 - dist / realRange)
 		val y = max(yieldTnt, 1.0f).toDouble()
-		val push = min(BlastConstants.SHOCK_PUSH * u * u * (1.0 + 0.35 * ln(y)), 3.9)
+		val push = min(
+			BlastConstants.SHOCK_PUSH * u * u * (1.0 + 0.35 * ln(y)) * ThermobaricProfile.pushScale(profile),
+			3.9,
+		)
 		return damage to push
 	}
 
@@ -556,13 +589,24 @@ object BlastMath {
 	fun liftsTo(yieldTnt: Float, size: Float, tuning: Tuning = BlastConfig.get()): Double =
 		if (yieldTnt >= tuning.liftYield) liftReach(yieldTnt, size, tuning) else 0.0
 
-	fun fireReach(yieldTnt: Float, size: Float, tuning: Tuning = BlastConfig.get()): Double {
+	fun fireReach(
+		yieldTnt: Float,
+		size: Float,
+		tuning: Tuning = BlastConfig.get(),
+		profile: BlastProfile = BlastProfile.STANDARD,
+	): Double {
 		val wood = pushReach(yieldTnt, size, tuning.breaksAt[BlastConstants.WOOD], tuning)
-		return min(max(craterRadius(yieldTnt, tuning) * BlastConstants.FIRE_REACH, wood * 1.3), tuning.destructionMaxRadius.toDouble())
+		val base = max(craterRadius(yieldTnt, tuning, profile) * BlastConstants.FIRE_REACH, wood * 1.3)
+		return min(base * ThermobaricProfile.fireReachScale(profile), tuning.destructionMaxRadius.toDouble())
 	}
 
-	fun firesTo(yieldTnt: Float, size: Float, tuning: Tuning = BlastConfig.get()): Double =
-		if (tuning.fire && yieldTnt >= BlastConstants.FIRE_YIELD) fireReach(yieldTnt, size, tuning) else 0.0
+	fun firesTo(
+		yieldTnt: Float,
+		size: Float,
+		tuning: Tuning = BlastConfig.get(),
+		profile: BlastProfile = BlastProfile.STANDARD,
+	): Double =
+		if (tuning.fire && yieldTnt >= BlastConstants.FIRE_YIELD) fireReach(yieldTnt, size, tuning, profile) else 0.0
 
 	fun launchVelocity(center: DoubleArray, pos: Int3, power: Double, seed: ULong): DoubleArray {
 		val d0 = pos.x.toDouble() + 0.5 - center[0]
@@ -602,9 +646,10 @@ object BlastMath {
 		seed: ULong,
 		yieldTnt: Float,
 		maxSpeed: Double = BlastConfig.get().maxThrowSpeed,
+		profile: BlastProfile = BlastProfile.STANDARD,
 	): DoubleArray {
 		val base = launchVelocity(center, pos, power, seed)
-		val scale = min(0.45 + 0.18 * cbrt(max(yieldTnt.toDouble(), 1.0)), 1.45)
+		val scale = min(0.45 + 0.18 * cbrt(max(yieldTnt.toDouble(), 1.0)), 1.45) * ThermobaricProfile.pushScale(profile)
 		return doubleArrayOf(
 			(base[0] * scale).coerceIn(-maxSpeed, maxSpeed),
 			max(base[1] * scale, 0.15).coerceIn(-maxSpeed, maxSpeed),
@@ -1159,13 +1204,13 @@ object BlastMath {
 	}
 
 	fun stillDigging(b: BlastState, tuning: Tuning = BlastConfig.get()): Pair<DoubleArray, Double>? {
-		val radius = craterRadius(b.yieldTnt, tuning)
-		val scorched = if (tuning.scorch) scorchEnd(b.yieldTnt, tuning) else 0.0
+		val radius = craterRadius(b.yieldTnt, tuning, b.profile)
+		val scorched = if (tuning.scorch) scorchEnd(b.yieldTnt, tuning, b.profile) else 0.0
 		val lifted = liftsTo(b.yieldTnt, b.size, tuning)
-		val fired = firesTo(b.yieldTnt, b.size, tuning)
-		val rimmed = rimReach(b.yieldTnt, tuning)
-		val dug = b.carved >= radius * 1.1
-		val slumping = radius >= 6.0 && b.slumped < slumpTicks(radius)
+		val fired = firesTo(b.yieldTnt, b.size, tuning, b.profile)
+		val rimmed = if (b.noCrater) 0.0 else rimReach(b.yieldTnt, tuning, b.profile)
+		val dug = b.noCrater || b.carved >= radius * 1.1
+		val slumping = !b.noCrater && radius >= 6.0 && b.slumped < slumpTicks(radius)
 		var landing = 0.0
 		for (imp in b.impacts) {
 			val dx = imp.x - b.center[0]
