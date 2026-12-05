@@ -47,7 +47,7 @@ class TacticalRemoteItem(properties: Properties) : Item(properties) {
 				.withStyle { it.withColor(0x55FF55) }
 		)
 		// Every strike airbursts at the real MOAB fuze height; the old burst-height setting no longer applies.
-		val airburstText = "${OrdnanceSpec.MOAB_BURST_HEIGHT} m above ground (real MOAB fuze)"
+		val airburstText = "${OrdnanceSpec.MOAB_BURST_HEIGHT} m above ground (Ivy Mike fuze)"
 		tooltipAdder.accept(
 			Component.literal("Airburst: $airburstText · Parachute: ${if (state.parachute) "On" else "Off"}")
 				.withStyle { it.withColor(0xAAAAAA) }

@@ -36,7 +36,7 @@ internal object RemoteAccess {
  * [SaveTacticalRemotePayload], as the old screen did. The airburst and burst-height fields are
  * not shown; they are carried through unchanged by using [TacticalRemoteState.copy].
  *
- * Layout (panel pixels, 432 x 264): a bomb info card on the left (x 6..176) with the MOAB texture,
+ * Layout (panel pixels, 432 x 264): a bomb info card on the left (x 6..176) with the Ivy Mike texture,
  * the US flag, the name and the specs; the settings column on the right (x 184..426) with seven
  * 16 px rows on an 18 px pitch from y = 26, then the reset and launch buttons and a footer hint.
  */
@@ -45,7 +45,7 @@ class TacticalRemotePanel(
 	origin: Vec3,
 	facing: Vec3,
 	initial: TacticalRemoteState,
-) : HoloPanel("GBU-43/B MOAB — TACTICAL REMOTE", origin, facing) {
+) : HoloPanel("IVY MIKE — TACTICAL REMOTE", origin, facing) {
 
 	companion object {
 		/** The values a fresh remote starts with. The reset button restores these. */
@@ -149,23 +149,20 @@ class TacticalRemotePanel(
 		flag(ui, 14, 96)
 		ui.text(58, 101, "USA", HoloColors.TEXT)
 
-		ui.text(14, 122, "GBU-43/B MOAB", HoloColors.AMBER, bold = true)
-		ui.text(14, 133, ui.ellipsize("Massive Ordnance Air Blast", 146), HoloColors.DIM)
+		ui.text(14, 122, "Ivy Mike", HoloColors.AMBER, bold = true)
+		ui.text(14, 133, ui.ellipsize("Atomic device", 146), HoloColors.DIM)
 		ui.fill(14, 144, 142, 1, HoloColors.CYAN_DIM)
 
 		val yield = state.effectiveYield().roundToInt()
 		val specs = listOf(
-			"Origin" to "USA (AFRL)",
-			"First test" to "2003, Eglin AFB",
-			"Combat use" to "2017, Afghanistan",
-			"Weight" to "9,800 kg",
-			"Explosive" to "8,500 kg H-6",
-			"Yield" to "~11 t TNT",
-			"Length" to "9.2 m",
-			"Diameter" to "1.03 m",
-			"Guidance" to "GPS/INS",
-			"Delivery" to "MC-130 drop",
-			"In-game" to String.format(Locale.ROOT, "%,d TNT x%.1f", yield, state.powerMult),
+			"Type" to "Thermonuclear",
+			"Country" to "United States",
+			"Test" to "Operation Ivy",
+			"Date" to "1 Nov 1952",
+			"Site" to "Enewetak Atoll",
+			"Real yield" to "10.4 Mt",
+			"Mass" to "~74 t",
+			"In game" to String.format(Locale.ROOT, "%,d TNT x%.1f", yield, state.powerMult),
 		)
 		var sy = 142
 		for ((label, value) in specs) {
@@ -265,7 +262,7 @@ class TacticalRemotePanel(
 		applyState(state)
 		HoloPanelController.close()
 		Minecraft.getInstance().player?.sendOverlayMessage(
-			Component.literal("MOAB armed — aim and right-click to drop")
+			Component.literal("Ivy Mike armed — aim and right-click to drop")
 		)
 	}
 }

@@ -98,13 +98,13 @@ class DetonatorItem(properties: Properties) : Item(properties) {
 			return when (val result = links.toggle(dimension, cell, moabWorth)) {
 				is ToggleResult.Linked -> {
 					writeLinks(stack, links)
-					sp?.sendOverlayMessage(Component.literal("Linked MOAB at ${core.x}, ${core.y}, ${core.z} (${result.total}/${BlastConstants.MAX_LINKS})"))
+					sp?.sendOverlayMessage(Component.literal("Linked Ivy Mike at ${core.x}, ${core.y}, ${core.z} (${result.total}/${BlastConstants.MAX_LINKS})"))
 					level.playSound(null, player.x, player.y, player.z, SoundEvents.NOTE_BLOCK_PLING.value(), SoundSource.PLAYERS, 0.7f, 1.4f)
 					InteractionResult.SUCCESS
 				}
 				is ToggleResult.Unlinked -> {
 					writeLinks(stack, links)
-					sp?.sendOverlayMessage(Component.literal("Unlinked MOAB (${result.total}/${BlastConstants.MAX_LINKS})"))
+					sp?.sendOverlayMessage(Component.literal("Unlinked Ivy Mike (${result.total}/${BlastConstants.MAX_LINKS})"))
 					level.playSound(null, player.x, player.y, player.z, SoundEvents.NOTE_BLOCK_PLING.value(), SoundSource.PLAYERS, 0.7f, 0.8f)
 					InteractionResult.SUCCESS
 				}

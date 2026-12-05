@@ -47,9 +47,9 @@ data class MoabMultiblockOffsets(
 object OrdnanceRegistry {
 	val MOAB = OrdnanceEntry(
 		id = "moab",
-		code = "GBU-43/B",
-		displayName = "MOAB",
-		subtitle = "Mother of All Bombs · Airburst 1.8 m (real MOAB fuze)",
+		code = "IVY MIKE",
+		displayName = "Ivy Mike",
+		subtitle = "Atomic device · Airburst 1.8 m",
 		baseYield = OrdnanceSpec.MOAB_BASE_YIELD,
 		warningBadge = true,
 		defaultKeyLabel = "K",
@@ -64,7 +64,7 @@ object OrdnanceRegistry {
 			id = "moab",
 			outputItemId = "realistic_tnt:moab",
 			titleKey = "block.realistic_tnt.moab",
-			summary = "GBU-43/B MOAB · 11,000 TNT (11 t) · Airburst 1.8 m (real MOAB fuze)",
+			summary = "Ivy Mike atomic device · 11,000 TNT in game · Airburst 1.8 m",
 			ingredients = listOf(
 				IngredientSpec("minecraft:iron_block", 4),
 				IngredientSpec("realistic_tnt:tnt_x1000", 2),
