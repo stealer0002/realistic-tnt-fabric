@@ -105,6 +105,7 @@ object HoloPanelController {
 			close()
 			return
 		}
+		panel.advanceTick()
 		// A vanilla screen (pause menu, chat, inventory) takes the mouse, so the panel does not take input.
 		if (client.gui.screen() != null) {
 			panel.hoveredIndex = -1
@@ -135,6 +136,7 @@ object HoloPanelController {
 	private fun activate(panel: HoloPanel, index: Int, button: Int) {
 		val region = panel.regions.getOrNull(index) ?: return
 		if (!region.enabled) return
+		panel.flash(index)
 		HoloSounds.click()
 		region.onClick(button)
 	}

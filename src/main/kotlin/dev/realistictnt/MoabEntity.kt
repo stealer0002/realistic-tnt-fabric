@@ -270,8 +270,13 @@ class MoabEntity(type: EntityType<MoabEntity>, level: Level) : Entity(type, leve
 	}
 
 	companion object {
-		/** Re-sound the siren every this many ticks while an aerial MOAB falls (6 s). */
-		const val SIREN_INTERVAL_TICKS: Int = 120
+		/**
+		 * Re-sound the siren every this many ticks while an aerial MOAB falls.
+		 * MUST equal the length of assets/realistic_tnt/sounds/moab/siren.ogg in ticks:
+		 * 11.86 s * 20 = 237.2, rounded to 237. The clip is two full wail cycles, so it
+		 * restarts seamlessly on the same pitch phase.
+		 */
+		const val SIREN_INTERVAL_TICKS: Int = 237
 
 		private const val TAG_AERIAL = "Aerial"
 		private const val TAG_PARACHUTE = "Parachute"

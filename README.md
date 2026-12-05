@@ -77,23 +77,24 @@
 <td width="50%" valign="top">
 
 ### 💣 Heavy ordnance: GBU-43/B MOAB
-- **3×1×1 horizontal cradle multiblock** (`realistic_tnt:moab`) with custom 3D model, item icon, and unified ignition (redstone, Flint & Steel, Fire Charge, or Remote Detonator).
-- **3,200 base TNT yield** with **`0.5x–4.0x` tactical power scaling** (`1,600–12,800` TNT) built on the modular ordnance system (`OrdnanceSpec.kt`, `OrdnanceRegistry`).
-- **Aerial drop entity** (`MoabEntity`, `MoabRenderer`) with cradle-free vertical nose-down 3D hull parity (`moab_{nose,core,tail}_air.json`), clean parachute-to-tail rigging, smoke trail, alternating warning siren, and configurable airburst altitude (`0–24m`).
+- **3-block cradle:** place it on the ground and light it with redstone, Flint & Steel, a Fire Charge, a nearby explosion, or a linked Remote Detonator.
+- **3,200 TNT yield,** scalable from **1,600 to 12,800** TNT with the Tactical Remote's power setting (`×0.5` to `×4.0`).
+- **Air-dropped strikes** produce the same ground blast as a placed MOAB, at the impact point. The bomb never detonates in mid-air.
+- **Air-raid siren:** a real siren wails at the target and on the falling bomb, and whenever a placed MOAB is lit. Audible up to about 256 blocks.
 
 </td>
 <td width="50%" valign="top">
 
 ### 🛠️ Bomb Assembly Table & Tactical Remote
-- **Bomb Assembly Table** (`realistic_tnt:bomb_assembly_table`): survival crafting station with a Shooting Star-style blueprint UI (`BombAssemblyScreen`) to assemble the **MOAB** and **Tactical Remote**.
-- **Tactical Remote** (`realistic_tnt:tactical_remote`): press **`[K]`** (even when carried in inventory) or `Shift+Right-Click` to open the floating **Tactical Control** UI (`TacticalRemoteScreen`) with **Airburst**, **Parachute Drop**, and **Warning Siren** toggles, **Power** / **Burst Height** / **Drop Speed** sliders, plus the **`Configuration >`** panel (**Drop Altitude** `32–160m`, **Strike Range** `64–320m`, **Cooldown** `0.0–10.0s`, in-screen **Menu Keybind** rebinding, **Standard / Impact / Overkill** quick presets, and **Reset Defaults**).
-- **Configurable crosshair strike:** `Right-Click` (or click **Launch Strike at Crosshair**) calls an aerial MOAB drop onto any block or fluid surface up to `64–320m` away (default `192m`) with Creative & Survival inventory sync persistence.
+- **Bomb Assembly Table:** crafted from iron ingots, redstone, a crafting table and iron blocks. Right-click it to open a floating panel with both recipes, your have/need counts, and ASSEMBLE buttons.
+- **Tactical Remote:** Shift+right-click (or **K**) opens a floating control panel in front of you. Aim at a row and left-click or right-click to adjust it. Settings include parachute, siren, power, drop speed, drop altitude, strike range and cooldown.
+- **Right-click to strike:** calls a MOAB onto the block you aim at, within strike range (`64–320` blocks, default `192`).
 
 </td>
 </tr>
 </table>
 
-See [docs/README-0.1.4.md](docs/README-0.1.4.md) for the full 0.1.4 ordnance specifications, recipes, and Minecraft 26.3 Vanilla & Iris+Bliss QA verification results.
+See [docs/README-0.1.4.md](docs/README-0.1.4.md) for the 0.1.4 release notes: ordnance details, recipes, and menu controls.
 
 ---
 

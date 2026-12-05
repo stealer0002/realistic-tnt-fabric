@@ -1,10 +1,14 @@
 package dev.realistictnt.client.holo
 
 import com.mojang.blaze3d.vertex.PoseStack
+import com.mojang.blaze3d.vertex.VertexConsumer
 import net.minecraft.client.gui.Font
 import net.minecraft.client.multiplayer.ClientLevel
 import net.minecraft.client.Minecraft
 import net.minecraft.client.renderer.SubmitNodeCollector
+import net.minecraft.client.renderer.rendertype.RenderTypes
+import net.minecraft.client.renderer.texture.OverlayTexture
+import net.minecraft.resources.Identifier
 import net.minecraft.client.resources.sounds.SimpleSoundInstance
 import net.minecraft.sounds.SoundEvents
 import net.minecraft.util.LightCoordsUtil
@@ -17,20 +21,25 @@ import kotlin.math.atan2
 import kotlin.math.roundToInt
 
 /**
- * Geometry of every holographic panel. One panel pixel is 1/160 of a block, so a 288 x 208 px
- * panel is 1.8 x 1.3 blocks. Panel-local coordinates are pixels with the origin at the top-left
+ * Geometry of every holographic panel. One panel pixel is 1/128 of a block, so a 288 x 216 px
+ * panel is 2.25 x 1.69 blocks. Panel-local coordinates are pixels with the origin at the top-left
  * corner and y pointing down.
  */
 object HoloLayout {
 	const val WIDTH_PX = 288
-	const val HEIGHT_PX = 208
-	val PX_BLOCKS: Float = 1.0f / 160.0f
+	const val HEIGHT_PX = 216
+	val PX_BLOCKS: Float = 1.0f / 128.0f
 	val WIDTH_BLOCKS: Float = WIDTH_PX * PX_BLOCKS
 	val HEIGHT_BLOCKS: Float = HEIGHT_PX * PX_BLOCKS
 	const val OPEN_DISTANCE = 2.2
 	const val MIN_OPEN_DISTANCE = 1.2
 	const val MAX_OPEN_RANGE = 6.0
 	const val MAX_HIT_DISTANCE = 10.0f
+	/** Open animation: scale and alpha go from the start value to 1 over this many client ticks. */
+	const val OPEN_TICKS = 4f
+	const val OPEN_SCALE_FROM = 0.85f
+	/** A click flashes the region it hit for this many client ticks. */
+	const val FLASH_TICKS = 4L
 }
 
 /** Colours used by the panels. Values with an alpha of 0x80 or more are negative as Int, hence toInt(). */
@@ -42,15 +51,19 @@ object HoloColors {
 	val CYAN_DIM = 0x8038E0FF.toInt()
 	val AMBER = 0xFFFFB13B.toInt()
 	val TEXT = 0xFFE4F6FF.toInt()
-	val DIM = 0xFF7F95A6.toInt()
+	val DIM = 0xFF8FA5B6.toInt()
 	val GREEN = 0xFF57F59A.toInt()
 	val RED = 0xFFFF6565.toInt()
 	val EDGE = 0xFF2D4A5C.toInt()
 	val BTN = 0xE0183A4D.toInt()
 	val BTN_RED = 0xE0B02A2A.toInt()
 	val BTN_ORANGE = 0xE0B5651D.toInt()
+	val BTN_CONFIRM = 0xE04A3010.toInt()
 	val BTN_DISABLED = 0xA0283038.toInt()
 	val ROW_HOT = 0x6038E0FF.toInt()
+	val ROW_FLASH = 0xC0A8F0FF.toInt()
+	/** Hover outline: bright white, so the hovered region stands out from the cyan frame. */
+	val HOVER = 0xFFFFFFFF.toInt()
 	val CURSOR = 0xFFFFFFFF.toInt()
 
 	fun brighten(color: Int, amount: Float): Int {
@@ -72,6 +85,8 @@ class HoloRegion(
 	val w: Int,
 	val h: Int,
 	val enabled: Boolean,
+	/** Stable name used by the QA harness to find the region. */
+	val label: String,
 	val onClick: (Int) -> Unit,
 ) {
 	fun contains(px: Float, py: Float): Boolean =
@@ -98,13 +113,41 @@ abstract class HoloPanel(val title: String, val origin: Vec3, facing: Vec3) {
 	/** Index into [regions] of the region under the crosshair, or -1. */
 	var hoveredIndex: Int = -1
 
+	/** Client ticks since the panel opened. Drives the open animation and timed UI state. */
+	var tick: Long = 0L
+		private set
+
+	private var flashIndex: Int = -1
+	private var flashUntil: Long = 0L
+
+	/** Panel size in panel pixels. Panels that need more room override these. */
+	open val widthPx: Int get() = HoloLayout.WIDTH_PX
+	open val heightPx: Int get() = HoloLayout.HEIGHT_PX
+
 	/** Draws the panel and registers regions. The caller clears [regions] first. */
 	abstract fun build(ui: HoloUi)
 
 	/** Extra validity check, called every tick. Return false to close the panel. */
 	open fun stillValid(level: ClientLevel): Boolean = true
 
+	/** Called once per client tick while the panel is open, after [tick] has advanced. */
+	open fun onTick() {}
+
 	open fun onClose() {}
+
+	/** Advances [tick] and runs [onTick]. Called by the controller once per client tick. */
+	fun advanceTick() {
+		tick++
+		onTick()
+	}
+
+	/** Starts the click flash on region [index]. */
+	fun flash(index: Int) {
+		flashIndex = index
+		flashUntil = tick + HoloLayout.FLASH_TICKS
+	}
+
+	fun isFlashing(index: Int): Boolean = index == flashIndex && tick < flashUntil
 
 	/**
 	 * Panel-local to world transform, expressed relative to [ref] (the camera position when
@@ -114,7 +157,7 @@ abstract class HoloPanel(val title: String, val origin: Vec3, facing: Vec3) {
 	fun worldMatrix(ref: Vec3): Matrix4f = Matrix4f()
 		.translate((origin.x - ref.x).toFloat(), (origin.y - ref.y).toFloat(), (origin.z - ref.z).toFloat())
 		.rotateY(yaw)
-		.translate(-HoloLayout.WIDTH_BLOCKS / 2f, HoloLayout.HEIGHT_BLOCKS / 2f, 0f)
+		.translate(-widthPx * HoloLayout.PX_BLOCKS / 2f, heightPx * HoloLayout.PX_BLOCKS / 2f, 0f)
 		.scale(HoloLayout.PX_BLOCKS, -HoloLayout.PX_BLOCKS, HoloLayout.PX_BLOCKS)
 
 	/**
@@ -138,7 +181,7 @@ abstract class HoloPanel(val title: String, val origin: Vec3, facing: Vec3) {
 		if (t <= 0f || t > HoloLayout.MAX_HIT_DISTANCE) return null
 		val px = a.x + t * (b.x - a.x)
 		val py = a.y + t * (b.y - a.y)
-		if (px < 0f || px > HoloLayout.WIDTH_PX || py < 0f || py > HoloLayout.HEIGHT_PX) return null
+		if (px < 0f || px > widthPx || py < 0f || py > heightPx) return null
 		return HoloHit(px, py, t)
 	}
 
@@ -149,8 +192,11 @@ abstract class HoloPanel(val title: String, val origin: Vec3, facing: Vec3) {
 		return -1
 	}
 
-	fun addRegion(x: Int, y: Int, w: Int, h: Int, enabled: Boolean, onClick: (Int) -> Unit): Int {
-		regions.add(HoloRegion(x, y, w, h, enabled, onClick))
+	/** Index of the region registered with [label] in the last build, or -1. */
+	fun findRegion(label: String): Int = regions.indexOfFirst { it.label == label }
+
+	fun addRegion(x: Int, y: Int, w: Int, h: Int, enabled: Boolean, label: String, onClick: (Int) -> Unit): Int {
+		regions.add(HoloRegion(x, y, w, h, enabled, label, onClick))
 		return regions.size - 1
 	}
 }
@@ -159,16 +205,24 @@ abstract class HoloPanel(val title: String, val origin: Vec3, facing: Vec3) {
  * Immediate-mode drawing helper for a panel. All primitives are submitted through the level's
  * [SubmitNodeCollector], using the same text-background and text pipelines as vanilla world text,
  * so they are depth-tested and full-bright. Layers are separated by a small push toward the viewer.
+ * [alpha] (0..1) fades everything drawn through this helper, used by the open animation.
  */
 class HoloUi(
 	private val panel: HoloPanel,
 	private val font: Font,
 	private val pose: PoseStack,
 	private val submit: SubmitNodeCollector,
+	private val alpha: Float = 1f,
 ) {
 	enum class Align { LEFT, CENTER, RIGHT }
 
 	fun width(s: String): Int = font.width(s)
+
+	private fun tint(color: Int): Int {
+		if (alpha >= 1f) return color
+		val a = ((color ushr 24) * alpha).roundToInt().coerceIn(0, 255)
+		return (a shl 24) or (color and 0xFFFFFF)
+	}
 
 	fun fill(x: Int, y: Int, w: Int, h: Int, color: Int, z: Float = Z_FILL) {
 		if (w <= 0 || h <= 0) return
@@ -177,7 +231,7 @@ class HoloUi(
 		submit.submitTextBackground(
 			pose,
 			x.toFloat(), y.toFloat(), (x + w).toFloat(), (y + h).toFloat(),
-			color,
+			tint(color),
 			Font.DisplayMode.NORMAL,
 			LightCoordsUtil.FULL_BRIGHT,
 		)
@@ -191,24 +245,30 @@ class HoloUi(
 		fill(x + w - t, y, t, h, color, z)
 	}
 
-	fun text(x: Int, y: Int, s: String, color: Int, align: Align = Align.LEFT) {
+	/** Text with a drop shadow for contrast on bright skies. [bold] draws it twice, 1 px apart. */
+	fun text(x: Int, y: Int, s: String, color: Int, align: Align = Align.LEFT, bold: Boolean = false) {
 		val w = font.width(s)
 		val dx = when (align) {
 			Align.LEFT -> 0
 			Align.CENTER -> -w / 2
 			Align.RIGHT -> -w
 		}
+		drawText(x + dx, y, s, color)
+		if (bold) drawText(x + dx + 1, y, s, color)
+	}
+
+	private fun drawText(x: Int, y: Int, s: String, color: Int) {
 		pose.pushPose()
 		pose.translate(0f, 0f, Z_TEXT)
 		submit.submitText(
 			pose,
-			(x + dx).toFloat(),
+			x.toFloat(),
 			y.toFloat(),
 			net.minecraft.network.chat.Component.literal(s).visualOrderText,
-			false,
+			true,
 			Font.DisplayMode.NORMAL,
 			LightCoordsUtil.FULL_BRIGHT,
-			color,
+			tint(color),
 			0,
 			0,
 		)
@@ -224,8 +284,8 @@ class HoloUi(
 
 	/** Standard panel chrome: background, border, title bar, and the [X] close button. */
 	fun frame(title: String) {
-		val w = HoloLayout.WIDTH_PX
-		val h = HoloLayout.HEIGHT_PX
+		val w = panel.widthPx
+		val h = panel.heightPx
 		fill(0, 0, w, h, HoloColors.BG, 0f)
 		frameRect(0, 0, w, h, 1, HoloColors.CYAN, 0f)
 		// Corner brackets give it a HUD look.
@@ -236,18 +296,29 @@ class HoloUi(
 		fill(1, 1, w - 2, 20, HoloColors.HEADER_BG, Z_ROW)
 		text(10, 7, title, HoloColors.AMBER)
 		fill(1, 21, w - 2, 1, HoloColors.CYAN_DIM)
-		button(w - 21, 4, 16, 14, "X", HoloColors.BTN_RED) { HoloPanelController.close() }
+		button(w - 21, 4, 16, 14, "X", HoloColors.BTN_RED, id = "close") { HoloPanelController.close() }
 	}
 
-	/** A row region with a hover highlight. Click handlers receive the mouse button. */
-	fun row(x: Int, y: Int, w: Int, h: Int, onClick: (Int) -> Unit) {
-		val idx = panel.addRegion(x, y, w, h, true, onClick)
-		if (idx == panel.hoveredIndex) {
+	/**
+	 * A row region with a hover highlight: a tinted fill and a bright 1 px outline. A flashing row
+	 * (just clicked) is drawn with a brighter fill for [HoloLayout.FLASH_TICKS] ticks.
+	 * Click handlers receive the mouse button.
+	 */
+	fun row(x: Int, y: Int, w: Int, h: Int, id: String, onClick: (Int) -> Unit) {
+		val idx = panel.addRegion(x, y, w, h, true, id, onClick)
+		val hot = idx == panel.hoveredIndex
+		if (panel.isFlashing(idx)) {
+			fill(x, y, w, h, HoloColors.ROW_FLASH, Z_ROW)
+		} else if (hot) {
 			fill(x, y, w, h, HoloColors.ROW_HOT, Z_ROW)
-			frameRect(x, y, w, h, 1, HoloColors.CYAN, Z_ROW)
 		}
+		if (hot) frameRect(x, y, w, h, 1, HoloColors.HOVER, Z_HOVER)
 	}
 
+	/**
+	 * A button. Hover brightens the fill and draws a bright outline. A disabled button is grey and
+	 * ignores clicks. [id] is the region name used by the QA harness (defaults to [label]).
+	 */
 	fun button(
 		x: Int,
 		y: Int,
@@ -256,18 +327,54 @@ class HoloUi(
 		label: String,
 		base: Int,
 		enabled: Boolean = true,
+		id: String = "",
+		textColor: Int = HoloColors.TEXT,
+		bold: Boolean = false,
 		onClick: (Int) -> Unit,
 	) {
-		val idx = panel.addRegion(x, y, w, h, enabled, onClick)
+		val idx = panel.addRegion(x, y, w, h, enabled, id.ifEmpty { label }, onClick)
 		val hot = enabled && idx == panel.hoveredIndex
 		val fillColor = when {
 			!enabled -> HoloColors.BTN_DISABLED
+			panel.isFlashing(idx) -> HoloColors.brighten(base, 0.6f)
 			hot -> HoloColors.brighten(base, 0.3f)
 			else -> base
 		}
 		fill(x, y, w, h, fillColor)
-		frameRect(x, y, w, h, 1, if (hot) HoloColors.CYAN else HoloColors.EDGE)
-		text(x + w / 2, y + (h - 9) / 2 + 1, label, if (enabled) HoloColors.TEXT else HoloColors.DIM, Align.CENTER)
+		frameRect(x, y, w, h, 1, HoloColors.EDGE)
+		if (hot) frameRect(x, y, w, h, 1, HoloColors.HOVER, Z_HOVER)
+		val color = if (enabled) textColor else HoloColors.DIM
+		text(x + w / 2, y + (h - 9) / 2 + 1, label, color, Align.CENTER, bold)
+	}
+
+	/**
+	 * A full-bright textured quad covering (x, y, w, h) in panel pixels. [texture] is a full path such
+	 * as textures/gui/moab_thumb.png. Drawn through a cutout entity render type, so it is depth-tested.
+	 */
+	fun image(x: Int, y: Int, w: Int, h: Int, texture: Identifier) {
+		val color = tint(0xFFFFFFFF.toInt())
+		pose.pushPose()
+		pose.translate(0f, 0f, Z_HOVER)
+		submit.submitCustomGeometry(pose, RenderTypes.entityCutout(texture)) { p, vc ->
+			val x0 = x.toFloat()
+			val y0 = y.toFloat()
+			val x1 = (x + w).toFloat()
+			val y1 = (y + h).toFloat()
+			imageVertex(vc, p, x0, y0, 0f, 0f, color)
+			imageVertex(vc, p, x0, y1, 0f, 1f, color)
+			imageVertex(vc, p, x1, y1, 1f, 1f, color)
+			imageVertex(vc, p, x1, y0, 1f, 0f, color)
+		}
+		pose.popPose()
+	}
+
+	private fun imageVertex(vc: VertexConsumer, p: PoseStack.Pose, x: Float, y: Float, u: Float, v: Float, color: Int) {
+		vc.addVertex(p, x, y, 0f)
+			.setColor(color)
+			.setUv(u, v)
+			.setOverlay(OverlayTexture.NO_OVERLAY)
+			.setLight(LightCoordsUtil.FULL_BRIGHT)
+			.setNormal(p, 0f, 0f, 1f)
 	}
 
 	fun cursor(x: Float, y: Float) {
@@ -280,6 +387,7 @@ class HoloUi(
 	companion object {
 		const val Z_ROW = 0.1f
 		const val Z_FILL = 0.2f
+		const val Z_HOVER = 0.3f
 		const val Z_TEXT = 0.4f
 		const val Z_CURSOR = 0.6f
 	}
