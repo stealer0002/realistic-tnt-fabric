@@ -1,0 +1,187 @@
+package dev.realistictnt
+
+import dev.realistictnt.core.OrdnanceRegistry
+import dev.realistictnt.core.TacticalRemoteState
+import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking
+import net.minecraft.core.component.DataComponents
+import net.minecraft.nbt.CompoundTag
+import net.minecraft.network.chat.Component
+import net.minecraft.server.level.ServerLevel
+import net.minecraft.server.level.ServerPlayer
+import net.minecraft.sounds.SoundEvents
+import net.minecraft.sounds.SoundSource
+import net.minecraft.world.InteractionHand
+import net.minecraft.world.InteractionResult
+import net.minecraft.world.entity.player.Player
+import net.minecraft.world.item.Item
+import net.minecraft.world.item.ItemStack
+import net.minecraft.world.item.TooltipFlag
+import net.minecraft.world.item.component.CustomData
+import net.minecraft.world.item.component.TooltipDisplay
+import net.minecraft.world.level.Level
+import net.minecraft.world.phys.HitResult
+import java.util.Locale
+import java.util.function.Consumer
+import kotlin.math.floor
+
+class TacticalRemoteItem(properties: Properties) : Item(properties) {
+
+	@Suppress("OVERRIDE_DEPRECATION")
+	override fun appendHoverText(
+		stack: ItemStack,
+		context: TooltipContext,
+		tooltipDisplay: TooltipDisplay,
+		tooltipAdder: Consumer<Component>,
+		flag: TooltipFlag,
+	) {
+		val state = readState(stack)
+		val entry = state.selectedEntry()
+		tooltipAdder.accept(
+			Component.literal("Ordnance: ${entry.code} ${entry.displayName}")
+				.withStyle { it.withColor(0xFFAA00) }
+		)
+		tooltipAdder.accept(
+			Component.literal("Power: ${formatMult(state.powerMult)}x (${state.effectiveYield().toInt()} TNT)")
+				.withStyle { it.withColor(0x55FF55) }
+		)
+		val airburstText = if (state.airburst) "${state.burstHeight}m above ground" else "Off (Impact)"
+		tooltipAdder.accept(
+			Component.literal("Airburst: $airburstText · Parachute: ${if (state.parachute) "On" else "Off"}")
+				.withStyle { it.withColor(0xAAAAAA) }
+		)
+		tooltipAdder.accept(
+			Component.literal("Shift+Click / [${entry.defaultKeyLabel}] to configure or launch")
+				.withStyle { it.withColor(0x666666) }
+		)
+	}
+
+	override fun use(level: Level, player: Player, hand: InteractionHand): InteractionResult {
+		val stack = player.getItemInHand(hand)
+		if (level !is ServerLevel) {
+			return InteractionResult.SUCCESS
+		}
+		val sp = player as? ServerPlayer ?: return InteractionResult.FAIL
+		if (player.isShiftKeyDown) {
+			ServerPlayNetworking.send(sp, OpenTacticalRemotePayload(hand == InteractionHand.OFF_HAND))
+			return InteractionResult.SUCCESS
+		}
+		return if (fireStrike(sp, stack)) InteractionResult.SUCCESS else InteractionResult.FAIL
+	}
+
+	companion object {
+		private const val REMOTE_TAG_KEY = "realistic_tnt_remote"
+		private const val KEY_SELECTED_ID = "selected_id"
+		private const val KEY_AIRBURST = "airburst"
+		private const val KEY_PARACHUTE = "parachute"
+		private const val KEY_SIREN = "siren"
+		private const val KEY_POWER_MULT = "power_mult"
+		private const val KEY_BURST_HEIGHT = "burst_height"
+		private const val KEY_DROP_SPEED = "drop_speed"
+
+		private const val STRIKE_RANGE = 192.0
+		private const val DROP_ALTITUDE_OFFSET = 96.0
+		private const val STRIKE_COOLDOWN_TICKS = 20
+
+		fun readState(stack: ItemStack): TacticalRemoteState {
+			val customData = stack.get(DataComponents.CUSTOM_DATA) ?: return TacticalRemoteState()
+			val root = customData.copyTag()
+			val tag = root.getCompound(REMOTE_TAG_KEY).orElse(null) ?: return TacticalRemoteState()
+			return TacticalRemoteState(
+				selectedId = tag.getStringOr(KEY_SELECTED_ID, OrdnanceRegistry.MOAB.id),
+				airburst = tag.getBooleanOr(KEY_AIRBURST, true),
+				parachute = tag.getBooleanOr(KEY_PARACHUTE, true),
+				siren = tag.getBooleanOr(KEY_SIREN, true),
+				powerMult = tag.getFloatOr(KEY_POWER_MULT, 1.0f),
+				burstHeight = tag.getIntOr(KEY_BURST_HEIGHT, 10),
+				dropSpeed = tag.getFloatOr(KEY_DROP_SPEED, 1.0f),
+			).sanitized()
+		}
+
+		fun writeState(stack: ItemStack, state: TacticalRemoteState) {
+			val clean = state.sanitized()
+			val root = stack.get(DataComponents.CUSTOM_DATA)?.copyTag() ?: CompoundTag()
+			val tag = CompoundTag().apply {
+				putString(KEY_SELECTED_ID, clean.selectedId)
+				putBoolean(KEY_AIRBURST, clean.airburst)
+				putBoolean(KEY_PARACHUTE, clean.parachute)
+				putBoolean(KEY_SIREN, clean.siren)
+				putFloat(KEY_POWER_MULT, clean.powerMult)
+				putInt(KEY_BURST_HEIGHT, clean.burstHeight)
+				putFloat(KEY_DROP_SPEED, clean.dropSpeed)
+			}
+			root.put(REMOTE_TAG_KEY, tag)
+			stack.set(DataComponents.CUSTOM_DATA, CustomData.of(root))
+		}
+
+		fun fireStrike(player: ServerPlayer, stack: ItemStack): Boolean {
+			if (player.cooldowns.isOnCooldown(stack)) {
+				return false
+			}
+			val level = player.level()
+			val hit = player.pick(STRIKE_RANGE, 0.0f, true)
+			if (hit.type == HitResult.Type.MISS) {
+				player.sendOverlayMessage(
+					Component.literal("No target in range (max 192m)")
+						.withStyle { it.withColor(0xFF5555) }
+				)
+				level.playSound(null, player.x, player.y, player.z, SoundEvents.UI_BUTTON_CLICK.value(), SoundSource.PLAYERS, 0.6f, 0.6f)
+				return false
+			}
+
+			val target = hit.location
+			val chunkX = floor(target.x).toInt() shr 4
+			val chunkZ = floor(target.z).toInt() shr 4
+			if (level.chunkSource.getChunkNow(chunkX, chunkZ) == null) {
+				player.sendOverlayMessage(
+					Component.literal("Target chunk is not loaded")
+						.withStyle { it.withColor(0xFF5555) }
+				)
+				return false
+			}
+
+			val state = readState(stack).sanitized()
+			val entry = state.selectedEntry()
+			val minY = (level.minY + 4).toDouble()
+			val maxY = (level.maxY - 4).toDouble().coerceAtLeast(minY)
+			val spawnY = (target.y + DROP_ALTITUDE_OFFSET).coerceIn(minY, maxY)
+
+			val moab = MoabEntity(level, target.x, spawnY, target.z).apply {
+				ordnanceId = entry.id
+				setAerial(true)
+				setParachute(state.parachute)
+				siren = state.siren
+				airburst = state.airburst
+				burstHeight = state.burstHeight
+				dropSpeed = state.dropSpeed
+				setPowerMult(state.powerMult)
+				setBombYaw(player.yRot)
+				setFuse(400)
+			}
+			if (!level.addFreshEntity(moab)) {
+				return false
+			}
+
+			player.cooldowns.addCooldown(stack, STRIKE_COOLDOWN_TICKS)
+			level.playSound(
+				null,
+				player.x,
+				player.y,
+				player.z,
+				SoundEvents.BEACON_ACTIVATE,
+				SoundSource.PLAYERS,
+				0.85f,
+				1.4f,
+			)
+			val modeLabel = if (state.airburst) "Airburst +${state.burstHeight}m" else "Impact"
+			player.sendOverlayMessage(
+				Component.literal(
+					"${entry.code} ${entry.displayName} inbound (${target.x.toInt()}, ${target.y.toInt()}, ${target.z.toInt()}) · $modeLabel · ${formatMult(state.powerMult)}x"
+				).withStyle { it.withColor(0xFFAA00) }
+			)
+			return true
+		}
+
+		private fun formatMult(value: Float): String =
+			String.format(Locale.ROOT, "%.1f", value)
+	}
+}

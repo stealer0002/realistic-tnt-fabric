@@ -6,6 +6,7 @@ import dev.realistictnt.core.BlastMath
 import dev.realistictnt.core.DetonatorLinks
 import dev.realistictnt.core.Int2
 import dev.realistictnt.core.Int3
+import dev.realistictnt.core.OrdnanceRegistry
 import dev.realistictnt.core.ToggleResult
 import net.minecraft.core.BlockPos
 import net.minecraft.core.component.DataComponents
@@ -75,10 +76,44 @@ class DetonatorItem(properties: Properties) : Item(properties) {
 		val level = context.level
 		val pos = context.clickedPos
 		val player = context.player ?: return InteractionResult.FAIL
+		val clickedState = level.getBlockState(pos)
 		if (level !is ServerLevel) {
-			val blockName = level.getBlockState(pos).block
+			if (clickedState.`is`(ModContent.MOAB)) {
+				return InteractionResult.SUCCESS
+			}
+			val blockName = clickedState.block
 			val key = net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(blockName).toString()
 			return if (BlastMath.tntWorth(key) != null) InteractionResult.SUCCESS else InteractionResult.FAIL
+		}
+
+		val stack = context.itemInHand
+		val links = readLinks(stack)
+		val dimension = WorldOps.dimensionId(level)
+		val sp = player as? ServerPlayer
+
+		if (clickedState.`is`(ModContent.MOAB)) {
+			val core = MoabBlock.corePos(pos, clickedState)
+			val cell = Int3(core.x, core.y, core.z)
+			val moabWorth = OrdnanceRegistry.MOAB.baseYield.toLong()
+			return when (val result = links.toggle(dimension, cell, moabWorth)) {
+				is ToggleResult.Linked -> {
+					writeLinks(stack, links)
+					sp?.sendOverlayMessage(Component.literal("Linked MOAB at ${core.x}, ${core.y}, ${core.z} (${result.total}/${BlastConstants.MAX_LINKS})"))
+					level.playSound(null, player.x, player.y, player.z, SoundEvents.NOTE_BLOCK_PLING.value(), SoundSource.PLAYERS, 0.7f, 1.4f)
+					InteractionResult.SUCCESS
+				}
+				is ToggleResult.Unlinked -> {
+					writeLinks(stack, links)
+					sp?.sendOverlayMessage(Component.literal("Unlinked MOAB (${result.total}/${BlastConstants.MAX_LINKS})"))
+					level.playSound(null, player.x, player.y, player.z, SoundEvents.NOTE_BLOCK_PLING.value(), SoundSource.PLAYERS, 0.7f, 0.8f)
+					InteractionResult.SUCCESS
+				}
+				is ToggleResult.Full -> {
+					sp?.sendOverlayMessage(Component.literal("Detonator full (${result.max}/${result.max})"))
+					level.playSound(null, player.x, player.y, player.z, SoundEvents.NOTE_BLOCK_PLING.value(), SoundSource.PLAYERS, 0.6f, 0.5f)
+					InteractionResult.FAIL
+				}
+			}
 		}
 
 		val name = WorldOps.blockName(level, pos.x, pos.y, pos.z)
@@ -89,10 +124,6 @@ class DetonatorItem(properties: Properties) : Item(properties) {
 		}
 		val effectiveYield = BlastMath.massOf(cluster, clusterWorth, cell, blockWorth)
 			.coerceAtMost(BlastConstants.MAX_YIELD.toLong())
-		val dimension = WorldOps.dimensionId(level)
-		val stack = context.itemInHand
-		val links = readLinks(stack)
-		val sp = player as? ServerPlayer
 
 		return when (val result = links.toggle(dimension, cell, effectiveYield)) {
 			is ToggleResult.Linked -> {
@@ -152,6 +183,19 @@ class DetonatorItem(properties: Properties) : Item(properties) {
 			val tempHeld = FuseController.ensureChunkLoadedForRemote(targetLevel, chunk)
 			try {
 				val state = WorldOps.blockState(targetLevel, pos.x, pos.y, pos.z)
+				if (state != null && state.`is`(ModContent.MOAB)) {
+					val moab = MoabBlock.ignite(
+						targetLevel,
+						BlockPos(pos.x, pos.y, pos.z),
+						fuseTicks = BlastConstants.DETONATOR_FUSE_TICKS,
+					)
+					if (moab != null) {
+						lit++
+					} else {
+						unloaded++
+					}
+					continue
+				}
 				val name = state?.let { WorldOps.blockName(it) } ?: ""
 				val worth = BlastMath.tntWorth(name)
 				if (worth == null || state == null) {

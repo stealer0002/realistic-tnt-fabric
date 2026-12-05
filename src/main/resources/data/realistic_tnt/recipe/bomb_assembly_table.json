@@ -1,0 +1,19 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "key": {
+    "I": "minecraft:iron_ingot",
+    "C": "minecraft:crafting_table",
+    "R": "minecraft:redstone",
+    "B": "minecraft:iron_block"
+  },
+  "pattern": [
+    "III",
+    "RCR",
+    "B B"
+  ],
+  "result": {
+    "id": "realistic_tnt:bomb_assembly_table",
+    "count": 1
+  }
+}

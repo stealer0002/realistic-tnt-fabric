@@ -5,7 +5,7 @@
 <h1 align="center">Realistic TNT</h1>
 
 <p align="center">
-  <b>Progressive craters · synced shockwaves · mushroom clouds · real-water tsunamis · TNT up to x1,000,000</b><br/>
+  <b>Progressive craters · synced shockwaves · mushroom clouds · real-water tsunamis · GBU-43/B MOAB · TNT up to x1,000,000</b><br/>
   A Fabric mod for Minecraft Java Edition that keeps megablasts smooth at 20 TPS.
 </p>
 
@@ -66,14 +66,34 @@
 <td width="50%" valign="top">
 
 ### 📡 Tactical remote detonator
-- Link up to **64 TNT** and set them off from **any distance**.
+- Link up to **64 TNT** (or a placed **GBU-43/B MOAB**) and set them off from **any distance**.
 - Animated GPS antenna with **distance and lethality LEDs**.
 - Tactical HUD that accounts for difficulty, health, fall, fire and rim danger.
 - Big stacks stretch their fuse, with a live action-bar countdown and chunk-holding tickets.
 
 </td>
 </tr>
+<tr>
+<td width="50%" valign="top">
+
+### 💣 Heavy ordnance: GBU-43/B MOAB
+- **3×1×1 horizontal cradle multiblock** (`realistic_tnt:moab`) with custom 3D model, item icon, and unified ignition (redstone, Flint & Steel, Fire Charge, or Remote Detonator).
+- **3,200 base TNT yield** with **`0.5x–4.0x` tactical power scaling** (`1,600–12,800` TNT) built on the modular ordnance system (`OrdnanceSpec.kt`, `OrdnanceRegistry`).
+- **Aerial drop entity** (`MoabEntity`) with nose-down 3D rendering, swaying parachute canopy, smoke trail, alternating warning siren, and configurable airburst altitude (`0–24m`).
+
+</td>
+<td width="50%" valign="top">
+
+### 🛠️ Bomb Assembly Table & Tactical Remote
+- **Bomb Assembly Table** (`realistic_tnt:bomb_assembly_table`): survival crafting station with a Shooting Star-style blueprint UI (`BombAssemblyScreen`) to assemble the **MOAB** and **Tactical Remote**.
+- **Tactical Remote** (`realistic_tnt:tactical_remote`): press **`[K]`** or `Shift+Right-Click` to open the floating **Tactical Control** UI (`TacticalRemoteScreen`) with **Airburst**, **Parachute Drop**, and **Warning Siren** toggles plus **Power**, **Burst Height**, and **Drop Speed** sliders.
+- **192m crosshair strike:** `Right-Click` (or click **Launch Strike at Crosshair**) calls an aerial MOAB drop onto any block or fluid surface up to 192 blocks away.
+
+</td>
+</tr>
 </table>
+
+See [docs/README-0.1.4.md](docs/README-0.1.4.md) for the full 0.1.4 ordnance specifications, recipes, and Minecraft 26.3 Vanilla & Iris+Bliss QA verification results.
 
 ---
 

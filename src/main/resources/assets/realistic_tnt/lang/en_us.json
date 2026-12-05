@@ -7,5 +7,11 @@
   "block.realistic_tnt.tnt_x100000": "TNT x100,000",
   "block.realistic_tnt.tnt_x1000000": "TNT x1,000,000",
   "item.realistic_tnt.detonator": "Remote Detonator",
-  "itemGroup.realistic_tnt.tnt": "Realistic TNT"
+  "itemGroup.realistic_tnt.tnt": "Realistic TNT",
+  "block.realistic_tnt.moab": "GBU-43/B MOAB",
+  "block.realistic_tnt.bomb_assembly_table": "Bomb Assembly Table",
+  "item.realistic_tnt.tactical_remote": "Tactical Remote",
+  "entity.realistic_tnt.moab": "GBU-43/B MOAB",
+  "key.realistic_tnt.tactical_menu": "Tactical Menu",
+  "key.category.realistic_tnt": "Realistic TNT"
 }

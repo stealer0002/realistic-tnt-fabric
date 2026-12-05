@@ -1,12 +1,24 @@
 package dev.realistictnt
 
+import dev.realistictnt.core.OrdnanceRegistry
+import dev.realistictnt.core.TacticalRemoteState
 import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking
+import net.minecraft.core.BlockPos
+import net.minecraft.core.registries.BuiltInRegistries
 import net.minecraft.network.RegistryFriendlyByteBuf
+import net.minecraft.network.chat.Component
 import net.minecraft.network.codec.StreamCodec
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload
 import net.minecraft.resources.Identifier
 import net.minecraft.server.level.ServerLevel
+import net.minecraft.server.level.ServerPlayer
+import net.minecraft.sounds.SoundEvents
+import net.minecraft.sounds.SoundSource
+import net.minecraft.world.InteractionHand
+import net.minecraft.world.item.Item
+import net.minecraft.world.item.ItemStack
+import net.minecraft.world.level.block.Block
 
 data class TrailPoint(
 	val x: Double,
@@ -345,6 +357,107 @@ data class ShockImpactPayload(val strength: Float) : CustomPacketPayload {
 	}
 }
 
+data class OpenAssemblyScreenPayload(val pos: BlockPos) : CustomPacketPayload {
+	override fun type(): CustomPacketPayload.Type<OpenAssemblyScreenPayload> = TYPE
+
+	companion object {
+		val TYPE: CustomPacketPayload.Type<OpenAssemblyScreenPayload> =
+			CustomPacketPayload.Type(Identifier.fromNamespaceAndPath(RealisticTnt.MOD_ID, "open_assembly_screen"))
+
+		val CODEC: StreamCodec<RegistryFriendlyByteBuf, OpenAssemblyScreenPayload> = StreamCodec.of(
+			{ buf, payload -> buf.writeBlockPos(payload.pos) },
+			{ buf -> OpenAssemblyScreenPayload(buf.readBlockPos()) },
+		)
+	}
+}
+
+data class OpenTacticalRemotePayload(val offHand: Boolean) : CustomPacketPayload {
+	override fun type(): CustomPacketPayload.Type<OpenTacticalRemotePayload> = TYPE
+
+	companion object {
+		val TYPE: CustomPacketPayload.Type<OpenTacticalRemotePayload> =
+			CustomPacketPayload.Type(Identifier.fromNamespaceAndPath(RealisticTnt.MOD_ID, "open_tactical_remote"))
+
+		val CODEC: StreamCodec<RegistryFriendlyByteBuf, OpenTacticalRemotePayload> = StreamCodec.of(
+			{ buf, payload -> buf.writeBoolean(payload.offHand) },
+			{ buf -> OpenTacticalRemotePayload(buf.readBoolean()) },
+		)
+	}
+}
+
+data class SaveTacticalRemotePayload(
+	val offHand: Boolean,
+	val state: TacticalRemoteState,
+) : CustomPacketPayload {
+	override fun type(): CustomPacketPayload.Type<SaveTacticalRemotePayload> = TYPE
+
+	companion object {
+		val TYPE: CustomPacketPayload.Type<SaveTacticalRemotePayload> =
+			CustomPacketPayload.Type(Identifier.fromNamespaceAndPath(RealisticTnt.MOD_ID, "save_tactical_remote"))
+
+		val CODEC: StreamCodec<RegistryFriendlyByteBuf, SaveTacticalRemotePayload> = StreamCodec.of(
+			{ buf, payload ->
+				val clean = payload.state.sanitized()
+				buf.writeBoolean(payload.offHand)
+				buf.writeUtf(clean.selectedId, 64)
+				buf.writeBoolean(clean.airburst)
+				buf.writeBoolean(clean.parachute)
+				buf.writeBoolean(clean.siren)
+				buf.writeFloat(clean.powerMult)
+				buf.writeVarInt(clean.burstHeight)
+				buf.writeFloat(clean.dropSpeed)
+			},
+			{ buf ->
+				val offHand = buf.readBoolean()
+				val state = TacticalRemoteState(
+					selectedId = buf.readUtf(64),
+					airburst = buf.readBoolean(),
+					parachute = buf.readBoolean(),
+					siren = buf.readBoolean(),
+					powerMult = buf.readFloat(),
+					burstHeight = buf.readVarInt(),
+					dropSpeed = buf.readFloat(),
+				).sanitized()
+				SaveTacticalRemotePayload(offHand, state)
+			},
+		)
+	}
+}
+
+data class FireTacticalStrikePayload(val offHand: Boolean) : CustomPacketPayload {
+	override fun type(): CustomPacketPayload.Type<FireTacticalStrikePayload> = TYPE
+
+	companion object {
+		val TYPE: CustomPacketPayload.Type<FireTacticalStrikePayload> =
+			CustomPacketPayload.Type(Identifier.fromNamespaceAndPath(RealisticTnt.MOD_ID, "fire_tactical_strike"))
+
+		val CODEC: StreamCodec<RegistryFriendlyByteBuf, FireTacticalStrikePayload> = StreamCodec.of(
+			{ buf, payload -> buf.writeBoolean(payload.offHand) },
+			{ buf -> FireTacticalStrikePayload(buf.readBoolean()) },
+		)
+	}
+}
+
+data class AssembleOrdnancePayload(
+	val tablePos: BlockPos,
+	val recipeId: String,
+) : CustomPacketPayload {
+	override fun type(): CustomPacketPayload.Type<AssembleOrdnancePayload> = TYPE
+
+	companion object {
+		val TYPE: CustomPacketPayload.Type<AssembleOrdnancePayload> =
+			CustomPacketPayload.Type(Identifier.fromNamespaceAndPath(RealisticTnt.MOD_ID, "assemble_ordnance"))
+
+		val CODEC: StreamCodec<RegistryFriendlyByteBuf, AssembleOrdnancePayload> = StreamCodec.of(
+			{ buf, payload ->
+				buf.writeBlockPos(payload.tablePos)
+				buf.writeUtf(payload.recipeId, 64)
+			},
+			{ buf -> AssembleOrdnancePayload(buf.readBlockPos(), buf.readUtf(64)) },
+		)
+	}
+}
+
 object ModNetworking {
 	fun init() {
 		PayloadTypeRegistry.clientboundPlay().register(ShockImpactPayload.TYPE, ShockImpactPayload.CODEC)
@@ -354,6 +467,112 @@ object ModNetworking {
 		PayloadTypeRegistry.clientboundPlay().register(TsunamiSpawnPayload.TYPE, TsunamiSpawnPayload.CODEC)
 		PayloadTypeRegistry.clientboundPlay().register(BlastSyncPayload.TYPE, BlastSyncPayload.CODEC)
 		PayloadTypeRegistry.clientboundPlay().register(TsunamiSyncPayload.TYPE, TsunamiSyncPayload.CODEC)
+		PayloadTypeRegistry.clientboundPlay().register(OpenAssemblyScreenPayload.TYPE, OpenAssemblyScreenPayload.CODEC)
+		PayloadTypeRegistry.clientboundPlay().register(OpenTacticalRemotePayload.TYPE, OpenTacticalRemotePayload.CODEC)
+
+		PayloadTypeRegistry.serverboundPlay().register(SaveTacticalRemotePayload.TYPE, SaveTacticalRemotePayload.CODEC)
+		PayloadTypeRegistry.serverboundPlay().register(FireTacticalStrikePayload.TYPE, FireTacticalStrikePayload.CODEC)
+		PayloadTypeRegistry.serverboundPlay().register(AssembleOrdnancePayload.TYPE, AssembleOrdnancePayload.CODEC)
+
+		ServerPlayNetworking.registerGlobalReceiver(SaveTacticalRemotePayload.TYPE) { payload, context ->
+			context.server().execute {
+				val player = context.player()
+				val stack = resolveRemoteStack(player, payload.offHand) ?: return@execute
+				TacticalRemoteItem.writeState(stack, payload.state.sanitized())
+			}
+		}
+
+		ServerPlayNetworking.registerGlobalReceiver(FireTacticalStrikePayload.TYPE) { payload, context ->
+			context.server().execute {
+				val player = context.player()
+				val stack = resolveRemoteStack(player, payload.offHand) ?: return@execute
+				TacticalRemoteItem.fireStrike(player, stack)
+			}
+		}
+
+		ServerPlayNetworking.registerGlobalReceiver(AssembleOrdnancePayload.TYPE) { payload, context ->
+			context.server().execute {
+				handleAssembleOrdnance(context.player(), payload)
+			}
+		}
+	}
+
+	private fun resolveRemoteStack(player: ServerPlayer, offHand: Boolean): ItemStack? {
+		val primaryHand = if (offHand) InteractionHand.OFF_HAND else InteractionHand.MAIN_HAND
+		val primary = player.getItemInHand(primaryHand)
+		if (primary.`is`(ModContent.TACTICAL_REMOTE)) return primary
+		val secondaryHand = if (offHand) InteractionHand.MAIN_HAND else InteractionHand.OFF_HAND
+		val secondary = player.getItemInHand(secondaryHand)
+		if (secondary.`is`(ModContent.TACTICAL_REMOTE)) return secondary
+		return null
+	}
+
+	private fun handleAssembleOrdnance(player: ServerPlayer, payload: AssembleOrdnancePayload) {
+		val level = player.level()
+		val pos = payload.tablePos
+		if (!level.isInWorldBounds(pos)) return
+		if (player.distanceToSqr(pos.x + 0.5, pos.y + 0.5, pos.z + 0.5) > 64.0) return
+		if (!level.getBlockState(pos).`is`(ModContent.BOMB_ASSEMBLY_TABLE)) return
+
+		val recipe = OrdnanceRegistry.recipeById(payload.recipeId) ?: return
+		val outputItem = resolveRegisteredItem(recipe.outputItemId) ?: return
+
+		val resolvedIngredients = ArrayList<Pair<Item, Int>>(recipe.ingredients.size)
+		for (ing in recipe.ingredients) {
+			if (ing.count <= 0) return
+			val item = resolveRegisteredItem(ing.itemId) ?: return
+			resolvedIngredients.add(item to ing.count)
+		}
+
+		val inv = player.inventory
+		if (!player.isCreative) {
+			for ((item, needed) in resolvedIngredients) {
+				var available = 0
+				for (slot in 0 until inv.containerSize) {
+					val stack = inv.getItem(slot)
+					if (!stack.isEmpty && stack.`is`(item)) {
+						available += stack.count
+						if (available >= needed) break
+					}
+				}
+				if (available < needed) {
+					player.sendOverlayMessage(
+						Component.literal("Missing ingredients for assembly")
+							.withStyle { it.withColor(0xFF5555) }
+					)
+					return
+				}
+			}
+
+			for ((item, needed) in resolvedIngredients) {
+				var remaining = needed
+				for (slot in 0 until inv.containerSize) {
+					if (remaining <= 0) break
+					val stack = inv.getItem(slot)
+					if (!stack.isEmpty && stack.`is`(item)) {
+						val take = minOf(remaining, stack.count)
+						inv.removeItem(slot, take)
+						remaining -= take
+					}
+				}
+			}
+		}
+
+		val crafted = ItemStack(outputItem, 1)
+		if (!inv.add(crafted)) {
+			Block.popResource(level, player.blockPosition(), crafted)
+		}
+		level.playSound(null, pos, SoundEvents.ANVIL_USE, SoundSource.BLOCKS, 0.8f, 1.1f)
+		player.sendOverlayMessage(
+			Component.literal("Assembled ${crafted.hoverName.string}")
+				.withStyle { it.withColor(0x55FF55) }
+		)
+	}
+
+	private fun resolveRegisteredItem(itemId: String): Item? {
+		val id = Identifier.tryParse(itemId) ?: return null
+		if (!BuiltInRegistries.ITEM.containsKey(id)) return null
+		return BuiltInRegistries.ITEM.getValue(id)
 	}
 
 	fun sendToNearby(level: ServerLevel, x: Double, y: Double, z: Double, maxDist: Double, payload: CustomPacketPayload) {

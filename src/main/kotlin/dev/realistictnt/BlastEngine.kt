@@ -59,6 +59,9 @@ object BlastEngine {
 		isBigYield(yieldTnt) || source is PrimedTnt
 
 	fun onExplosionStart(level: ServerLevel, source: Entity?, center: Vec3, radius: Float): Float {
+		if (source is MoabEntity) {
+			return min(source.effectiveYield(), BlastConstants.MAX_YIELD)
+		}
 		val worth = if (source is PrimedTnt) {
 			source.getAttached(ModAttachments.WORTH)
 		} else {

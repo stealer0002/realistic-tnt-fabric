@@ -8,6 +8,8 @@ import net.minecraft.core.registries.Registries
 import net.minecraft.network.chat.Component
 import net.minecraft.resources.Identifier
 import net.minecraft.resources.ResourceKey
+import net.minecraft.world.entity.EntityType
+import net.minecraft.world.entity.MobCategory
 import net.minecraft.world.item.BlockItem
 import net.minecraft.world.item.CreativeModeTab
 import net.minecraft.world.item.Item
@@ -15,6 +17,7 @@ import net.minecraft.world.item.ItemStack
 import net.minecraft.world.item.Items
 import net.minecraft.world.level.block.Block
 import net.minecraft.world.level.block.Blocks
+import net.minecraft.world.level.block.SoundType
 import net.minecraft.world.level.block.state.BlockBehaviour
 
 object ModContent {
@@ -40,6 +43,45 @@ object ModContent {
 		DetonatorItem(Item.Properties().setId(key).stacksTo(1))
 	}
 
+	val TACTICAL_REMOTE: Item = registerItem("tactical_remote") { key ->
+		TacticalRemoteItem(Item.Properties().setId(key).stacksTo(1))
+	}
+
+	val MOAB: MoabBlock = registerBlock("moab") { key ->
+		MoabBlock(
+			BlockBehaviour.Properties.of()
+				.setId(key)
+				.strength(2.0f)
+				.noOcclusion()
+				.sound(SoundType.METAL)
+		)
+	}
+
+	val BOMB_ASSEMBLY_TABLE: BombAssemblyBlock = registerBlock("bomb_assembly_table") { key ->
+		BombAssemblyBlock(
+			BlockBehaviour.Properties.of()
+				.setId(key)
+				.strength(3.5f)
+				.noOcclusion()
+				.sound(SoundType.METAL)
+		)
+	}
+
+	private val MOAB_ENTITY_KEY: ResourceKey<EntityType<*>> = ResourceKey.create(
+		Registries.ENTITY_TYPE,
+		id("moab")
+	)
+
+	val MOAB_ENTITY: EntityType<MoabEntity> = Registry.register(
+		BuiltInRegistries.ENTITY_TYPE,
+		MOAB_ENTITY_KEY,
+		EntityType.Builder.of(::MoabEntity, MobCategory.MISC)
+			.sized(1.4f, 1.0f)
+			.clientTrackingRange(12)
+			.updateInterval(2)
+			.build(MOAB_ENTITY_KEY)
+	)
+
 	val CREATIVE_TAB_KEY: ResourceKey<CreativeModeTab> = ResourceKey.create(
 		Registries.CREATIVE_MODE_TAB,
 		id("tnt")
@@ -54,6 +96,9 @@ object ModContent {
 			.displayItems { _, output ->
 				output.accept(Items.TNT)
 				output.accept(DETONATOR)
+				output.accept(TACTICAL_REMOTE)
+				output.accept(MOAB)
+				output.accept(BOMB_ASSEMBLY_TABLE)
 				for (block in VALUED_BLOCKS) {
 					output.accept(block)
 				}
@@ -87,6 +132,16 @@ object ModContent {
 			itemKey,
 			BlockItem(block, itemProps)
 		)
+		return block
+	}
+
+	private fun <T : Block> registerBlock(path: String, factory: (ResourceKey<Block>) -> T): T {
+		val blockId = id(path)
+		val blockKey = ResourceKey.create(Registries.BLOCK, blockId)
+		val block = Registry.register(BuiltInRegistries.BLOCK, blockKey, factory(blockKey))
+		val itemKey = ResourceKey.create(Registries.ITEM, blockId)
+		val itemProps = Item.Properties().setId(itemKey).useBlockDescriptionPrefix()
+		Registry.register(BuiltInRegistries.ITEM, itemKey, BlockItem(block, itemProps))
 		return block
 	}
 
