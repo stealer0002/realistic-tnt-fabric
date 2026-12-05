@@ -8,9 +8,11 @@ Realistic TNT `0.1.4` builds on `0.1.3` for **Fabric**, **Minecraft 26.3** and *
 
 * **Placement:** a 3-block horizontal cradle (`realistic_tnt:moab`). Craft it at the Bomb Assembly Table.
 * **Ignition:** redstone signal, Flint and Steel, Fire Charge, a nearby explosion, or a linked Remote Detonator.
-* **Yield:** 3,200 TNT. The Tactical Remote power setting scales it from `×0.5` to `×4.0` (1,600 to 12,800 TNT).
-* **One blast for placed and air-dropped bombs:** a placed MOAB and an air-dropped MOAB produce the same ground blast at the impact point, with the same yield at power `×1.0` and the same crater.
-* **No mid-air detonation:** the bomb only detonates on the ground. A safety timeout snaps a slow parachute drop to the ground if it runs long.
+* **Yield:** 11,000 TNT (11 t), the TNT equivalent of the real GBU-43/B. One yield unit is one kilogram of TNT. The Tactical Remote power setting scales it from `×0.5` to `×4.0` (5,500 to 44,000 TNT).
+* **Airburst 1.8 m:** the real bomb airbursts about 1.8 m (6 ft) above the target. Placed and air-dropped MOABs use the same fuze height, so they produce the same blast at the same height. The fuze fires when the bomb is 1.8 m above the surface. A safety timeout still snaps a slow parachute drop to the same height if it runs long.
+* **One blast for placed and air-dropped bombs:** the same yield at power `×1.0`, the same airburst height and the same surface scar.
+* **Shallow scar, no crater:** the Achin strike left no identifiable crater, so the MOAB scrapes only the top layers of the surface near ground zero (at most about 2 blocks deep at the centre).
+* **Calibrated shock:** the MOAB shock is tuned to overpressure data (Hopkinson-Cranz scaling, 11 t at 1.8 m height): structural breakage to about 130 m (5 psi band), wood and light blocks to about 200 m (2 psi band), windows to about 380 m (1 psi band). Entity damage: a bare player dies to about 50 m, takes heavy damage to about 120 m and light damage to about 245 m. Nothing beyond about 325 m is hurt by the shock. These values scale with the power setting as the yield does. Ordinary TNT, `/tnt` and detonators keep their existing behaviour.
 
 ## Air-raid siren
 
@@ -45,7 +47,7 @@ Menus are floating panels in the world. Use the normal crosshair to operate them
 |---|---|---|
 | Parachute | on / off | — |
 | Warning siren | on / off | — |
-| Power | `×0.5` to `×4.0` (1,600 to 12,800 TNT) | — |
+| Power | `×0.5` to `×4.0` (5,500 to 44,000 TNT) | — |
 | Drop speed | `×0.5` to `×2.0` | — |
 | Drop altitude | 32 to 160 blocks | 96 |
 | Strike range | 64 to 320 blocks | 192 |
@@ -58,9 +60,14 @@ Menus are floating panels in the world. Use the normal crosshair to operate them
 
 ## Verification
 
-In-game harness on Minecraft 26.3 (vanilla): **39/39 checks passed**, covering:
+Unit tests cover the yield, the airburst plan, the calibrated shock profile and the ordinary-TNT snapshot.
+
+In-game harness on Minecraft 26.3 (vanilla): **61/61 checks passed**, covering:
 
 * Panel aim, click, save and persistence; [X] close.
 * Bomb Assembly Table crafting.
-* Placed vs. air-dropped blast parity: crater depth 34 vs. 34 blocks; removed blocks 312,906 vs. 314,335 (0.5% difference).
+* Placed vs. air-dropped blast parity: both burst at 1.8 m above the surface; removed blocks 43,922 vs. 43,923 in the measured cube; centre crater depth 3 vs. 3 blocks.
+* Real-scale effects at the placed MOAB: a stone-brick hut at 80 m is destroyed (98 of 98 blocks gone), an oak hut at 180 m is damaged (41 of 98 blocks gone), a glass wall at 300 m is broken (25 of 25), a glass wall at 600 m is intact (25 of 25), a zombie at 30 m dies and a zombie at 300 m survives.
 * Siren events.
+
+The harness does not measure every radius. The overpressure radii come from the calibrated formulas (unit tests), and the harness checks the points above.

@@ -5,6 +5,8 @@ import dev.realistictnt.core.BlastConstants
 import dev.realistictnt.core.BlastMath
 import dev.realistictnt.core.BlastState
 import dev.realistictnt.core.DeferredBlastMath
+import dev.realistictnt.core.OrdnanceSpec
+import dev.realistictnt.core.ShockProfile
 import dev.realistictnt.core.Int2
 import dev.realistictnt.core.Int3
 import dev.realistictnt.core.ShockSync
@@ -79,6 +81,7 @@ object BlastEngine {
 		rawBlocks: List<BlockPos>,
 	): DetonateOutcome {
 		val mutableBlocks = rawBlocks.toMutableList()
+		val shock = if (source is MoabEntity) OrdnanceSpec.MOAB_SHOCK else ShockProfile.STANDARD
 		val dimension = WorldOps.dimensionId(level)
 		val centerArr = doubleArrayOf(center.x, center.y, center.z)
 		val airburstMode = airburst.get()
@@ -130,18 +133,19 @@ object BlastEngine {
 			val tuning = BlastConfig.get()
 			if (existing.big && tuning.deferredChunks) {
 				val data = DeferredBlastData.get(level)
+				val shockSize = BlastMath.shockSize(existing.size, existing.shock)
 				if (existing.deferredUid <= 0L) {
 					existing.deferredUid = data.recordNew(
 						existing.id,
 						existing.center,
 						existing.yieldTnt,
-						existing.size,
+						shockSize,
 						tuning,
 						existing.buried,
 						existing.airburst,
 					).uid
 				} else {
-					data.updateExisting(existing.deferredUid, existing.yieldTnt, existing.size, tuning, existing.airburst)
+					data.updateExisting(existing.deferredUid, existing.yieldTnt, shockSize, tuning, existing.airburst)
 				}
 			}
 			if (BlastMath.digsOver(existing, centerArr)) {
@@ -279,7 +283,7 @@ object BlastEngine {
 				nextBlastId,
 				centerArr,
 				added,
-				size,
+				BlastMath.shockSize(size, shock),
 				tuning,
 				buried,
 				airburstMode,
@@ -304,6 +308,7 @@ object BlastEngine {
 			buried = buried,
 			deferVanillaHit = deferVanillaHit,
 			airburst = airburstMode,
+			shock = shock,
 		)
 		blasts.add(blast)
 		BlastEffects.onBlastCreated(level, blast, crumbs)
@@ -419,11 +424,11 @@ object BlastEngine {
 			val scorchStart = radius * 0.9
 			val scorchEnd = radius * 1.7
 			val liftStart = radius * 0.9
-			val liftTo = BlastMath.liftsTo(b.yieldTnt, b.size, tuning)
+			val liftTo = BlastMath.liftsTo(b.yieldTnt, BlastMath.shockSize(b.size, b.shock), tuning)
 			val rimStart = radius * BlastConstants.RIM_START
 			val rimTo = radius * BlastConstants.RIM_REACH
 			val fireStart = radius * 0.9
-			val fireTo = BlastMath.firesTo(b.yieldTnt, b.size, tuning)
+			val fireTo = BlastMath.firesTo(b.yieldTnt, BlastMath.shockSize(b.size, b.shock), tuning)
 			var ranRingWork = false
 
 			if (b.big && b.carved < carveEnd) {
@@ -522,7 +527,7 @@ object BlastEngine {
 			}
 			b.destructionFront = max(b.destructionFront, computedFront)
 
-			val range = BlastMath.shockRange(b.size).toDouble()
+			val range = BlastMath.shockRange(BlastMath.shockSize(b.size, b.shock)).toDouble()
 			val shockFront = ShockSync.entityShockFront(speed, b.ticks, b.destructionFront, range, b.shockReached)
 			if (shockFront != null) {
 				val previousShockFront = b.shockReached
@@ -532,8 +537,14 @@ object BlastEngine {
 				b.shockReached = shockFront
 			}
 			// Claude M31: windows shatter with the shock front, out to the end of the shock range.
-			if (b.glassReached < b.shockReached) {
-				b.glassReached = BlastDestruction.shatterWindows(level, b, b.glassReached, b.shockReached)
+			// A calibrated profile (the MOAB) keeps the window front running past the structural shock range.
+			val glassTo = if (b.shock.id == ShockProfile.STANDARD.id) {
+				b.shockReached
+			} else {
+				min(BlastMath.glassRange(b.size, b.shock), max(b.shockReached, front))
+			}
+			if (b.glassReached < glassTo) {
+				b.glassReached = BlastDestruction.shatterWindows(level, b, b.glassReached, glassTo)
 			}
 			lap(7)
 
@@ -554,7 +565,7 @@ object BlastEngine {
 		processDueImpacts(level, active)
 		BlastEffects.sendSync(level, active)
 		val expired = blasts.filter {
-			val shockDone = it.shockReached >= BlastMath.shockRange(it.size).toDouble() - 1e-3 &&
+			val shockDone = it.shockReached >= BlastMath.shockRange(BlastMath.shockSize(it.size, it.shock)).toDouble() - 1e-3 &&
 				it.glassReached >= it.shockReached - 1e-3
 			val remove = it.dimension == dimension && it.impacts.isEmpty() && it.ticks > BlastMath.lifeTicks(it.size) &&
 				((!it.big && shockDone) || (it.passesDone && shockDone) || it.ticks > BlastMath.lifeTicks(it.size) * 3)

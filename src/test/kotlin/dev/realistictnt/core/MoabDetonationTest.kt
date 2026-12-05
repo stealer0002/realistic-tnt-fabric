@@ -2,7 +2,6 @@ package dev.realistictnt.core
 
 import org.junit.jupiter.api.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class MoabDetonationTest {
@@ -12,19 +11,19 @@ class MoabDetonationTest {
 		val placed = OrdnanceSpec.detonationPlan(OrdnanceRegistry.MOAB.baseYield, 1.0f)
 		val aerial = OrdnanceSpec.detonationPlan(OrdnanceRegistry.MOAB.baseYield, 1.0f)
 		assertEquals(placed, aerial)
-		assertEquals(3200.0f, placed.yieldTnt)
-		assertFalse(placed.airburst)
+		assertEquals(11_000.0f, placed.yieldTnt)
+		assertTrue(placed.airburst)
 	}
 
 	@Test
-	fun detonationPlanScalesWithPowerAndNeverAirbursts() {
-		val weak = OrdnanceSpec.detonationPlan(3200.0f, 0.5f)
-		val strong = OrdnanceSpec.detonationPlan(3200.0f, 4.0f)
-		assertEquals(1600.0f, weak.yieldTnt)
-		assertEquals(12800.0f, strong.yieldTnt)
+	fun detonationPlanScalesWithPowerAndAlwaysAirbursts() {
+		val weak = OrdnanceSpec.detonationPlan(11_000.0f, 0.5f)
+		val strong = OrdnanceSpec.detonationPlan(11_000.0f, 4.0f)
+		assertEquals(5_500.0f, weak.yieldTnt)
+		assertEquals(44_000.0f, strong.yieldTnt)
 		assertTrue(strong.radius > weak.radius)
-		assertFalse(weak.airburst)
-		assertFalse(strong.airburst)
+		assertTrue(weak.airburst)
+		assertTrue(strong.airburst)
 	}
 
 	@Test

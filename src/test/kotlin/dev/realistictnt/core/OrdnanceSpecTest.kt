@@ -15,11 +15,8 @@ class OrdnanceSpecTest {
 		assertEquals("moab", moab.id)
 		assertEquals("GBU-43/B", moab.code)
 		assertEquals("MOAB", moab.displayName)
-		assertEquals("Mother of All Bombs · Airburst", moab.subtitle)
-		assertEquals(3200.0f, moab.baseYield)
-		assertEquals(10, moab.defaultBurstHeight)
-		assertEquals(0, moab.minBurstHeight)
-		assertEquals(24, moab.maxBurstHeight)
+		assertEquals("Mother of All Bombs · Airburst 1.8 m (real MOAB fuze)", moab.subtitle)
+		assertEquals(11_000.0f, moab.baseYield)
 		assertTrue(moab.warningBadge)
 		assertEquals("K", moab.defaultKeyLabel)
 
@@ -137,14 +134,6 @@ class OrdnanceSpecTest {
 		assertEquals(Int2(1, 0), east.nose)
 		assertEquals(Int2(0, 0), east.core)
 		assertEquals(Int2(-1, 0), east.tail)
-	}
-
-	@Test
-	fun airburstDetonationYHonorsFlagAndBounds() {
-		assertEquals(74.0, OrdnanceSpec.airburstDetonationY(64.0, 10, airburstEnabled = true))
-		assertEquals(88.0, OrdnanceSpec.airburstDetonationY(64.0, 40, airburstEnabled = true))
-		assertEquals(64.0, OrdnanceSpec.airburstDetonationY(64.0, -5, airburstEnabled = true))
-		assertEquals(64.0, OrdnanceSpec.airburstDetonationY(64.0, 10, airburstEnabled = false))
 	}
 
 	@Test
