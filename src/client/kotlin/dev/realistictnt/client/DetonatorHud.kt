@@ -34,7 +34,7 @@ object DetonatorHud : HudElement {
 
 		val h = DetonatorDangerProperty.assessForClient(links, level, player)
 		val font = client.font
-		val distStr = if (h.nearestDist.isFinite()) "${h.nearestDist.toInt()}m" else "--"
+		val distStr = if (h.nearestDist.isFinite()) "${h.nearestDist.toLong()}m" else "--"
 
 		val tags = buildList {
 			if (h.inCraterOrRim) add("crater")
@@ -60,16 +60,16 @@ object DetonatorHud : HudElement {
 			h.tier == DetonatorGpsMath.DANGER_NO_SIGNAL ->
 				"Linked targets: ${links.total()}"
 			h.tier >= DetonatorGpsMath.DANGER_LETHAL -> {
-				val yellowStep = max(1, ceil(h.extraDistForCaution).toInt())
-				val safeStep = max(yellowStep, ceil(h.extraDistForSafe).toInt())
+				val yellowStep = max(1L, ceil(h.extraDistForCaution).toLong())
+				val safeStep = max(yellowStep, ceil(h.extraDistForSafe).toLong())
 				"Est. dmg: $dmgStr HP$tagText | Back off +${yellowStep}m (safe +${safeStep}m)"
 			}
 			h.tier >= DetonatorGpsMath.DANGER_CAUTION -> {
-				val safeStep = max(1, ceil(h.extraDistForSafe).toInt())
+				val safeStep = max(1L, ceil(h.extraDistForSafe).toLong())
 				"Est. dmg: $dmgStr HP$tagText | Safe +${safeStep}m"
 			}
 			else ->
-				"Seismic shake only | Dmg: 0 HP | ${BlastMath.grouped(h.combinedYield)} TNT"
+				"Seismic shake only | Dmg: 0 HP | ${BlastMath.formatYield(h.combinedYield)}"
 		}
 
 		val width = gui.guiWidth()

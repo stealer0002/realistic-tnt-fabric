@@ -640,7 +640,7 @@ vec3 tnt_shock(vec2 uv, vec3 dir, float scene_dist, bool ground, TntBlast b, vec
         groundBand = 0.9 * exp(-g * g);
     }
 
-    float band = max(airBand, groundBand) * pow(life, 1.4);
+    float band = max(airBand, groundBand) * pow(max(life, 0.0), 1.4);
     float pull = band * clamp(b.s / 4.5, 0.75, 2.0) * 0.04 * distortion;
     float passPull = passWave * 0.025 * distortion;
     vec2 totalOffset = outward * vec2(1.0 / aspect, 1.0) * pull
@@ -1024,7 +1024,7 @@ vec2 packCloudOffset(vec3 dir, vec3 eye, TntBlast b) {
     vec3 horiz = vec3(delta.x, 0.0, delta.z);
     vec3 source = point + eye - horiz * (strength * horizon / max(length(horiz), 1.0));
     vec4 projected = ProjMat * (ViewRotMat * vec4(source, 1.0));
-    if (projected.w <= 0.0) return vec2(0.0);
+    if (projected.w <= 0.001) return vec2(0.0);
     return clamp(0.5 + 0.5 * projected.xy / projected.w - texCoord, vec2(-0.14), vec2(0.14));
 }
 

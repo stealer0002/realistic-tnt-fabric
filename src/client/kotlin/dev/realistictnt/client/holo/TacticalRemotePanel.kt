@@ -2,6 +2,7 @@ package dev.realistictnt.client.holo
 
 import dev.realistictnt.SaveTacticalRemotePayload
 import dev.realistictnt.TacticalRemoteItem
+import dev.realistictnt.core.BlastMath
 import dev.realistictnt.core.TacticalRemoteState
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking
 import net.minecraft.client.Minecraft
@@ -91,7 +92,7 @@ class TacticalRemotePanel(
 
 		stepRow(
 			ui, 62, "Power",
-			info = String.format(Locale.ROOT, "%,d TNT", state.effectiveYield().roundToInt()),
+			info = BlastMath.formatYield(state.effectiveYield()),
 			value = String.format(Locale.ROOT, "x%.1f", state.powerMult),
 		) { dir ->
 			applyState(state.copy(powerMult = stepFloat(state.powerMult, dir, 0.1f, 0.5f, 4.0f)))
@@ -153,7 +154,6 @@ class TacticalRemotePanel(
 		ui.text(14, 133, ui.ellipsize("Atomic device", 146), HoloColors.DIM)
 		ui.fill(14, 144, 142, 1, HoloColors.CYAN_DIM)
 
-		val yield = state.effectiveYield().roundToInt()
 		val specs = listOf(
 			"Type" to "Thermonuclear",
 			"Country" to "United States",
@@ -162,7 +162,7 @@ class TacticalRemotePanel(
 			"Site" to "Enewetak Atoll",
 			"Real yield" to "10.4 Mt",
 			"Mass" to "~74 t",
-			"In game" to String.format(Locale.ROOT, "%,d TNT x%.1f", yield, state.powerMult),
+			"In game" to String.format(Locale.ROOT, "%s x%.1f", BlastMath.formatYield(state.effectiveYield()), state.powerMult),
 		)
 		var sy = 142
 		for ((label, value) in specs) {
