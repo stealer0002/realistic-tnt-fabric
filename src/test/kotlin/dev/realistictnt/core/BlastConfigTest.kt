@@ -17,7 +17,8 @@ class BlastConfigTest {
 				"DEFERRED_CHUNKS = false\nDEBRIS_PERCENT = 25\nLIFT_THROWS = 48\n" +
 				"MAX_THROW_SPEED = 1.25\nMUSHROOM_MIN_YIELD = 500\nMUSHROOM_FULL_YIELD = 2000\n" +
 				"TSUNAMI = false\nTSUNAMI_MIN_YIELD = 25\nTSUNAMI_MAX_HEIGHT = 12\nTSUNAMI_FLOOD = false\n" +
-				"TSUNAMI_SHADER = false\nVOLUMETRIC_CLOUDS = false\nCLOUD_PUSH_MIN_YIELD = 1500\nANTHEM = false"
+				"TSUNAMI_SHADER = false\nVOLUMETRIC_CLOUDS = false\nCLOUD_PUSH_MIN_YIELD = 1500\nANTHEM = false\n" +
+				"CRATER_MAX_RADIUS = 300\nDESTRUCTION_MAX_RADIUS = 768\nVISUAL_MAX_RADIUS = 2500"
 		)
 		assertEquals(20.0f, config.escapeSpeed)
 		assertEquals(900, config.maxFold)
@@ -43,6 +44,9 @@ class BlastConfigTest {
 		assertFalse(config.tsunamiFlood)
 		assertFalse(config.tsunamiShader)
 		assertFalse(config.anthem)
+		assertEquals(300, config.craterMaxRadius)
+		assertEquals(768, config.destructionMaxRadius)
+		assertEquals(2500, config.visualMaxRadius)
 	}
 
 	@Test
@@ -53,7 +57,8 @@ class BlastConfigTest {
 				"DEBRIS_PERCENT=150\nLIFT_THROWS=-5\nMAX_THROW_SPEED=5.0\n" +
 				"MUSHROOM_MIN_YIELD=0\nMUSHROOM_FULL_YIELD=-10\nCLOUD_PUSH_MIN_YIELD=-2\n" +
 				"TSUNAMI=nope\nTSUNAMI_MIN_YIELD=0\nTSUNAMI_MAX_HEIGHT=200\nTSUNAMI_FLOOD=sometimes\n" +
-				"TSUNAMI_SHADER=invalid\nVOLUMETRIC_CLOUDS=invalid\nANTHEM=maybe"
+				"TSUNAMI_SHADER=invalid\nVOLUMETRIC_CLOUDS=invalid\nANTHEM=maybe\n" +
+				"CRATER_MAX_RADIUS=15\nDESTRUCTION_MAX_RADIUS=1025\nVISUAL_MAX_RADIUS=255"
 		)
 		assertEquals(BlastConfig.DEFAULTS.escapeSpeed, config.escapeSpeed)
 		assertEquals(BlastConfig.DEFAULTS.holdChunks, config.holdChunks)
@@ -81,6 +86,33 @@ class BlastConfigTest {
 		assertTrue(BlastConfig.DEFAULTS.anthem)
 		assertTrue(config.anthem)
 		assertTrue(BlastConfig.DEFAULTS.fire)
+		assertEquals(16, BlastConfig.DEFAULTS.holdChunks)
+		assertEquals(250, BlastConfig.DEFAULTS.craterMaxRadius)
+		assertEquals(512, BlastConfig.DEFAULTS.destructionMaxRadius)
+		assertEquals(1500, BlastConfig.DEFAULTS.visualMaxRadius)
+		assertEquals(250, config.craterMaxRadius)
+		assertEquals(512, config.destructionMaxRadius)
+		assertEquals(1500, config.visualMaxRadius)
+	}
+
+	@Test
+	fun radiusCapKeysEnforceExactBounds() {
+		val low = BlastConfig.parse("CRATER_MAX_RADIUS=16\nDESTRUCTION_MAX_RADIUS=64\nVISUAL_MAX_RADIUS=256")
+		assertEquals(16, low.craterMaxRadius)
+		assertEquals(64, low.destructionMaxRadius)
+		assertEquals(256, low.visualMaxRadius)
+
+		val high = BlastConfig.parse("CRATER_MAX_RADIUS=512\nDESTRUCTION_MAX_RADIUS=1024\nVISUAL_MAX_RADIUS=4000")
+		assertEquals(512, high.craterMaxRadius)
+		assertEquals(1024, high.destructionMaxRadius)
+		assertEquals(4000, high.visualMaxRadius)
+
+		val outOfRange = BlastConfig.parse(
+			"CRATER_MAX_RADIUS=513\nDESTRUCTION_MAX_RADIUS=63\nVISUAL_MAX_RADIUS=4001"
+		)
+		assertEquals(250, outOfRange.craterMaxRadius)
+		assertEquals(512, outOfRange.destructionMaxRadius)
+		assertEquals(1500, outOfRange.visualMaxRadius)
 	}
 
 	// Every key apply() accepts. Keep in sync with BlastConfig.apply (legacy keys are excluded on purpose).
@@ -89,6 +121,7 @@ class BlastConfigTest {
 		"KNOCKBACK", "MAX_FALLING", "TNT_FLASH", "TNT_DISTORTION", "TNT_DETAIL", "DEFERRED_CHUNKS",
 		"DEBRIS_PERCENT", "LIFT_THROWS", "MAX_THROW_SPEED", "MUSHROOM_MIN_YIELD", "MUSHROOM_FULL_YIELD",
 		"TSUNAMI", "TSUNAMI_MIN_YIELD", "TSUNAMI_MAX_HEIGHT", "TSUNAMI_FLOOD", "TSUNAMI_SHADER", "ANTHEM",
+		"CRATER_MAX_RADIUS", "DESTRUCTION_MAX_RADIUS", "VISUAL_MAX_RADIUS",
 	)
 
 	@Test

@@ -176,4 +176,22 @@ class ClientEffectMathTest {
 		assertEquals(-0.625f, packed[0][2], 1e-6f)
 		assertEquals(31.0f, packed[1][3], 1e-5f)
 	}
+
+	@Test
+	fun ivyMikeUsesCappedVisualSizeWithFiniteEffects() {
+		val cappedSize = BlastMath.visualSize(OrdnanceSpec.MOAB_BASE_YIELD)
+		assertEquals(BlastMath.maxVisualSize(), cappedSize, 1e-4f)
+		assertEquals(1500.0f, BlastMath.shockRange(cappedSize), 1e-3f)
+		assertEquals(1.0f, ClientEffectMath.mushroomStrength(cappedSize))
+
+		val cues = ClientEffectMath.boom(300.0f, cappedSize)
+		assertTrue(cues.isNotEmpty())
+		assertTrue(cues.all { it.volume.isFinite() && it.pitch.isFinite() })
+
+		val burst = ClientEffectMath.burst(doubleArrayOf(0.0, 64.0, 0.0), 250.0f, cappedSize)
+		assertTrue(burst.all { it.count > 0 && it.speed.isFinite() })
+
+		val plume = ClientEffectMath.plume(40, doubleArrayOf(0.0, 64.0, 0.0), 250.0f, cappedSize)
+		assertTrue(plume.any { it.kind == PuffKind.CAMPFIRE_SIGNAL_SMOKE })
+	}
 }

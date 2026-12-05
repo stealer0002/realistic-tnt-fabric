@@ -40,6 +40,11 @@ class GoldenTest {
 			assertTrue(abs(actual - expected) <= 1e-5f, "yieldOf($radius): actual=$actual expected=$expected")
 		}
 
+		// Scale golden changes vs pre-0.1.4 Rust baseline:
+		// - CRATER = 0.45 (was 4.5): scales crater_radius by 0.1x at Y=0.4, Y=64, Y=1000, Y=1e6.
+		// - MIN_CRATER_RADIUS = 2.5 for Y >= 1 (about one vanilla TNT hole): floors crater_radius at 2.5 for
+		//   Y=1, Y=2, Y=10 and Y=64 (0.45*cbrt(64) = 1.8 is raised to the floor).
+		// - VISUAL_MAX_RADIUS = 1500: caps visual_size to 400.0 and shock_speed to ~383.4058 at Y=1e6.
 		for (el in root.getAsJsonArray("scale")) {
 			val obj = el.asJsonObject
 			val y = obj.get("yield").asFloat

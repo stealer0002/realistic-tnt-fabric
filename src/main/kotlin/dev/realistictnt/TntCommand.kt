@@ -1,7 +1,7 @@
 package dev.realistictnt
 
 import com.mojang.brigadier.CommandDispatcher
-import com.mojang.brigadier.arguments.IntegerArgumentType
+import com.mojang.brigadier.arguments.LongArgumentType
 import dev.realistictnt.core.BlastConstants
 import dev.realistictnt.core.BlastMath
 import net.minecraft.commands.CommandSourceStack
@@ -20,24 +20,24 @@ object TntCommand {
 				.then(
 					Commands.literal("air")
 						.then(
-							Commands.argument("n", IntegerArgumentType.integer(1, BlastConstants.COMMAND_MAX_YIELD))
+							Commands.argument("n", LongArgumentType.longArg(1L, BlastConstants.COMMAND_MAX_YIELD))
 								.executes { ctx ->
-									val n = IntegerArgumentType.getInteger(ctx, "n")
+									val n = LongArgumentType.getLong(ctx, "n")
 									execute(ctx.source, n, airburst = true)
 								}
 						)
 				)
 				.then(
-					Commands.argument("n", IntegerArgumentType.integer(1, BlastConstants.COMMAND_MAX_YIELD))
+					Commands.argument("n", LongArgumentType.longArg(1L, BlastConstants.COMMAND_MAX_YIELD))
 						.executes { ctx ->
-							val n = IntegerArgumentType.getInteger(ctx, "n")
+							val n = LongArgumentType.getLong(ctx, "n")
 							execute(ctx.source, n)
 						}
 				)
 		)
 	}
 
-	private fun execute(source: CommandSourceStack, n: Int, airburst: Boolean = false): Int {
+	private fun execute(source: CommandSourceStack, n: Long, airburst: Boolean = false): Int {
 		val player = source.player ?: run {
 			source.sendFailure(Component.literal("This command requires a player."))
 			return 0
@@ -53,7 +53,7 @@ object TntCommand {
 			source.sendFailure(Component.literal("Aim at a block within 128 blocks."))
 			return 0
 		}
-		val radius = 4.0f * cbrt(n.toFloat())
+		val radius = 4.0f * cbrt(n.toDouble()).toFloat()
 		val y = if (airburst) BlastMath.airburstPointY(loc.y) else loc.y
 		if (airburst) {
 			val burstPos = BlockPos.containing(loc.x, y, loc.z)

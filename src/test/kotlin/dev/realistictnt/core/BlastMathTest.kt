@@ -137,16 +137,16 @@ class BlastMathTest {
 
 	@Test
 	fun landIsHeldUntilBlastHasDoneAllItDoes() {
-		assertNull(BlastMath.stillDigging(finishedBlast(512.0f)))
-		val fresh = testBlast(yieldTnt = 512.0f, size = BlastMath.visualSize(512.0f), big = true)
+		assertNull(BlastMath.stillDigging(finishedBlast(4096.0f)))
+		val fresh = testBlast(yieldTnt = 4096.0f, size = BlastMath.visualSize(4096.0f), big = true)
 		val (_, reach) = assertNotNull(BlastMath.stillDigging(fresh))
-		assertTrue(reach >= BlastMath.firesTo(512.0f, BlastMath.visualSize(512.0f)))
-		assertTrue(reach >= BlastMath.liftsTo(512.0f, BlastMath.visualSize(512.0f)))
-		val slumping = finishedBlast(512.0f).apply { slumped = 0 }
+		assertTrue(reach >= BlastMath.firesTo(4096.0f, BlastMath.visualSize(4096.0f)))
+		assertTrue(reach >= BlastMath.liftsTo(4096.0f, BlastMath.visualSize(4096.0f)))
+		val slumping = finishedBlast(4096.0f).apply { slumped = 0 }
 		assertNotNull(BlastMath.stillDigging(slumping))
-		val unlit = finishedBlast(512.0f).apply { fired = 0.0 }
+		val unlit = finishedBlast(4096.0f).apply { fired = 0.0 }
 		assertNotNull(BlastMath.stillDigging(unlit))
-		val landing = finishedBlast(512.0f).apply {
+		val landing = finishedBlast(4096.0f).apply {
 			impacts.add(Impact(due = 50, x = 300.5, y = 64.0, z = 0.5, radius = 2.0))
 		}
 		val (_, impReach) = assertNotNull(BlastMath.stillDigging(landing))
@@ -213,7 +213,8 @@ class BlastMathTest {
 		assertTrue(BlastMath.yieldOf(5.0f) > 1.5f)
 		assertTrue(abs(BlastMath.visualSize(1000.0f) - BlastConstants.BASE_SIZE * 10.0f) < 1e-3f)
 		assertTrue(abs(BlastMath.craterRadius(1000.0f) - BlastConstants.CRATER * 10.0) < 1e-6)
-		assertTrue(BlastMath.visualSize(1.0e9f) > 4000.0f)
+		assertTrue(BlastMath.rawVisualSize(1.0e9f) > 4000.0f)
+		assertEquals(BlastMath.maxVisualSize(), BlastMath.visualSize(1.0e9f), 1e-4f)
 		assertEquals(1.0f, BlastMath.timeScale(BlastConstants.BASE_SIZE))
 		assertEquals(1.0f, BlastMath.timeScale(1.0f))
 		assertTrue(abs(BlastMath.timeScale(BlastMath.visualSize(1000.0f)) - sqrt(10.0f)) < 1e-4f)
@@ -270,7 +271,7 @@ class BlastMathTest {
 		val mass = 1_000L * 1_000_000L
 		assertTrue(BlastMath.fuseTicks(mass.toFloat()) <= Short.MAX_VALUE.toInt())
 		assertEquals(BlastMath.fuseTicks(BlastConstants.MAX_YIELD), BlastMath.fuseTicks(mass.toFloat()))
-		assertTrue(BlastMath.countdownText(mass, 30).startsWith("1,000,000,000 TNT"))
+		assertTrue(BlastMath.countdownText(mass, 30).startsWith("1 Mt: explodes"))
 		assertEquals(BlastConstants.FUSE_TICKS, BlastMath.fuseTicks(1.0f))
 		assertEquals(BlastConstants.FUSE_TICKS, BlastMath.fuseTicks(0.4f))
 
@@ -281,12 +282,12 @@ class BlastMathTest {
 		assertEquals(40, BlastMath.countdownSecs(800, Float.NaN))
 		assertEquals(20.0f, BlastMath.keptRate(20.0f, 12.0))
 		assertEquals(10.0f, BlastMath.keptRate(20.0f, 100.0))
-		assertEquals("9,261 TNT went off! The shockwave reaches you in 2 s", BlastMath.wentOffText(9261, 300.0))
-		assertEquals("9,261 TNT went off!", BlastMath.wentOffText(9261, 0.0))
-		assertEquals("9,261 TNT went off! You are out of its reach (378 blocks)", BlastMath.wentOffText(9261, 500.0))
-		assertEquals("512 TNT: explodes in 14 s, reach 144 blocks", BlastMath.countdownText(512, 14))
-		assertEquals("25,087 TNT: explodes in 51 s, reach 527 blocks", BlastMath.countdownText(25_087, 51))
-		assertEquals("1,000,000 TNT: explodes in 180 s, reach 1,800 blocks", BlastMath.countdownText(1_000_000, 180))
+		assertEquals("9.3 t went off! The shockwave reaches you in 2 s", BlastMath.wentOffText(9261, 300.0))
+		assertEquals("9.3 t went off!", BlastMath.wentOffText(9261, 0.0))
+		assertEquals("9.3 t went off! You are out of its reach (378 blocks)", BlastMath.wentOffText(9261, 500.0))
+		assertEquals("512 kg: explodes in 14 s, reach 144 blocks", BlastMath.countdownText(512, 14))
+		assertEquals("25.1 t: explodes in 51 s, reach 512 blocks", BlastMath.countdownText(25_087, 51))
+		assertEquals("1 kt: explodes in 180 s, reach 512 blocks", BlastMath.countdownText(1_000_000, 180))
 
 		val center = doubleArrayOf(10.3, 70.0, -4.6)
 		val radius = 23.0
@@ -551,5 +552,90 @@ class BlastMathTest {
 		for (p in listOf("glass_bottle", "glassware_block", "stone", "spyglass_stand")) {
 			assertFalse(BlastMath.isWindowGlass(p), p)
 		}
+	}
+
+	@Test
+	fun realisticCraterFloorAndCaps() {
+		assertEquals(0.0, BlastMath.craterRadius(0.0f))
+		assertTrue(BlastMath.craterRadius(0.4f) < 1.0)
+		// Floor is 2.5 blocks for any yield >= 1 kg (about one vanilla TNT hole), not 1.0.
+		assertEquals(2.5, BlastMath.craterRadius(1.0f), 1e-9)
+		assertTrue(BlastMath.craterRadius(2.0f) >= 2.5)
+		assertEquals(2.5, BlastMath.craterRadius(171.0f), 1e-6)
+		assertTrue(BlastMath.craterRadius(11_000.0f) in 9.0..11.0, "11k crater=${BlastMath.craterRadius(11_000.0f)}")
+
+		val ivy = OrdnanceSpec.MOAB_BASE_YIELD
+		val size = BlastMath.visualSize(ivy)
+		assertEquals(250.0, BlastMath.craterRadius(ivy), 1e-6)
+		assertEquals(512.0, BlastMath.destructionShockRange(ivy, size, OrdnanceSpec.MOAB_SHOCK), 1e-6)
+		assertEquals(250.0 * BlastConstants.RIM_REACH, BlastMath.rimReach(ivy), 1e-6)
+		assertEquals(250.0 * 1.7, BlastMath.scorchEnd(ivy), 1e-6)
+		assertEquals(512.0, BlastMath.liftsTo(ivy, size), 1e-6)
+		assertEquals(512.0, BlastMath.firesTo(ivy, size), 1e-6)
+		assertEquals(512.0, BlastMath.glassRange(ivy, size, OrdnanceSpec.MOAB_SHOCK), 1e-6)
+		assertEquals(1500.0f, BlastMath.shockRange(size), 1e-3f)
+		assertEquals(0.0, BlastMath.rimPeak(1.0))
+	}
+
+	@Test
+	fun hopkinsonCranzShockDamageCurveAndZeroOverflowAtMaxYield() {
+		val y = 1000.0f
+		val cbrtY = 10.0
+		val size = BlastMath.visualSize(y)
+		val range = BlastMath.destructionShockRange(y, size)
+		assertEquals(20.0f, BlastMath.shockDamage(2.9 * cbrtY, y, range), 1e-3f)
+		assertEquals(0.5f, BlastMath.shockDamage(16.0 * cbrtY, y, range), 0.05f)
+		assertEquals(0.0f, BlastMath.shockDamage(range + 0.1, y, range))
+		assertEquals(1000.0f, BlastMath.shockDamage(0.0, y, range))
+
+		assertEquals(20.0f, BlastMath.shockEffect(2.9 * cbrtY, y, size)!!.first, 1e-3f)
+		assertEquals(1000.0f, BlastMath.shockEffect(0.0, y, size)!!.first)
+		assertNull(BlastMath.shockEffect(range + 0.1, y, size))
+
+		// No overflow at MAX_YIELD across fuseTicks, DetonatorGpsMath, and /tnt radius math
+		val fuse = BlastMath.fuseTicks(BlastConstants.MAX_YIELD)
+		assertTrue(fuse in BlastConstants.FUSE_TICKS..Short.MAX_VALUE.toInt())
+
+		val links = DetonatorLinks()
+		links.toggle("minecraft:overworld", Int3(0, 64, 0), BlastConstants.COMMAND_MAX_YIELD)
+		val assessment = DetonatorGpsMath.assessDanger(links, "minecraft:overworld", 400.5, 64.5, 0.5)
+		// Float yields carry MAX_YIELD (5.0e10f) as 49,999,998,976 kg, so allow 1 Mt of slack here.
+		assertTrue(kotlin.math.abs(BlastConstants.COMMAND_MAX_YIELD - assessment.combinedYield) <= 1_000_000L)
+		assertTrue(assessment.estimatedDamage.isFinite() && assessment.estimatedDamage >= 1000.0f)
+		assertTrue(assessment.extraDistForCaution.isFinite() && assessment.extraDistForSafe.isFinite())
+
+		val tntRadius = 4.0f * kotlin.math.cbrt(BlastConstants.COMMAND_MAX_YIELD.toDouble()).toFloat()
+		assertTrue(tntRadius.isFinite() && tntRadius > 10_000.0f)
+	}
+
+	@Test
+	fun legacyTsunamiCraterKeepsZeroPointOneThreeGeometry() {
+		// The tsunami still uses the 0.1.3 crater scale (4.5 * cbrt(Y), no floor or cap), not the 0.1.4 crater.
+		assertEquals(0.0, BlastMath.legacyTsunamiCraterRadius(0.0f))
+		for (y in listOf(1.0f, 64.0f, 1_000.0f, 1_000_000.0f)) {
+			assertEquals(4.5 * kotlin.math.cbrt(y.toDouble()), BlastMath.legacyTsunamiCraterRadius(y), 1e-9)
+		}
+		assertEquals(45.0, BlastMath.legacyTsunamiCraterRadius(1000.0f), 1e-9)
+		// The client's absolute visual cap is VISUAL_MAX_RADIUS 4000 converted to a shock size.
+		assertEquals(4000.0f / BlastMath.SHOCK_RANGE_FACTOR, BlastMath.absoluteMaxVisualSize(), 1e-4f)
+	}
+
+	@Test
+	fun fuseTicksCapAtDestructionRadius() {
+		// Reach is capped by DESTRUCTION_MAX_RADIUS (512), so every yield above the Ivy Mike gets the same fuse.
+		val capped = BlastConstants.FUSE_TICKS +
+			(BlastConstants.DEFAULT_DESTRUCTION_MAX_RADIUS - BlastMath.shockRange(BlastConstants.BASE_SIZE).toDouble()) /
+			BlastConstants.DEFAULT_ESCAPE_SPEED.toDouble() * 20.0
+		assertEquals(capped, BlastMath.fuseTicks(1.04e10f).toDouble(), 1.0)
+		assertEquals(BlastMath.fuseTicks(1.04e10f), BlastMath.fuseTicks(5.0e10f))
+	}
+
+	@Test
+	fun formatYieldScalesAcrossUnits() {
+		assertEquals("0 kg", BlastMath.formatYield(0.0))
+		assertEquals("850 kg", BlastMath.formatYield(850L))
+		assertEquals("11 t", BlastMath.formatYield(11_000L))
+		assertEquals("15 kt", BlastMath.formatYield(15_000_000L))
+		assertEquals("10.4 Mt", BlastMath.formatYield(1.04e10f))
 	}
 }

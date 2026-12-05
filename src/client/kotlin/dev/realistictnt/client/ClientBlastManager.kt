@@ -272,11 +272,15 @@ object ClientBlastManager {
 
 	fun onBlastSpawn(client: Minecraft, payload: BlastSpawnPayload) {
 		val now = currentNanos(client.isPaused)
+		// The server's size drives its shock, so the ring must use the same value. Only reject unusable
+		// sizes and cap at the absolute limit; the client's own visual config must not change it.
+		if (!payload.size.isFinite() || payload.size <= 0.0f) return
+		val clampedSize = min(payload.size, BlastMath.absoluteMaxVisualSize())
 		val existing = blasts.firstOrNull { it.id == payload.blastId && it.dimension == payload.dimension }
 		if (existing != null) {
 			existing.power = payload.power
 			existing.yieldTnt = payload.yieldTnt
-			existing.size = payload.size
+			existing.size = clampedSize
 			existing.clock.onServerTicks(payload.ageTicks, now)
 			existing.lastSyncNanos = now
 			syncCloudScarsIfActive(client, payload.dimension, now)
@@ -294,7 +298,7 @@ object ClientBlastManager {
 			ground = ground,
 			power = payload.power,
 			yieldTnt = payload.yieldTnt,
-			size = payload.size,
+			size = clampedSize,
 			seed = payload.seed,
 			// An update packet can be the first one this client gets (it was out of range of the spawn):
 			// date the blast back so ring, shake and sounds stay in step with the server's shock front.
@@ -311,7 +315,7 @@ object ClientBlastManager {
 		if (level.dimension().identifier().toString() != payload.dimension) return
 
 		if (!payload.isUpdate) {
-			for (puff in ClientEffectMath.burst(center, payload.power, payload.size)) {
+			for (puff in ClientEffectMath.burst(center, payload.power, clampedSize)) {
 				spawnPuff(level, puff)
 			}
 			val spread = payload.power.toDouble() * 0.35

@@ -31,6 +31,9 @@ data class Tuning(
 	val tsunamiShader: Boolean = BlastConstants.DEFAULT_TSUNAMI_SHADER,
 	/** Plays the bomb's national anthem while the Tactical Remote menu is open. */
 	val anthem: Boolean = true,
+	val craterMaxRadius: Int = BlastConstants.DEFAULT_CRATER_MAX_RADIUS,
+	val destructionMaxRadius: Int = BlastConstants.DEFAULT_DESTRUCTION_MAX_RADIUS,
+	val visualMaxRadius: Int = BlastConstants.DEFAULT_VISUAL_MAX_RADIUS,
 )
 
 object BlastConfig {
@@ -116,6 +119,11 @@ object BlastConfig {
 				Setting("DEFERRED_CHUNKS", d.deferredChunks, "finish craters in chunks that load later"),
 				Setting("HOLD_CHUNKS", d.holdChunks, "chunk radius kept loaded around a lit blast, 1 to 32"),
 			),
+			"Scale limits" to listOf(
+				Setting("CRATER_MAX_RADIUS", d.craterMaxRadius, "crater radius cap in blocks, 16 to 512"),
+				Setting("DESTRUCTION_MAX_RADIUS", d.destructionMaxRadius, "block destruction/damage radius cap, 64 to 1024"),
+				Setting("VISUAL_MAX_RADIUS", d.visualMaxRadius, "shockwave/cloud visual radius cap, 256 to 4000"),
+			),
 			"Expert (leave alone unless you know what you are tuning)" to listOf(
 				Setting("ESCAPE_SPEED", d.escapeSpeed, "fuse escape speed used for long fuses"),
 				Setting("MAX_FOLD", d.maxFold, "max TNT blocks merged into one blast"),
@@ -188,6 +196,9 @@ object BlastConfig {
 		"TSUNAMI_FLOOD" -> value.toBooleanStrictOrNull()?.let { config.copy(tsunamiFlood = it) }
 		"TSUNAMI_SHADER" -> value.toBooleanStrictOrNull()?.let { config.copy(tsunamiShader = it) }
 		"ANTHEM" -> value.toBooleanStrictOrNull()?.let { config.copy(anthem = it) }
+		"CRATER_MAX_RADIUS" -> value.toIntOrNull()?.takeIf { it in 16..512 }?.let { config.copy(craterMaxRadius = it) }
+		"DESTRUCTION_MAX_RADIUS" -> value.toIntOrNull()?.takeIf { it in 64..1024 }?.let { config.copy(destructionMaxRadius = it) }
+		"VISUAL_MAX_RADIUS" -> value.toIntOrNull()?.takeIf { it in 256..4000 }?.let { config.copy(visualMaxRadius = it) }
 		// Claude M18: the volumetric weather clouds were removed; old config files keep loading quietly.
 		"VOLUMETRIC_CLOUDS", "CLOUD_PUSH_MIN_YIELD" -> config
 		else -> null

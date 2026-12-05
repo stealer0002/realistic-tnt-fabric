@@ -158,6 +158,7 @@ data class FuseState(
 
 object BlastMath {
 	const val AIRBURST_TERRAIN_DEPTH: Int = 2
+	const val SHOCK_RANGE_FACTOR: Float = 3.75f
 
 	fun airburstPointY(hitY: Double): Double = hitY + 3.0
 
@@ -199,8 +200,18 @@ object BlastMath {
 		return r * r * r
 	}
 
-	fun visualSize(yieldTnt: Float): Float =
+	fun rawVisualSize(yieldTnt: Float): Float =
 		BlastConstants.BASE_SIZE * cbrt(max(yieldTnt, 0.05f))
+
+	fun maxVisualSize(tuning: Tuning = BlastConfig.get()): Float =
+		tuning.visualMaxRadius.toFloat() / SHOCK_RANGE_FACTOR
+
+	/** Upper bound for any visual size the client accepts from the server, whatever its own config. */
+	fun absoluteMaxVisualSize(): Float =
+		BlastConstants.ABSOLUTE_VISUAL_MAX_RADIUS.toFloat() / SHOCK_RANGE_FACTOR
+
+	fun visualSize(yieldTnt: Float, tuning: Tuning = BlastConfig.get()): Float =
+		min(rawVisualSize(yieldTnt), maxVisualSize(tuning))
 
 	fun timeScale(size: Float): Float =
 		sqrt(max(size / BlastConstants.BASE_SIZE, 1.0f))
@@ -215,13 +226,40 @@ object BlastMath {
 		ceil(lifeSecs(size) * 20.0f).toInt()
 
 	fun shockRange(size: Float): Float =
-		size * 3.75f
+		size * SHOCK_RANGE_FACTOR
+
+	fun rawShockRange(yieldTnt: Float): Double =
+		shockRange(rawVisualSize(yieldTnt)).toDouble()
+
+	private fun unclampedShockRange(yieldTnt: Float, size: Float, tuning: Tuning): Double =
+		if (size >= maxVisualSize(tuning) - 1e-3f) {
+			rawShockRange(yieldTnt)
+		} else {
+			shockRange(size).toDouble()
+		}
+
+	fun destructionShockRange(
+		yieldTnt: Float,
+		size: Float = visualSize(yieldTnt),
+		shock: ShockProfile = ShockProfile.STANDARD,
+		tuning: Tuning = BlastConfig.get(),
+	): Double {
+		val realRange = unclampedShockRange(yieldTnt, size, tuning) * shock.rangeScale
+		return min(realRange, tuning.destructionMaxRadius.toDouble())
+	}
 
 	/** Shock range used for damage, pushes and reach: the blast size scaled by its [shock] profile. */
 	fun shockSize(size: Float, shock: ShockProfile): Float = size * shock.rangeScale.toFloat()
 
 	/** Window-breaking range of a blast: its shock range scaled by its [shock] profile. */
-	fun glassRange(size: Float, shock: ShockProfile): Double = shockRange(size).toDouble() * shock.glassRangeScale
+	fun glassRange(size: Float, shock: ShockProfile, tuning: Tuning = BlastConfig.get()): Double =
+		min(shockRange(size).toDouble() * shock.glassRangeScale, tuning.destructionMaxRadius.toDouble())
+
+	/** Window-breaking range of a blast using unclamped physical shock range before applying the destruction cap. */
+	fun glassRange(yieldTnt: Float, size: Float, shock: ShockProfile, tuning: Tuning = BlastConfig.get()): Double {
+		val realRange = unclampedShockRange(yieldTnt, size, tuning)
+		return min(realRange * shock.glassRangeScale, tuning.destructionMaxRadius.toDouble())
+	}
 
 	/** Claude M31: chance that a window [dist] blocks from the blast shatters when the shock front reaches it. */
 	fun glassShatterChance(dist: Double, range: Double, sureFraction: Double = BlastConstants.GLASS_SURE_FRACTION): Double {
@@ -251,8 +289,28 @@ object BlastMath {
 	fun isWindowGlass(path: String): Boolean =
 		path.endsWith("glass") || path.endsWith("glass_pane")
 
-	fun craterRadius(yieldTnt: Float): Double =
-		BlastConstants.CRATER * cbrt(max(yieldTnt, 0.0f).toDouble())
+	fun craterRadius(yieldTnt: Float, tuning: Tuning = BlastConfig.get()): Double {
+		if (yieldTnt <= 0.0f) return 0.0
+		val raw = BlastConstants.CRATER * cbrt(yieldTnt.toDouble())
+		val floored = if (yieldTnt >= 1.0f) max(raw, BlastConstants.MIN_CRATER_RADIUS) else raw
+		return min(floored, tuning.craterMaxRadius.toDouble())
+	}
+
+	/**
+	 * Crater scale the tsunami used in 0.1.3 (4.5 * cbrt(Y), no floor or cap). The tsunami keeps this
+	 * so its water sampling ring and wave start radius match the 0.1.3 wave geometry, unlike the
+	 * 0.1.4 crater above, which is rescaled for the realistic crater.
+	 */
+	fun legacyTsunamiCraterRadius(yieldTnt: Float): Double {
+		if (yieldTnt <= 0.0f) return 0.0
+		return BlastConstants.LEGACY_TSUNAMI_CRATER * cbrt(yieldTnt.toDouble())
+	}
+
+	fun rimReach(yieldTnt: Float, tuning: Tuning = BlastConfig.get()): Double =
+		min(craterRadius(yieldTnt, tuning) * BlastConstants.RIM_REACH, tuning.destructionMaxRadius.toDouble())
+
+	fun scorchEnd(yieldTnt: Float, tuning: Tuning = BlastConfig.get()): Double =
+		min(craterRadius(yieldTnt, tuning) * 1.7, tuning.destructionMaxRadius.toDouble())
 
 	fun reach(center: DoubleArray, blocks: List<Int3>): Float {
 		var best = 2.0
@@ -448,14 +506,24 @@ object BlastMath {
 		else -> -59
 	}
 
-	fun shockEffect(dist: Double, yieldTnt: Float, size: Float): Pair<Float, Double>? {
-		val range = shockRange(size).toDouble()
-		if (dist < 0.0 || dist >= range) return null
-		val u = 1.0 - dist / range
-		val p = u * u
+	fun shockDamage(dist: Double, yieldTnt: Float, maxRange: Double): Float {
+		if (dist < 0.0 || dist > maxRange || maxRange <= 0.0) return 0.0f
+		val y = max(yieldTnt.toDouble(), 1.0e-6)
+		val z = dist / cbrt(y)
+		if (z <= 1.0e-6) return BlastConstants.SHOCK_DAMAGE_CAP
+		val dmg = BlastConstants.SHOCK_DAMAGE_LETHAL_HP *
+			(BlastConstants.SHOCK_DAMAGE_LETHAL_Z / z).pow(BlastConstants.SHOCK_DAMAGE_EXPONENT)
+		return min(dmg, BlastConstants.SHOCK_DAMAGE_CAP.toDouble()).toFloat()
+	}
+
+	fun shockEffect(dist: Double, yieldTnt: Float, size: Float, tuning: Tuning = BlastConfig.get()): Pair<Float, Double>? {
+		val realRange = unclampedShockRange(yieldTnt, size, tuning)
+		val effectiveRange = min(realRange, tuning.destructionMaxRadius.toDouble())
+		if (dist < 0.0 || dist > effectiveRange || effectiveRange <= 0.0) return null
+		val damage = shockDamage(dist, yieldTnt, effectiveRange)
+		val u = max(0.0, 1.0 - dist / realRange)
 		val y = max(yieldTnt, 1.0f).toDouble()
-		val damage = BlastConstants.SHOCK_DAMAGE * (u * u * u).toFloat() * sqrt(y).toFloat()
-		val push = min(BlastConstants.SHOCK_PUSH * p * (1.0 + 0.35 * ln(y)), 3.9)
+		val push = min(BlastConstants.SHOCK_PUSH * u * u * (1.0 + 0.35 * ln(y)), 3.9)
 		return damage to push
 	}
 
@@ -474,21 +542,23 @@ object BlastMath {
 		)
 	}
 
-	fun pushReach(yieldTnt: Float, size: Float, push: Double): Double {
+	fun pushReach(yieldTnt: Float, size: Float, push: Double, tuning: Tuning = BlastConfig.get()): Double {
 		val most = BlastConstants.SHOCK_PUSH * (1.0 + 0.35 * ln(max(yieldTnt, 1.0f).toDouble()))
 		if (most <= push) return 0.0
-		return shockRange(size).toDouble() * (1.0 - sqrt(push / most))
+		val realRange = unclampedShockRange(yieldTnt, size, tuning)
+		val rawReach = realRange * (1.0 - sqrt(push / most))
+		return min(rawReach, tuning.destructionMaxRadius.toDouble())
 	}
 
-	fun liftReach(yieldTnt: Float, size: Float): Double =
-		pushReach(yieldTnt, size, BlastConstants.LIFT_PUSH)
+	fun liftReach(yieldTnt: Float, size: Float, tuning: Tuning = BlastConfig.get()): Double =
+		pushReach(yieldTnt, size, BlastConstants.LIFT_PUSH, tuning)
 
 	fun liftsTo(yieldTnt: Float, size: Float, tuning: Tuning = BlastConfig.get()): Double =
-		if (yieldTnt >= tuning.liftYield) liftReach(yieldTnt, size) else 0.0
+		if (yieldTnt >= tuning.liftYield) liftReach(yieldTnt, size, tuning) else 0.0
 
 	fun fireReach(yieldTnt: Float, size: Float, tuning: Tuning = BlastConfig.get()): Double {
-		val wood = pushReach(yieldTnt, size, tuning.breaksAt[BlastConstants.WOOD])
-		return max(craterRadius(yieldTnt) * BlastConstants.FIRE_REACH, wood * 1.3)
+		val wood = pushReach(yieldTnt, size, tuning.breaksAt[BlastConstants.WOOD], tuning)
+		return min(max(craterRadius(yieldTnt, tuning) * BlastConstants.FIRE_REACH, wood * 1.3), tuning.destructionMaxRadius.toDouble())
 	}
 
 	fun firesTo(yieldTnt: Float, size: Float, tuning: Tuning = BlastConfig.get()): Double =
@@ -711,7 +781,7 @@ object BlastMath {
 	}
 
 	fun rimPeak(radius: Double): Double =
-		if (radius <= BlastConstants.RIM_MIN_RADIUS) 0.0
+		if (!radius.isFinite() || radius <= BlastConstants.RIM_MIN_RADIUS) 0.0
 		else min((radius - BlastConstants.RIM_MIN_RADIUS).pow(0.56) * 0.34, BlastConstants.RIM_MAX_PEAK)
 
 	fun smoothstep(t: Double): Double {
@@ -1019,9 +1089,10 @@ object BlastMath {
 
 	fun fuseTicks(yieldTnt: Float, tuning: Tuning = BlastConfig.get()): Int {
 		val clamped = min(yieldTnt, BlastConstants.MAX_YIELD)
-		val farther = max(shockRange(visualSize(clamped)) - shockRange(BlastConstants.BASE_SIZE), 0.0f)
-		val ticks = BlastConstants.FUSE_TICKS.toFloat() + farther / tuning.escapeSpeed * 20.0f
-		return min(ticks, Short.MAX_VALUE.toFloat()).roundToInt()
+		val reach = min(rawShockRange(clamped), tuning.destructionMaxRadius.toDouble())
+		val farther = max(reach - shockRange(BlastConstants.BASE_SIZE).toDouble(), 0.0)
+		val ticks = BlastConstants.FUSE_TICKS.toDouble() + farther / tuning.escapeSpeed.toDouble() * 20.0
+		return min(ticks, Short.MAX_VALUE.toDouble()).roundToInt()
 	}
 
 	fun boundsOf(cluster: List<Int3>, cell: Int3): Pair<Int3, Int3> {
@@ -1069,10 +1140,10 @@ object BlastMath {
 			}
 		}
 		val yieldTnt = min(mass.toFloat(), BlastConstants.MAX_YIELD)
-		val size = visualSize(yieldTnt)
+		val size = visualSize(yieldTnt, tuning)
 		val reach = maxOf(
-			craterRadius(yieldTnt) * 1.7,
-			craterRadius(yieldTnt) * BlastConstants.RIM_REACH,
+			scorchEnd(yieldTnt, tuning),
+			rimReach(yieldTnt, tuning),
 			liftsTo(yieldTnt, size, tuning),
 			firesTo(yieldTnt, size, tuning)
 		) + 16.0
@@ -1088,11 +1159,11 @@ object BlastMath {
 	}
 
 	fun stillDigging(b: BlastState, tuning: Tuning = BlastConfig.get()): Pair<DoubleArray, Double>? {
-		val radius = craterRadius(b.yieldTnt)
-		val scorched = if (tuning.scorch) radius * 1.7 else 0.0
+		val radius = craterRadius(b.yieldTnt, tuning)
+		val scorched = if (tuning.scorch) scorchEnd(b.yieldTnt, tuning) else 0.0
 		val lifted = liftsTo(b.yieldTnt, b.size, tuning)
 		val fired = firesTo(b.yieldTnt, b.size, tuning)
-		val rimmed = radius * BlastConstants.RIM_REACH
+		val rimmed = rimReach(b.yieldTnt, tuning)
 		val dug = b.carved >= radius * 1.1
 		val slumping = radius >= 6.0 && b.slumped < slumpTicks(radius)
 		var landing = 0.0
@@ -1133,23 +1204,55 @@ object BlastMath {
 		return sb.toString()
 	}
 
-	fun countdownText(mass: Long, secs: Int): String {
-		val reach = shockRange(visualSize(min(mass.toFloat(), BlastConstants.MAX_YIELD))).roundToLong()
-		return "${grouped(mass)} TNT: explodes in $secs s, reach ${grouped(reach)} blocks"
+	private fun formatUnitValue(value: Double, unit: String): String {
+		if (value >= 100.0) {
+			return "${value.roundToLong()} $unit"
+		}
+		val tenths = (value * 10.0).roundToLong()
+		if (tenths >= 1000L) {
+			return "${(tenths + 5L) / 10L} $unit"
+		}
+		return if (tenths % 10L == 0L) {
+			"${tenths / 10L} $unit"
+		} else {
+			"${tenths / 10L}.${tenths % 10L} $unit"
+		}
 	}
 
-	fun wentOffText(mass: Long, dist: Double): String {
-		val size = visualSize(min(mass.toFloat(), BlastConstants.MAX_YIELD))
-		val reach = shockRange(size).toDouble()
-		val massStr = grouped(mass)
+	fun formatYield(yieldKg: Double): String {
+		if (!yieldKg.isFinite() || yieldKg <= 0.0) return "0 kg"
+		return when {
+			yieldKg < 1_000.0 -> formatUnitValue(yieldKg, "kg")
+			yieldKg < 1_000_000.0 -> formatUnitValue(yieldKg / 1_000.0, "t")
+			yieldKg < 1_000_000_000.0 -> formatUnitValue(yieldKg / 1_000_000.0, "kt")
+			else -> formatUnitValue(yieldKg / 1_000_000_000.0, "Mt")
+		}
+	}
+
+	fun formatYield(yieldKg: Float): String = formatYield(yieldKg.toDouble())
+
+	fun formatYield(yieldKg: Long): String = formatYield(yieldKg.toDouble())
+
+	fun countdownText(mass: Long, secs: Int, tuning: Tuning = BlastConfig.get()): String {
+		val yieldTnt = min(mass.toFloat(), BlastConstants.MAX_YIELD)
+		val size = visualSize(yieldTnt, tuning)
+		val reach = destructionShockRange(yieldTnt, size, ShockProfile.STANDARD, tuning).roundToLong()
+		return "${formatYield(mass)}: explodes in $secs s, reach ${grouped(reach)} blocks"
+	}
+
+	fun wentOffText(mass: Long, dist: Double, tuning: Tuning = BlastConfig.get()): String {
+		val yieldTnt = min(mass.toFloat(), BlastConstants.MAX_YIELD)
+		val size = visualSize(yieldTnt, tuning)
+		val reach = destructionShockRange(yieldTnt, size, ShockProfile.STANDARD, tuning)
+		val massStr = formatYield(mass)
 		if (dist > reach) {
-			return "$massStr TNT went off! You are out of its reach (${grouped(reach.roundToLong())} blocks)"
+			return "$massStr went off! You are out of its reach (${grouped(reach.roundToLong())} blocks)"
 		}
 		val secs = ceil(dist / shockSpeed(size).toDouble()).toLong()
 		return if (secs <= 0L) {
-			"$massStr TNT went off!"
+			"$massStr went off!"
 		} else {
-			"$massStr TNT went off! The shockwave reaches you in $secs s"
+			"$massStr went off! The shockwave reaches you in $secs s"
 		}
 	}
 }

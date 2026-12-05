@@ -7,14 +7,12 @@ package dev.realistictnt.core
  * yield and the blast size.
  *
  * @property rangeScale multiplier on the shock range (structural push, lift, fire and shock front).
- * @property damageScale multiplier on the entity shock damage (players and mobs).
  * @property glassRangeScale multiplier on the window-breaking range, relative to the shock range.
  * @property glassSureFraction share of the glass range where every window breaks.
  */
 data class ShockProfile(
 	val id: String,
 	val rangeScale: Double = 1.0,
-	val damageScale: Double = 1.0,
 	val glassRangeScale: Double = 1.0,
 	val glassSureFraction: Double = BlastConstants.GLASS_SURE_FRACTION,
 ) {

@@ -67,7 +67,7 @@ object OrdnanceRegistry {
 			id = "moab",
 			outputItemId = "realistic_tnt:moab",
 			titleKey = "block.realistic_tnt.moab",
-			summary = "Ivy Mike atomic device · 11,000 TNT in game · Airburst 1.8 m",
+			summary = "Ivy Mike atomic device · ${BlastMath.formatYield(OrdnanceSpec.MOAB_BASE_YIELD)} in game · Airburst 1.8 m",
 			ingredients = listOf(
 				IngredientSpec("minecraft:iron_block", 4),
 				IngredientSpec("realistic_tnt:tnt_x1000", 2),
@@ -119,43 +119,27 @@ object OrdnanceSpec {
 	const val FREEFALL_SPEED: Double = 1.35
 
 	/**
-	 * Yield of one MOAB, in yield units. One unit is one kilogram of TNT, so 11,000 units is 11 t,
-	 * the TNT equivalent of the real GBU-43/B (about 8.5 t of H-6 fill).
+	 * Yield of Ivy Mike, in yield units. One unit is one kilogram of TNT, so 1.04e10 units is 10.4 Mt.
 	 */
-	const val MOAB_BASE_YIELD: Float = 11_000.0f
+	const val MOAB_BASE_YIELD: Float = 1.04e10f
 
 	/**
-	 * Height above the ground where the MOAB fuze fires. The real bomb airbursts about 1.8 m (6 ft)
-	 * above the target. Placed and air-dropped MOABs both detonate here, at the same relative height.
+	 * Height above the ground where the fuze fires (airburst 1.8 m above the target).
 	 */
 	const val MOAB_BURST_HEIGHT: Double = 1.8
-
-	/** Structural shock range of the MOAB in metres (windows excluded): heavy structural damage to about 120 m. */
-	const val MOAB_SHOCK_RANGE_M: Double = 325.0
-
-	/** Window-breaking range of the MOAB in metres (real 1 psi window breakage is about 360 m). */
-	const val MOAB_GLASS_RANGE_M: Double = 380.0
-
-	/** Shock damage at ground zero in hit points for the base yield. Gives death to about 50 m and light damage to about 245 m. */
-	const val MOAB_CENTRE_DAMAGE: Double = 33.0
 
 	/** Share of the window range where every window breaks (the rest breaks with falling chance to the edge). */
 	const val MOAB_GLASS_SURE_FRACTION: Double = 0.9
 
 	/**
-	 * Real-world shock profile of the MOAB, calibrated against overpressure data (see docs/README-0.1.4.md).
-	 * The factors are fixed at the base yield; a power setting scales range and damage with the yield, as TNT does.
+	 * Shock profile for Ivy Mike (`id = "moab"`). Uses unified Hopkinson-Cranz scaling with 90% sure glass breakage.
 	 */
-	val MOAB_SHOCK: ShockProfile = run {
-		val baseRange = BlastMath.shockRange(BlastMath.visualSize(MOAB_BASE_YIELD)).toDouble()
-		ShockProfile(
-			id = "moab",
-			rangeScale = MOAB_SHOCK_RANGE_M / baseRange,
-			damageScale = MOAB_CENTRE_DAMAGE / (BlastConstants.SHOCK_DAMAGE.toDouble() * kotlin.math.sqrt(MOAB_BASE_YIELD.toDouble())),
-			glassRangeScale = MOAB_GLASS_RANGE_M / baseRange,
-			glassSureFraction = MOAB_GLASS_SURE_FRACTION,
-		)
-	}
+	val MOAB_SHOCK: ShockProfile = ShockProfile(
+		id = "moab",
+		rangeScale = 1.0,
+		glassRangeScale = 1.0,
+		glassSureFraction = MOAB_GLASS_SURE_FRACTION,
+	)
 
 	val ASSEMBLY_RECIPES: List<AssemblyRecipe>
 		get() = OrdnanceRegistry.ASSEMBLY_RECIPES

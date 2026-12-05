@@ -415,7 +415,7 @@ object FuseController {
 			val shown = fuses
 				.filter { it.dimension == dimension && it.entityId != null && it.gone == null && it.left > 0 }
 				.filter { f ->
-					val reach = BlastMath.shockRange(BlastMath.visualSize(min(f.mass.toFloat(), BlastConstants.MAX_YIELD))).toDouble()
+					val reach = BlastMath.destructionShockRange(min(f.mass.toFloat(), BlastConstants.MAX_YIELD))
 					val center = doubleArrayOf(f.pos.x.toDouble() + 0.5, f.pos.y.toDouble(), f.pos.z.toDouble() + 0.5)
 					BlastMath.distance(at, center) <= reach * 4.0 + BlastConstants.COUNTDOWN_MARGIN
 				}

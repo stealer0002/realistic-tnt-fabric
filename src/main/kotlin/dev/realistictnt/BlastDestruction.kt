@@ -297,7 +297,7 @@ object BlastDestruction {
 		depth: Int = BlastConstants.LIFT_DEPTH,
 	): Int {
 		val r = BlastMath.columnDistance(center, x, z)
-		val (_, basePush) = BlastMath.shockEffect(r, yieldTnt, size) ?: return 0
+		val (_, basePush) = BlastMath.shockEffect(r, yieldTnt, size, tuning) ?: return 0
 		val seed = BlastMath.mix(Int3(x, 13, z), blastId)
 		val push = basePush * (0.75 + 0.5 * BlastMath.unit(seed, 0uL))
 		if (push < BlastConstants.LIFT_PUSH) return 0
@@ -750,7 +750,7 @@ object BlastDestruction {
 				val lx = x and 15
 				val lz = z and 15
 				val r = BlastMath.columnDistance(blast.center, x, z)
-				val (_, basePush) = BlastMath.shockEffect(r, blast.yieldTnt, BlastMath.shockSize(blast.size, blast.shock)) ?: continue
+				val (_, basePush) = BlastMath.shockEffect(r, blast.yieldTnt, BlastMath.shockSize(blast.size, blast.shock), tuning) ?: continue
 				val seed = BlastMath.mix(Int3(x, 13, z), blastId)
 				val push = basePush * (0.75 + 0.5 * BlastMath.unit(seed, 0uL))
 				val near = nearestDist(x.toDouble() + 0.5, z.toDouble() + 0.5)
@@ -930,7 +930,7 @@ object BlastDestruction {
 	}
 
 	fun ignite(level: ServerLevel, blast: BlastState, from: Double, to: Double) {
-		val reach = BlastMath.fireReach(blast.yieldTnt, BlastMath.shockSize(blast.size, blast.shock))
+		val reach = BlastMath.fireReach(blast.yieldTnt, BlastMath.shockSize(blast.size, blast.shock), BlastConfig.get())
 		val blastId = blast.id.toULong()
 		var tried = 0
 		var lit = 0
@@ -1095,7 +1095,7 @@ object BlastDestruction {
 		val center = record.centerArray()
 		val radius = record.radius()
 		val minR = radius * 0.9
-		val maxR = radius * 1.7
+		val maxR = BlastMath.scorchEnd(record.yieldTnt, record.tuning())
 		val blastId = record.blastId.toULong()
 		var changed = 0
 		val done = record.doneBefore(ChunkPos.pack(minX shr 4, minZ shr 4), DeferredBlastMath.PASS_SCORCH)
@@ -1115,7 +1115,7 @@ object BlastDestruction {
 		if (BlastMath.rimPeak(radius) <= 0.0) return 0
 		val center = record.centerArray()
 		val minR = radius * BlastConstants.RIM_START
-		val maxR = radius * BlastConstants.RIM_REACH
+		val maxR = BlastMath.rimReach(record.yieldTnt, record.tuning())
 		val blastId = record.blastId.toULong()
 		var piled = 0
 		val done = record.doneBefore(ChunkPos.pack(minX shr 4, minZ shr 4), DeferredBlastMath.PASS_RIM)
@@ -1166,7 +1166,7 @@ object BlastDestruction {
 		if (!record.fire || record.yieldTnt < BlastConstants.FIRE_YIELD) return 0
 		val radius = record.radius()
 		val minR = radius * 0.9
-		val reach = BlastMath.fireReach(record.yieldTnt, record.size)
+		val reach = BlastMath.fireReach(record.yieldTnt, record.size, record.tuning())
 		val maxR = min(record.fireTo(), reach)
 		if (maxR <= minR) return 0
 		val center = record.centerArray()
@@ -1349,7 +1349,7 @@ object BlastDestruction {
 	 */
 	fun shatterWindows(level: ServerLevel, blast: BlastState, from: Double, to: Double): Double {
 		if (to <= from) return from
-		val range = BlastMath.glassRange(blast.size, blast.shock)
+		val range = BlastMath.glassRange(blast.yieldTnt, blast.size, blast.shock, BlastConfig.get())
 		val cx = blast.center[0]
 		val cy = blast.center[1]
 		val cz = blast.center[2]
@@ -1507,10 +1507,10 @@ object BlastDestruction {
 				dist,
 				blast.yieldTnt,
 				BlastMath.shockSize(blast.size, blast.shock),
+				BlastConfig.get(),
 			) ?: continue
-			val rawDamage = shockDamage * blast.shock.damageScale.toFloat()
 			val covered = entity is LivingEntity && WorldOps.hasBlastCover(entity, blast.center)
-			val damage = if (covered) rawDamage * 0.25f else rawDamage
+			val damage = if (covered) shockDamage * 0.25f else shockDamage
 			val push = if (covered) rawPush * 0.2 else rawPush
 			if (damage >= 0.5f) {
 				val cooldown = entity.invulnerableTime

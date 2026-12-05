@@ -5,7 +5,7 @@
 <h1 align="center">Realistic TNT</h1>
 
 <p align="center">
-  <b>Progressive craters · synced shockwaves · mushroom clouds · real-water tsunamis · GBU-43/B MOAB · TNT up to x1,000,000</b><br/>
+  <b>Progressive craters · synced shockwaves · mushroom clouds · real-water tsunamis · Ivy Mike MOAB · TNT up to x1,000,000</b><br/>
   A Fabric mod for Minecraft Java Edition that keeps megablasts smooth at 20 TPS.
 </p>
 
@@ -66,7 +66,7 @@
 <td width="50%" valign="top">
 
 ### 📡 Tactical remote detonator
-- Link up to **64 TNT** (or a placed **GBU-43/B MOAB**) and set them off from **any distance**.
+- Link up to **64 TNT** (or a placed **Ivy Mike**, the MOAB) and set them off from **any distance**.
 - Animated GPS antenna with **distance and lethality LEDs**.
 - Tactical HUD that accounts for difficulty, health, fall, fire and rim danger.
 - Big stacks stretch their fuse, with a live action-bar countdown and chunk-holding tickets.
@@ -76,10 +76,11 @@
 <tr>
 <td width="50%" valign="top">
 
-### 💣 Heavy ordnance: GBU-43/B MOAB
+### 💣 Heavy ordnance: Ivy Mike (MOAB)
 - **3-block cradle:** place it on the ground and light it with redstone, Flint & Steel, a Fire Charge, a nearby explosion, or a linked Remote Detonator.
-- **11,000 TNT (11 t) yield,** the real GBU-43/B's TNT equivalent, scalable from **5,500 to 44,000** TNT with the Tactical Remote's power setting (`×0.5` to `×4.0`). One yield unit is one kilogram of TNT.
-- **Airburst 1.8 m, like the real bomb:** a placed or air-dropped MOAB fires 1.8 m above the ground. It scars the surface instead of digging a crater. Heavy structural damage reaches about 130 m, windows break to about 380 m, and a bare player dies to about 50 m.
+- **Ivy Mike, 10.4 Mt real yield:** the bomb is the Ivy Mike, and its real 10.4 Mt yield is what it delivers in game. The Tactical Remote's power setting scales it from `×0.5` to `×4.0` (5.2 Mt to 41.6 Mt). One yield unit is one kilogram of TNT.
+- **Scale limits:** Minecraft cannot simulate kilometres, so the reach is capped: destruction at 512 blocks (`DESTRUCTION_MAX_RADIUS`), craters at 250 blocks (`CRATER_MAX_RADIUS`) and shockwave visuals at 1500 blocks (`VISUAL_MAX_RADIUS`).
+- **Airburst 1.8 m, like the real bomb:** a placed or air-dropped MOAB fires 1.8 m above the ground. It scars the surface instead of digging a crater. Its shock reaches the 512-block destruction cap: structural damage, fires and window breakage all reach it, and a bare player takes lethal shock damage out to 500 blocks.
 - **Air-raid siren:** a real siren wails at the target and on the falling bomb, and whenever a placed MOAB is lit. Audible up to about 256 blocks.
 
 </td>
@@ -154,7 +155,7 @@ See the [0.1.3 release notes](https://github.com/stealer0002/realistic-tnt-fabri
    - [Fabric Language Kotlin](https://www.curseforge.com/minecraft/mc-mods/fabric-language-kotlin) `≥ 1.14.2+kotlin.2.4.21`
 3. On a server, install it **on both the server and every client**.
 
-**Operator command:** `/tnt <n>` spawns a cluster of `1–200,000` TNT up to 128 blocks away (OP level 2).
+**Operator command:** `/tnt <n>` spawns a cluster of `1–20,000,000,000` TNT up to 128 blocks away (OP level 2).
 
 ---
 
@@ -184,6 +185,9 @@ Everything lives in `config/realistic_tnt.conf` as `KEY = value` lines. The file
 | `ANTHEM` | `true` | Plays the bomb's national anthem while the Tactical Remote menu is open |
 | `DEFERRED_CHUNKS` | `true` | Finish craters in chunks that load later |
 | `HOLD_CHUNKS` | `16` | Max radius, in chunks, kept loaded around a lit blast |
+| `CRATER_MAX_RADIUS` | `250` | Max crater radius in blocks (`16–512`) |
+| `DESTRUCTION_MAX_RADIUS` | `512` | Max destruction, damage, rim, lift, fire & window radius in blocks (`64–1024`) |
+| `VISUAL_MAX_RADIUS` | `1500` | Max visual shockwave & cloud radius in blocks (`256–4000`) |
 
 There are also expert keys (`ESCAPE_SPEED`, `MAX_FOLD`, `BREAKS_AT`). Leave them at their defaults unless you know what you are tuning.
 
