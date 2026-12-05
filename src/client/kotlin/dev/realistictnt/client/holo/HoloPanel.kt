@@ -28,6 +28,7 @@ object HoloLayout {
 	val WIDTH_BLOCKS: Float = WIDTH_PX * PX_BLOCKS
 	val HEIGHT_BLOCKS: Float = HEIGHT_PX * PX_BLOCKS
 	const val OPEN_DISTANCE = 2.2
+	const val MIN_OPEN_DISTANCE = 1.2
 	const val MAX_OPEN_RANGE = 6.0
 	const val MAX_HIT_DISTANCE = 10.0f
 }

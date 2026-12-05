@@ -6,7 +6,10 @@ import net.minecraft.client.multiplayer.ClientLevel
 import net.minecraft.client.player.LocalPlayer
 import net.minecraft.core.BlockPos
 import net.minecraft.network.chat.Component
+import net.minecraft.world.level.ClipContext
+import net.minecraft.world.phys.HitResult
 import net.minecraft.world.phys.Vec3
+import kotlin.math.max
 
 /**
  * Owns the single open panel, its lifecycle, and its input. Input is handled in
@@ -62,18 +65,33 @@ object HoloPanelController {
 	/** Right-click on a Bomb Assembly Table, sent by the server with the table position. */
 	fun openAssembly(client: Minecraft, tablePos: BlockPos) {
 		val player = client.player ?: return
-		val center = Vec3(tablePos.x + 0.5, tablePos.y + 1.9, tablePos.z + 0.5)
-		val toPlayer = Vec3(player.x - (tablePos.x + 0.5), 0.0, player.z - (tablePos.z + 0.5))
-		val facing = if (toPlayer.lengthSqr() < 1e-4) frontOf(player).second else toPlayer
-		open(client, BombAssemblyPanel(tablePos, center, facing))
+		// Same placement as the remote: at eye height in front of the player, so the whole frame
+		// (title bar and [X]) is on screen instead of hanging above the table.
+		val (origin, facing) = frontOf(player, alongLook = true)
+		open(client, BombAssemblyPanel(tablePos, origin, facing))
 	}
 
-	/** Panel centre 2.2 blocks ahead of the eyes, at eye height, and the normal facing back at the player. */
-	private fun frontOf(player: LocalPlayer): Pair<Vec3, Vec3> {
+	/**
+	 * Panel centre [HoloLayout.OPEN_DISTANCE] blocks ahead of the eyes, at eye height, with the normal
+	 * facing back at the player. If a solid block lies between the eyes and that point, the panel is
+	 * moved closer to just in front of the block, but never nearer than [HoloLayout.MIN_OPEN_DISTANCE].
+	 */
+	private fun frontOf(player: LocalPlayer, alongLook: Boolean = false): Pair<Vec3, Vec3> {
 		val eye = player.getEyePosition(1.0f)
-		val fwd = Vec3.directionFromRotation(0.0f, player.yRot)
-		val origin = Vec3(eye.x + fwd.x * HoloLayout.OPEN_DISTANCE, eye.y, eye.z + fwd.z * HoloLayout.OPEN_DISTANCE)
-		return origin to Vec3(-fwd.x, 0.0, -fwd.z)
+		// Horizontal forward by default. With alongLook the panel sits on the crosshair line instead,
+		// so a panel opened on a block below eye level stays fully on screen.
+		val fwd = if (alongLook) player.getViewVector(1.0f) else Vec3.directionFromRotation(0.0f, player.yRot)
+		var dist = HoloLayout.OPEN_DISTANCE
+		val far = eye.add(fwd.scale(dist))
+		val hit = player.level().clip(
+			ClipContext(eye, far, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, player)
+		)
+		if (hit.type == HitResult.Type.BLOCK) {
+			dist = max(HoloLayout.MIN_OPEN_DISTANCE, eye.distanceTo(hit.location) - 0.3)
+		}
+		val origin = eye.add(fwd.scale(dist))
+		val horiz = if (alongLook && (fwd.x * fwd.x + fwd.z * fwd.z) > 1e-4) fwd else Vec3.directionFromRotation(0.0f, player.yRot)
+		return origin to Vec3(-horiz.x, 0.0, -horiz.z)
 	}
 
 	fun onStartTick(client: Minecraft) {
