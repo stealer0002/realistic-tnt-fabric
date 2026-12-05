@@ -154,9 +154,10 @@ object OrdnanceEntitySupport {
 abstract class AbstractOrdnanceEntity(
 	type: EntityType<out AbstractOrdnanceEntity>,
 	level: Level,
-	protected val entry: OrdnanceEntry,
 ) : Entity(type, level), OrdnanceYieldSource {
-	var siren: Boolean = entry.sounds.warningSirenSoundId != null
+	protected abstract val entry: OrdnanceEntry
+
+	var siren: Boolean = false
 	var dropSpeed: Float = 1.0f
 		set(value) {
 			field = if (value.isFinite()) {
@@ -168,9 +169,14 @@ abstract class AbstractOrdnanceEntity(
 
 	protected var aerialDeadlineTick: Int = -1
 
+	init {
+		siren = entry.sounds.warningSirenSoundId != null
+		setParachute(entry.supportsParachute)
+	}
+
 	override fun defineSynchedData(builder: SynchedEntityData.Builder) {
 		builder.define(DATA_AERIAL, false)
-		builder.define(DATA_PARACHUTE, entry.supportsParachute)
+		builder.define(DATA_PARACHUTE, false)
 		builder.define(DATA_FUSE, 80)
 		builder.define(DATA_YAW, 0.0f)
 		builder.define(DATA_POWER, 1.0f)
@@ -303,7 +309,10 @@ abstract class AbstractOrdnanceEntity(
 class TrocanoEntity(
 	type: EntityType<TrocanoEntity>,
 	level: Level,
-) : AbstractOrdnanceEntity(type, level, OrdnanceRegistry.TROCANO) {
+) : AbstractOrdnanceEntity(type, level) {
+	override val entry: OrdnanceEntry
+		get() = OrdnanceRegistry.TROCANO
+
 	enum class Stage { EXTRACTION, FREEFALL }
 
 	private var stageTicks: Int = 0
@@ -502,7 +511,10 @@ object Rds37Ballistics {
 class Rds37Entity(
 	type: EntityType<Rds37Entity>,
 	level: Level,
-) : AbstractOrdnanceEntity(type, level, OrdnanceRegistry.RDS37) {
+) : AbstractOrdnanceEntity(type, level) {
+	override val entry: OrdnanceEntry
+		get() = OrdnanceRegistry.RDS37
+
 	private var stageTicks: Int = 0
 	private var guided: Boolean = false
 	private var guideX: Double = 0.0
@@ -609,7 +621,10 @@ class Rds37Entity(
 class Sc500Entity(
 	type: EntityType<Sc500Entity>,
 	level: Level,
-) : AbstractOrdnanceEntity(type, level, OrdnanceRegistry.SC500) {
+) : AbstractOrdnanceEntity(type, level) {
+	override val entry: OrdnanceEntry
+		get() = OrdnanceRegistry.SC500
+
 	constructor(level: Level, x: Double, y: Double, z: Double) : this(ModContent.SC500_ENTITY, level) {
 		setPos(x, y, z)
 	}
