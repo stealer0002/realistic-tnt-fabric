@@ -8,6 +8,8 @@ import net.minecraft.client.renderer.entity.EntityRenderer
 import net.minecraft.client.renderer.entity.EntityRendererProvider
 import net.minecraft.client.renderer.entity.state.EntityRenderState
 import net.minecraft.client.renderer.state.level.CameraRenderState
+import com.mojang.blaze3d.vertex.VertexConsumer
+import net.minecraft.client.renderer.rendertype.RenderTypes
 import net.minecraft.client.renderer.texture.OverlayTexture
 import net.minecraft.world.phys.AABB
 
@@ -51,7 +53,9 @@ class CargoPlaneRenderer(context: EntityRendererProvider.Context) :
 		poseStack.pushPose()
 		// Model nose is +Z. Forward for entity yaw is (-sin yaw, cos yaw), which is +Z rotated by -yaw.
 		poseStack.rotateDegrees(Axis.YP, -state.yawDeg)
-		poseStack.scale(16.0f, 16.0f, 16.0f)
+		poseStack.pushPose()
+		// Standard entity-model flip: model Y is down, and the model is built at 4 units per metre.
+		poseStack.scale(-CargoPlaneModel.UNITS_PER_METRE, -CargoPlaneModel.UNITS_PER_METRE, CargoPlaneModel.UNITS_PER_METRE)
 		model.setupAnim(state)
 		submitNodeCollector.submitModel(
 			model,
@@ -63,6 +67,37 @@ class CargoPlaneRenderer(context: EntityRendererProvider.Context) :
 			state.outlineColor,
 		)
 		poseStack.popPose()
+		submitPropDiscs(state, poseStack, submitNodeCollector)
+		poseStack.popPose()
 		super.submit(state, poseStack, submitNodeCollector, cameraState)
+	}
+
+	/** Translucent motion-blur discs in front of the four propellers (plane space, metres). */
+	private fun submitPropDiscs(state: CargoPlaneRenderState, poseStack: PoseStack, collector: SubmitNodeCollector) {
+		val r = CargoPlaneModel.PROP_RADIUS + 0.1f
+		val u0 = CargoPlaneModel.DISC_U / 512.0f
+		val u1 = (CargoPlaneModel.DISC_U + CargoPlaneModel.DISC_SIZE) / 512.0f
+		val v0 = CargoPlaneModel.DISC_V / 512.0f
+		val v1 = (CargoPlaneModel.DISC_V + CargoPlaneModel.DISC_SIZE) / 512.0f
+		val light = state.lightCoords
+		collector.submitCustomGeometry(poseStack, RenderTypes.entityTranslucent(CargoPlaneModel.TEXTURE)) { p, vc ->
+			for (ex in CargoPlaneModel.ENGINE_X) {
+				val y = CargoPlaneModel.ENGINE_Y
+				val z = CargoPlaneModel.PROP_Z + 0.15f
+				discVertex(vc, p, ex - r, y - r, z, u0, v1, light)
+				discVertex(vc, p, ex + r, y - r, z, u1, v1, light)
+				discVertex(vc, p, ex + r, y + r, z, u1, v0, light)
+				discVertex(vc, p, ex - r, y + r, z, u0, v0, light)
+			}
+		}
+	}
+
+	private fun discVertex(vc: VertexConsumer, p: PoseStack.Pose, x: Float, y: Float, z: Float, u: Float, v: Float, light: Int) {
+		vc.addVertex(p, x, y, z)
+			.setColor(-1)
+			.setUv(u, v)
+			.setOverlay(OverlayTexture.NO_OVERLAY)
+			.setLight(light)
+			.setNormal(p, 0f, 0f, 1f)
 	}
 }
