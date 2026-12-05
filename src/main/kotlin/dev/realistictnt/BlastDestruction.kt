@@ -153,7 +153,8 @@ object BlastDestruction {
 							base[1],
 							blast.ticks,
 							blast.center,
-							blast.yieldTnt
+							blast.yieldTnt,
+							blast.profile
 						)?.let(BlastMath::impactForLargeFallingBlock)
 						var pending = predicted?.let { BlastEngine.reservePendingImpact(blast, it) }
 						val spawned = if (pending != null) {
@@ -905,7 +906,8 @@ object BlastDestruction {
 						baseY,
 						blast.ticks,
 						blast.center,
-						blast.yieldTnt
+						blast.yieldTnt,
+						blast.profile
 					)?.let(BlastMath::impactForLargeFallingBlock)
 				} else null
 				var pending = predicted?.let { BlastEngine.reservePendingImpact(blast, it) }

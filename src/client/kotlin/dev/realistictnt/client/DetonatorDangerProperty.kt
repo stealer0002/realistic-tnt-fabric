@@ -3,9 +3,11 @@ package dev.realistictnt.client
 import com.mojang.serialization.MapCodec
 import dev.realistictnt.DetonatorItem
 import dev.realistictnt.RealisticTnt
+import dev.realistictnt.WorldOps
 import dev.realistictnt.core.DetonatorGpsMath
 import dev.realistictnt.core.DetonatorLinks
 import net.minecraft.client.Minecraft
+import net.minecraft.core.BlockPos
 import net.minecraft.client.multiplayer.ClientLevel
 import net.minecraft.client.renderer.item.properties.numeric.RangeSelectItemModelProperty
 import net.minecraft.resources.Identifier
@@ -73,6 +75,8 @@ class DetonatorDangerProperty : RangeSelectItemModelProperty {
 				viewerZ = z,
 				effectiveHealth = effectiveHealth,
 				difficulty = difficultyScaleOf(level.difficulty),
+				// Thermobaric links (Trocano) dig less and burn farther than standard TNT.
+				profileOf = { p -> DetonatorGpsMath.profileForBlock(WorldOps.blockName(level.getBlockState(BlockPos(p.x, p.y, p.z)))) },
 			)
 		}
 	}
