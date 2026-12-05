@@ -37,7 +37,10 @@ enum class MoabPart(private val wireName: String) : StringRepresentable {
 	NOSE("nose"),
 	CORE("core"),
 	TAIL("tail"),
-	PARACHUTE("parachute");
+	PARACHUTE("parachute"),
+	NOSE_AIR("nose_air"),
+	CORE_AIR("core_air"),
+	TAIL_AIR("tail_air");
 
 	override fun getSerializedName(): String = wireName
 }
@@ -251,7 +254,10 @@ class MoabBlock(properties: Properties) : Block(properties) {
 				MoabPart.CORE -> pos
 				MoabPart.NOSE -> pos.relative(facing.opposite)
 				MoabPart.TAIL -> pos.relative(facing)
-				MoabPart.PARACHUTE -> pos
+				MoabPart.PARACHUTE,
+				MoabPart.NOSE_AIR,
+				MoabPart.CORE_AIR,
+				MoabPart.TAIL_AIR -> pos
 			}
 		}
 
@@ -318,20 +324,26 @@ class MoabBlock(properties: Properties) : Block(properties) {
 		private fun buildShapes(): Map<Pair<Direction, MoabPart>, VoxelShape> {
 			val map = HashMap<Pair<Direction, MoabPart>, VoxelShape>()
 			for (dir in Direction.Plane.HORIZONTAL) {
-				map[dir to MoabPart.CORE] = Shapes.or(
+				val coreShape = Shapes.or(
 					rotatedBox(dir, 1.0, 0.0, 0.0, 15.0, 3.0, 16.0),
 					rotatedBox(dir, 2.0, 2.0, 0.0, 14.0, 14.0, 16.0),
 				)
-				map[dir to MoabPart.NOSE] = Shapes.or(
+				val noseShape = Shapes.or(
 					rotatedBox(dir, 1.0, 0.0, 6.0, 15.0, 3.0, 16.0),
 					rotatedBox(dir, 2.0, 2.0, 6.0, 14.0, 14.0, 16.0),
 					rotatedBox(dir, 4.0, 4.0, 1.0, 12.0, 12.0, 6.0),
 				)
-				map[dir to MoabPart.TAIL] = Shapes.or(
+				val tailShape = Shapes.or(
 					rotatedBox(dir, 1.0, 0.0, 0.0, 15.0, 3.0, 14.0),
 					rotatedBox(dir, 2.0, 2.0, 0.0, 14.0, 14.0, 10.0),
 					rotatedBox(dir, 1.0, 1.0, 8.0, 15.0, 15.0, 15.0),
 				)
+				map[dir to MoabPart.CORE] = coreShape
+				map[dir to MoabPart.CORE_AIR] = coreShape
+				map[dir to MoabPart.NOSE] = noseShape
+				map[dir to MoabPart.NOSE_AIR] = noseShape
+				map[dir to MoabPart.TAIL] = tailShape
+				map[dir to MoabPart.TAIL_AIR] = tailShape
 				map[dir to MoabPart.PARACHUTE] = box(2.0, 2.0, 2.0, 14.0, 14.0, 14.0)
 			}
 			return map

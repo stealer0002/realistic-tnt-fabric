@@ -59,6 +59,51 @@
     "facing=west,part=parachute": {
       "model": "realistic_tnt:block/moab_parachute",
       "y": 270
+    },
+    "facing=north,part=nose_air": {
+      "model": "realistic_tnt:block/moab_nose_air"
+    },
+    "facing=east,part=nose_air": {
+      "model": "realistic_tnt:block/moab_nose_air",
+      "y": 90
+    },
+    "facing=south,part=nose_air": {
+      "model": "realistic_tnt:block/moab_nose_air",
+      "y": 180
+    },
+    "facing=west,part=nose_air": {
+      "model": "realistic_tnt:block/moab_nose_air",
+      "y": 270
+    },
+    "facing=north,part=core_air": {
+      "model": "realistic_tnt:block/moab_core_air"
+    },
+    "facing=east,part=core_air": {
+      "model": "realistic_tnt:block/moab_core_air",
+      "y": 90
+    },
+    "facing=south,part=core_air": {
+      "model": "realistic_tnt:block/moab_core_air",
+      "y": 180
+    },
+    "facing=west,part=core_air": {
+      "model": "realistic_tnt:block/moab_core_air",
+      "y": 270
+    },
+    "facing=north,part=tail_air": {
+      "model": "realistic_tnt:block/moab_tail_air"
+    },
+    "facing=east,part=tail_air": {
+      "model": "realistic_tnt:block/moab_tail_air",
+      "y": 90
+    },
+    "facing=south,part=tail_air": {
+      "model": "realistic_tnt:block/moab_tail_air",
+      "y": 180
+    },
+    "facing=west,part=tail_air": {
+      "model": "realistic_tnt:block/moab_tail_air",
+      "y": 270
     }
   }
 }

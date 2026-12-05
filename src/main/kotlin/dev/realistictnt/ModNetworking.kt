@@ -406,6 +406,9 @@ data class SaveTacticalRemotePayload(
 				buf.writeFloat(clean.powerMult)
 				buf.writeVarInt(clean.burstHeight)
 				buf.writeFloat(clean.dropSpeed)
+				buf.writeVarInt(clean.dropAltitude)
+				buf.writeVarInt(clean.strikeRange)
+				buf.writeVarInt(clean.cooldownTicks)
 			},
 			{ buf ->
 				val offHand = buf.readBoolean()
@@ -417,6 +420,9 @@ data class SaveTacticalRemotePayload(
 					powerMult = buf.readFloat(),
 					burstHeight = buf.readVarInt(),
 					dropSpeed = buf.readFloat(),
+					dropAltitude = buf.readVarInt(),
+					strikeRange = buf.readVarInt(),
+					cooldownTicks = buf.readVarInt(),
 				).sanitized()
 				SaveTacticalRemotePayload(offHand, state)
 			},
@@ -479,6 +485,8 @@ object ModNetworking {
 				val player = context.player()
 				val stack = resolveRemoteStack(player, payload.offHand) ?: return@execute
 				TacticalRemoteItem.writeState(stack, payload.state.sanitized())
+				player.inventory.setChanged()
+				player.inventoryMenu.broadcastChanges()
 			}
 		}
 
@@ -504,6 +512,13 @@ object ModNetworking {
 		val secondaryHand = if (offHand) InteractionHand.MAIN_HAND else InteractionHand.OFF_HAND
 		val secondary = player.getItemInHand(secondaryHand)
 		if (secondary.`is`(ModContent.TACTICAL_REMOTE)) return secondary
+		val inv = player.inventory
+		for (slot in 0 until inv.containerSize) {
+			val stack = inv.getItem(slot)
+			if (!stack.isEmpty && stack.`is`(ModContent.TACTICAL_REMOTE)) {
+				return stack
+			}
+		}
 		return null
 	}
 
@@ -562,6 +577,8 @@ object ModNetworking {
 		if (!inv.add(crafted)) {
 			Block.popResource(level, player.blockPosition(), crafted)
 		}
+		inv.setChanged()
+		player.inventoryMenu.broadcastChanges()
 		level.playSound(null, pos, SoundEvents.ANVIL_USE, SoundSource.BLOCKS, 0.8f, 1.1f)
 		player.sendOverlayMessage(
 			Component.literal("Assembled ${crafted.hoverName.string}")

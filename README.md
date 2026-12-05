@@ -79,15 +79,15 @@
 ### 💣 Heavy ordnance: GBU-43/B MOAB
 - **3×1×1 horizontal cradle multiblock** (`realistic_tnt:moab`) with custom 3D model, item icon, and unified ignition (redstone, Flint & Steel, Fire Charge, or Remote Detonator).
 - **3,200 base TNT yield** with **`0.5x–4.0x` tactical power scaling** (`1,600–12,800` TNT) built on the modular ordnance system (`OrdnanceSpec.kt`, `OrdnanceRegistry`).
-- **Aerial drop entity** (`MoabEntity`) with nose-down 3D rendering, swaying parachute canopy, smoke trail, alternating warning siren, and configurable airburst altitude (`0–24m`).
+- **Aerial drop entity** (`MoabEntity`, `MoabRenderer`) with cradle-free vertical nose-down 3D hull parity (`moab_{nose,core,tail}_air.json`), clean parachute-to-tail rigging, smoke trail, alternating warning siren, and configurable airburst altitude (`0–24m`).
 
 </td>
 <td width="50%" valign="top">
 
 ### 🛠️ Bomb Assembly Table & Tactical Remote
 - **Bomb Assembly Table** (`realistic_tnt:bomb_assembly_table`): survival crafting station with a Shooting Star-style blueprint UI (`BombAssemblyScreen`) to assemble the **MOAB** and **Tactical Remote**.
-- **Tactical Remote** (`realistic_tnt:tactical_remote`): press **`[K]`** or `Shift+Right-Click` to open the floating **Tactical Control** UI (`TacticalRemoteScreen`) with **Airburst**, **Parachute Drop**, and **Warning Siren** toggles plus **Power**, **Burst Height**, and **Drop Speed** sliders.
-- **192m crosshair strike:** `Right-Click` (or click **Launch Strike at Crosshair**) calls an aerial MOAB drop onto any block or fluid surface up to 192 blocks away.
+- **Tactical Remote** (`realistic_tnt:tactical_remote`): press **`[K]`** (even when carried in inventory) or `Shift+Right-Click` to open the floating **Tactical Control** UI (`TacticalRemoteScreen`) with **Airburst**, **Parachute Drop**, and **Warning Siren** toggles, **Power** / **Burst Height** / **Drop Speed** sliders, plus the **`Configuration >`** panel (**Drop Altitude** `32–160m`, **Strike Range** `64–320m`, **Cooldown** `0.0–10.0s`, in-screen **Menu Keybind** rebinding, **Standard / Impact / Overkill** quick presets, and **Reset Defaults**).
+- **Configurable crosshair strike:** `Right-Click` (or click **Launch Strike at Crosshair**) calls an aerial MOAB drop onto any block or fluid surface up to `64–320m` away (default `192m`) with Creative & Survival inventory sync persistence.
 
 </td>
 </tr>

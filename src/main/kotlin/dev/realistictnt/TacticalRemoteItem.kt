@@ -1,6 +1,7 @@
 package dev.realistictnt
 
 import dev.realistictnt.core.OrdnanceRegistry
+import dev.realistictnt.core.OrdnanceSpec
 import dev.realistictnt.core.TacticalRemoteState
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking
 import net.minecraft.core.component.DataComponents
@@ -50,6 +51,10 @@ class TacticalRemoteItem(properties: Properties) : Item(properties) {
 				.withStyle { it.withColor(0xAAAAAA) }
 		)
 		tooltipAdder.accept(
+			Component.literal("Drop Alt: ${state.dropAltitude}m · Range: ${state.strikeRange}m")
+				.withStyle { it.withColor(0xAAAAAA) }
+		)
+		tooltipAdder.accept(
 			Component.literal("Shift+Click / [${entry.defaultKeyLabel}] to configure or launch")
 				.withStyle { it.withColor(0x666666) }
 		)
@@ -77,10 +82,9 @@ class TacticalRemoteItem(properties: Properties) : Item(properties) {
 		private const val KEY_POWER_MULT = "power_mult"
 		private const val KEY_BURST_HEIGHT = "burst_height"
 		private const val KEY_DROP_SPEED = "drop_speed"
-
-		private const val STRIKE_RANGE = 192.0
-		private const val DROP_ALTITUDE_OFFSET = 96.0
-		private const val STRIKE_COOLDOWN_TICKS = 20
+		private const val KEY_DROP_ALTITUDE = "drop_altitude"
+		private const val KEY_STRIKE_RANGE = "strike_range"
+		private const val KEY_COOLDOWN_TICKS = "cooldown_ticks"
 
 		fun readState(stack: ItemStack): TacticalRemoteState {
 			val customData = stack.get(DataComponents.CUSTOM_DATA) ?: return TacticalRemoteState()
@@ -94,6 +98,9 @@ class TacticalRemoteItem(properties: Properties) : Item(properties) {
 				powerMult = tag.getFloatOr(KEY_POWER_MULT, 1.0f),
 				burstHeight = tag.getIntOr(KEY_BURST_HEIGHT, 10),
 				dropSpeed = tag.getFloatOr(KEY_DROP_SPEED, 1.0f),
+				dropAltitude = tag.getIntOr(KEY_DROP_ALTITUDE, OrdnanceSpec.DEFAULT_DROP_ALTITUDE),
+				strikeRange = tag.getIntOr(KEY_STRIKE_RANGE, OrdnanceSpec.DEFAULT_STRIKE_RANGE),
+				cooldownTicks = tag.getIntOr(KEY_COOLDOWN_TICKS, OrdnanceSpec.DEFAULT_COOLDOWN_TICKS),
 			).sanitized()
 		}
 
@@ -108,6 +115,9 @@ class TacticalRemoteItem(properties: Properties) : Item(properties) {
 				putFloat(KEY_POWER_MULT, clean.powerMult)
 				putInt(KEY_BURST_HEIGHT, clean.burstHeight)
 				putFloat(KEY_DROP_SPEED, clean.dropSpeed)
+				putInt(KEY_DROP_ALTITUDE, clean.dropAltitude)
+				putInt(KEY_STRIKE_RANGE, clean.strikeRange)
+				putInt(KEY_COOLDOWN_TICKS, clean.cooldownTicks)
 			}
 			root.put(REMOTE_TAG_KEY, tag)
 			stack.set(DataComponents.CUSTOM_DATA, CustomData.of(root))
@@ -117,11 +127,12 @@ class TacticalRemoteItem(properties: Properties) : Item(properties) {
 			if (player.cooldowns.isOnCooldown(stack)) {
 				return false
 			}
+			val state = readState(stack).sanitized()
 			val level = player.level()
-			val hit = player.pick(STRIKE_RANGE, 0.0f, true)
+			val hit = player.pick(state.strikeRange.toDouble(), 0.0f, true)
 			if (hit.type == HitResult.Type.MISS) {
 				player.sendOverlayMessage(
-					Component.literal("No target in range (max 192m)")
+					Component.literal("No target in range (max ${state.strikeRange}m)")
 						.withStyle { it.withColor(0xFF5555) }
 				)
 				level.playSound(null, player.x, player.y, player.z, SoundEvents.UI_BUTTON_CLICK.value(), SoundSource.PLAYERS, 0.6f, 0.6f)
@@ -139,11 +150,10 @@ class TacticalRemoteItem(properties: Properties) : Item(properties) {
 				return false
 			}
 
-			val state = readState(stack).sanitized()
 			val entry = state.selectedEntry()
 			val minY = (level.minY + 4).toDouble()
 			val maxY = (level.maxY - 4).toDouble().coerceAtLeast(minY)
-			val spawnY = (target.y + DROP_ALTITUDE_OFFSET).coerceIn(minY, maxY)
+			val spawnY = (target.y + state.dropAltitude.toDouble()).coerceIn(minY, maxY)
 
 			val moab = MoabEntity(level, target.x, spawnY, target.z).apply {
 				ordnanceId = entry.id
@@ -161,7 +171,9 @@ class TacticalRemoteItem(properties: Properties) : Item(properties) {
 				return false
 			}
 
-			player.cooldowns.addCooldown(stack, STRIKE_COOLDOWN_TICKS)
+			if (state.cooldownTicks > 0) {
+				player.cooldowns.addCooldown(stack, state.cooldownTicks)
+			}
 			level.playSound(
 				null,
 				player.x,

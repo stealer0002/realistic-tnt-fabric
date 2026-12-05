@@ -46,7 +46,7 @@ class MoabRenderer(context: EntityRendererProvider.Context) : EntityRenderer<Moa
 	override fun createRenderState(): MoabRenderState = MoabRenderState()
 
 	override fun getBoundingBoxForCulling(entity: MoabEntity, partialTick: Float): AABB =
-		super.getBoundingBoxForCulling(entity, partialTick).inflate(1.5, 2.2, 1.5)
+		super.getBoundingBoxForCulling(entity, partialTick).inflate(2.0, 4.5, 2.0)
 
 	override fun extractRenderState(entity: MoabEntity, state: MoabRenderState, partialTick: Float) {
 		super.extractRenderState(entity, state, partialTick)
@@ -58,9 +58,12 @@ class MoabRenderer(context: EntityRendererProvider.Context) : EntityRenderer<Moa
 
 		// Always extract with Direction.NORTH so submit() applies continuous entity yaw rotation.
 		val base = ModContent.MOAB.defaultBlockState().setValue(MoabBlock.FACING, Direction.NORTH)
-		blockModelResolver.update(state.noseModel, base.setValue(MoabBlock.PART, MoabPart.NOSE), TntRenderer.BLOCK_DISPLAY_CONTEXT)
-		blockModelResolver.update(state.coreModel, base.setValue(MoabBlock.PART, MoabPart.CORE), TntRenderer.BLOCK_DISPLAY_CONTEXT)
-		blockModelResolver.update(state.tailModel, base.setValue(MoabBlock.PART, MoabPart.TAIL), TntRenderer.BLOCK_DISPLAY_CONTEXT)
+		val nosePart = if (state.aerial) MoabPart.NOSE_AIR else MoabPart.NOSE
+		val corePart = if (state.aerial) MoabPart.CORE_AIR else MoabPart.CORE
+		val tailPart = if (state.aerial) MoabPart.TAIL_AIR else MoabPart.TAIL
+		blockModelResolver.update(state.noseModel, base.setValue(MoabBlock.PART, nosePart), TntRenderer.BLOCK_DISPLAY_CONTEXT)
+		blockModelResolver.update(state.coreModel, base.setValue(MoabBlock.PART, corePart), TntRenderer.BLOCK_DISPLAY_CONTEXT)
+		blockModelResolver.update(state.tailModel, base.setValue(MoabBlock.PART, tailPart), TntRenderer.BLOCK_DISPLAY_CONTEXT)
 		blockModelResolver.update(state.parachuteModel, base.setValue(MoabBlock.PART, MoabPart.PARACHUTE), TntRenderer.BLOCK_DISPLAY_CONTEXT)
 	}
 
@@ -75,11 +78,12 @@ class MoabRenderer(context: EntityRendererProvider.Context) : EntityRenderer<Moa
 		poseStack.rotateDegrees(Axis.YP, 180.0f - state.yaw)
 
 		if (state.aerial) {
+			val swayZ = if (state.parachute) sin(state.ageInTicks * 0.14f) * 3.0f else 0.0f
+			val swayX = if (state.parachute) cos(state.ageInTicks * 0.11f) * 2.0f else 0.0f
+
 			if (state.parachute && !state.parachuteModel.isEmpty) {
 				poseStack.pushPose()
-				val swayZ = sin(state.ageInTicks * 0.14f) * 3.0f
-				val swayX = cos(state.ageInTicks * 0.11f) * 2.0f
-				poseStack.translate(0.0f, 1.85f, 0.0f)
+				poseStack.translate(0.0f, 2.85f, 0.0f)
 				poseStack.rotateDegrees(Axis.ZP, swayZ)
 				poseStack.rotateDegrees(Axis.XP, swayX)
 				poseStack.translate(-0.5f, 0.0f, -0.5f)
@@ -94,8 +98,12 @@ class MoabRenderer(context: EntityRendererProvider.Context) : EntityRenderer<Moa
 			}
 
 			poseStack.pushPose()
-			poseStack.translate(0.0f, 0.5f, 0.0f)
-			poseStack.rotateDegrees(Axis.XP, -84.0f)
+			poseStack.translate(0.0f, 1.5f, 0.0f)
+			if (state.parachute) {
+				poseStack.rotateDegrees(Axis.ZP, swayZ * 0.65f)
+				poseStack.rotateDegrees(Axis.XP, swayX * 0.65f)
+			}
+			poseStack.rotateDegrees(Axis.XP, -90.0f)
 			poseStack.translate(-0.5f, -0.5f, -0.5f)
 			submitHullParts(state, poseStack, submitNodeCollector, lit = false)
 			poseStack.popPose()

@@ -109,6 +109,15 @@ object OrdnanceSpec {
 	const val MAX_POWER_MULT: Float = 4.0f
 	const val MIN_DROP_SPEED: Float = 0.5f
 	const val MAX_DROP_SPEED: Float = 2.0f
+	const val DEFAULT_DROP_ALTITUDE: Int = 96
+	const val MIN_DROP_ALTITUDE: Int = 32
+	const val MAX_DROP_ALTITUDE: Int = 160
+	const val DEFAULT_STRIKE_RANGE: Int = 192
+	const val MIN_STRIKE_RANGE: Int = 64
+	const val MAX_STRIKE_RANGE: Int = 320
+	const val DEFAULT_COOLDOWN_TICKS: Int = 20
+	const val MIN_COOLDOWN_TICKS: Int = 0
+	const val MAX_COOLDOWN_TICKS: Int = 200
 	const val PARACHUTE_FALL_SPEED: Double = 0.42
 	const val FREEFALL_SPEED: Double = 1.35
 

@@ -101,7 +101,16 @@ object RealisticTntClient : ClientModInitializer {
 					if (player != null) {
 						val mainRemote = player.mainHandItem.item is TacticalRemoteItem
 						val offRemote = !mainRemote && player.offhandItem.item is TacticalRemoteItem
-						if (mainRemote || offRemote) {
+						val invRemote = if (!mainRemote && !offRemote) {
+							val inv = player.inventory
+							(0 until inv.containerSize).any { slot ->
+								val stack = inv.getItem(slot)
+								!stack.isEmpty && stack.item is TacticalRemoteItem
+							}
+						} else {
+							false
+						}
+						if (mainRemote || offRemote || invRemote) {
 							client.gui.setScreen(TacticalRemoteScreen(offHand = offRemote))
 						}
 					}

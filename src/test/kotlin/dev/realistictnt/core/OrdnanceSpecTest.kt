@@ -65,6 +65,9 @@ class OrdnanceSpecTest {
 		assertEquals(1.0f, defaults.powerMult)
 		assertEquals(10, defaults.burstHeight)
 		assertEquals(1.0f, defaults.dropSpeed)
+		assertEquals(96, defaults.dropAltitude)
+		assertEquals(192, defaults.strikeRange)
+		assertEquals(20, defaults.cooldownTicks)
 
 		val clamped = TacticalRemoteState(
 			selectedId = "invalid_id",
@@ -74,6 +77,9 @@ class OrdnanceSpecTest {
 			powerMult = 9.5f,
 			burstHeight = 99,
 			dropSpeed = 0.05f,
+			dropAltitude = 500,
+			strikeRange = 999,
+			cooldownTicks = 999,
 		).sanitized()
 		assertEquals("moab", clamped.selectedId)
 		assertFalse(clamped.airburst)
@@ -82,15 +88,42 @@ class OrdnanceSpecTest {
 		assertEquals(4.0f, clamped.powerMult)
 		assertEquals(24, clamped.burstHeight)
 		assertEquals(0.5f, clamped.dropSpeed)
+		assertEquals(160, clamped.dropAltitude)
+		assertEquals(320, clamped.strikeRange)
+		assertEquals(200, clamped.cooldownTicks)
 
 		val lowClamped = TacticalRemoteState(
 			powerMult = Float.NaN,
 			burstHeight = -5,
 			dropSpeed = Float.POSITIVE_INFINITY,
+			dropAltitude = 10,
+			strikeRange = 16,
+			cooldownTicks = -10,
 		).sanitized()
 		assertEquals(1.0f, lowClamped.powerMult)
 		assertEquals(0, lowClamped.burstHeight)
 		assertEquals(1.0f, lowClamped.dropSpeed)
+		assertEquals(32, lowClamped.dropAltitude)
+		assertEquals(64, lowClamped.strikeRange)
+		assertEquals(0, lowClamped.cooldownTicks)
+
+		val exactBounds = TacticalRemoteState(
+			dropAltitude = 32,
+			strikeRange = 64,
+			cooldownTicks = 0,
+		).sanitized()
+		assertEquals(32, exactBounds.dropAltitude)
+		assertEquals(64, exactBounds.strikeRange)
+		assertEquals(0, exactBounds.cooldownTicks)
+
+		val maxBounds = TacticalRemoteState(
+			dropAltitude = 160,
+			strikeRange = 320,
+			cooldownTicks = 200,
+		).sanitized()
+		assertEquals(160, maxBounds.dropAltitude)
+		assertEquals(320, maxBounds.strikeRange)
+		assertEquals(200, maxBounds.cooldownTicks)
 	}
 
 	@Test

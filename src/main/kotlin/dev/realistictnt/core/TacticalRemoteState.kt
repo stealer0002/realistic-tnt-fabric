@@ -11,6 +11,9 @@ data class TacticalRemoteState(
 	val powerMult: Float = 1.0f,
 	val burstHeight: Int = 10,
 	val dropSpeed: Float = 1.0f,
+	val dropAltitude: Int = OrdnanceSpec.DEFAULT_DROP_ALTITUDE,
+	val strikeRange: Int = OrdnanceSpec.DEFAULT_STRIKE_RANGE,
+	val cooldownTicks: Int = OrdnanceSpec.DEFAULT_COOLDOWN_TICKS,
 ) {
 	fun sanitized(): TacticalRemoteState {
 		val entry = OrdnanceRegistry.resolveOrDefault(selectedId)
@@ -29,6 +32,9 @@ data class TacticalRemoteState(
 			powerMult = safePower,
 			burstHeight = burstHeight.coerceIn(0, 24),
 			dropSpeed = safeDrop,
+			dropAltitude = dropAltitude.coerceIn(OrdnanceSpec.MIN_DROP_ALTITUDE, OrdnanceSpec.MAX_DROP_ALTITUDE),
+			strikeRange = strikeRange.coerceIn(OrdnanceSpec.MIN_STRIKE_RANGE, OrdnanceSpec.MAX_STRIKE_RANGE),
+			cooldownTicks = cooldownTicks.coerceIn(OrdnanceSpec.MIN_COOLDOWN_TICKS, OrdnanceSpec.MAX_COOLDOWN_TICKS),
 		)
 	}
 
