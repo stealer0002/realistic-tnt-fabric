@@ -53,6 +53,7 @@ object RealisticTnt : ModInitializer {
 		ServerTickEvents.END_LEVEL_TICK.register { level ->
 			val deadlineNs = System.nanoTime() + BlastConstants.TOTAL_MOD_TICK_BUDGET_NS
 			FuseController.onLevelTick(level)
+			StrikeChunkHolds.onLevelTick(level)
 			BlastEngine.onLevelTick(level, deadlineNs)
 			TsunamiEngine.onLevelTick(level, kotlin.math.max(deadlineNs, System.nanoTime() + 3_000_000L))
 			val relightRem = (deadlineNs - System.nanoTime()).coerceIn(1_000_000L, 3_000_000L)
@@ -63,6 +64,7 @@ object RealisticTnt : ModInitializer {
 			}
 		}
 		ServerLevelEvents.UNLOAD.register { _, level ->
+			StrikeChunkHolds.onLevelUnload(level)
 			FuseController.onLevelUnload(level)
 			BlastEngine.onLevelUnload(level)
 			DeferredBlastEngine.onLevelUnload(level)
@@ -70,6 +72,7 @@ object RealisticTnt : ModInitializer {
 			ChunkRelightQueue.onLevelUnload(level)
 		}
 		ServerLifecycleEvents.SERVER_STOPPING.register { server ->
+			StrikeChunkHolds.onServerStopping()
 			FuseController.onServerStopping()
 			BlastEngine.onServerStopping()
 			DeferredBlastEngine.onServerStopping()

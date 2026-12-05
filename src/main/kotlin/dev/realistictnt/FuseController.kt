@@ -213,6 +213,12 @@ object FuseController {
 		holdChunk(level, WorldOps.dimensionId(level), chunk, false)
 	}
 
+	/** Refcounted hold ([on]) or release of [chunks], shared with lit fuses so neither drops the other's ticket. */
+	fun holdChunks(level: ServerLevel, chunks: Collection<Int2>, on: Boolean) {
+		val dimension = WorldOps.dimensionId(level)
+		for (c in chunks) holdChunk(level, dimension, c, on)
+	}
+
 	private fun burningMassOf(dimension: String, cell: Int3): FuseState? =
 		fuses
 			.filter { it.dimension == dimension && it.gone == null && BlastMath.inBox(it.lo, it.hi, cell, 2) }

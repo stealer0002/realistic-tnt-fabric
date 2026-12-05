@@ -206,6 +206,7 @@ object BlastEngine {
 			if (BlastMath.digsOver(existing, centerArr)) {
 				mutableBlocks.clear()
 			}
+			StrikeChunkHolds.onBlast(source, existing.id)
 			BlastEffects.onBlastUpdated(level, existing)
 			TsunamiEngine.onBlastMerged(level, existing)
 			return DetonateOutcome(mutableBlocks, existing.yieldTnt, existing.big, existing.deferVanillaHit)
@@ -373,6 +374,7 @@ object BlastEngine {
 			profile = profileMode,
 		)
 		blasts.add(blast)
+		StrikeChunkHolds.onBlast(source, blast.id)
 		BlastEffects.onBlastCreated(level, blast, crumbs)
 		UnderwaterBlastEffects.onBlastCreated(level, blast)
 		TsunamiEngine.trySpawnFromBlast(level, blast)

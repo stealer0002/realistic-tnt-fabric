@@ -1,5 +1,6 @@
 package dev.realistictnt.client.holo
 
+import dev.realistictnt.FireTacticalStrikePayload
 import dev.realistictnt.SaveTacticalRemotePayload
 import dev.realistictnt.TacticalRemoteItem
 import dev.realistictnt.core.BlastMath
@@ -18,7 +19,7 @@ import net.minecraft.world.phys.Vec3
 import java.util.Locale
 import kotlin.math.roundToInt
 
-/** Finds the Tactical Remote the player is using, the same way the old screen did. */
+/** Finds the Tactical Notebook the player is using, the same way the old screen did. */
 internal object RemoteAccess {
 	/** Preferred hand first, then the other hand, then the first remote in the inventory. */
 	fun resolve(offHand: Boolean): ItemStack? {
@@ -37,7 +38,7 @@ internal object RemoteAccess {
 }
 
 /**
- * Tactical Remote configuration. Each change is written to the client stack and sent with
+ * Tactical Notebook: the map where the strike target is picked, and the strike configuration. Each change is written to the client stack and sent with
  * [SaveTacticalRemotePayload]. Supports cycling across all registered ordnance entries in
  * [OrdnanceRegistry.ALL].
  */
@@ -46,7 +47,7 @@ class TacticalRemotePanel(
 	origin: Vec3,
 	facing: Vec3,
 	initial: TacticalRemoteState,
-) : HoloPanel("IVY MIKE — TACTICAL REMOTE", origin, facing) {
+) : HoloPanel("IVY MIKE — TACTICAL NOTEBOOK", origin, facing) {
 
 	companion object {
 		/** The values a fresh remote starts with. The reset button restores these. */
@@ -59,6 +60,19 @@ class TacticalRemotePanel(
 		/** Settings column: left edge and width, in panel pixels. */
 		private const val RX = 252
 		private const val RW = 240
+
+		/** Map position in panel pixels (right column, centred). */
+		private const val MAP_X = RX + (RW - StrikeMapView.SIZE_PX) / 2
+		private const val MAP_Y = 26
+
+		/** Chunks around the player re-sampled when the notebook opens, so fresh craters show. */
+		private const val REFRESH_RADIUS = 8
+
+		/** Last picked target (block X, Z) per world + dimension, kept while the game runs. */
+		private val lastTargets = HashMap<String, Pair<Int, Int>>()
+
+		/** Forgets the picked targets (on disconnect), so another world never opens armed. */
+		fun clearTargets() = lastTargets.clear()
 	}
 
 	override val widthPx: Int get() = 498
@@ -76,13 +90,71 @@ class TacticalRemotePanel(
 	private fun selectedEntry(): OrdnanceEntry = OrdnanceRegistry.resolveOrDefault(state.selectedId)
 
 	override val title: String
-		get() = "${selectedEntry().code} — TACTICAL REMOTE"
+		get() = "${selectedEntry().code} — TACTICAL NOTEBOOK"
+
+	/** True while the right column shows the map, false for the settings. The map comes first. */
+	private var mapMode = true
+
+	private val dimension: String =
+		Minecraft.getInstance().level?.dimension()?.identifier()?.toString() ?: ""
+
+	/** Key of [lastTargets]: the world and dimension of the explored-map cache. */
+	private val targetKey: String = Minecraft.getInstance().level?.let { ExploredMap.forLevel(it); ExploredMap.key } ?: dimension
+
+	private val mapView: StrikeMapView = Minecraft.getInstance().player.let { p ->
+		val t = lastTargets[targetKey]
+		StrikeMapView(t?.first?.plus(0.5) ?: p?.x ?: 0.0, t?.second?.plus(0.5) ?: p?.z ?: 0.0)
+	}
+
+	private var target: Pair<Int, Int>? = lastTargets[targetKey]
 
 	override fun onOpen() {
 		AnthemPlayer.ensure(anthemCountry())
+		val mc = Minecraft.getInstance()
+		val level = mc.level
+		val player = mc.player
+		if (level != null && player != null) {
+			ExploredMap.refreshAround(level, player.blockX shr 4, player.blockZ shr 4, REFRESH_RADIUS)
+		}
+	}
+
+	private var refreshIndex = 0
+	private var pointerX = 0f
+	private var pointerY = 0f
+
+	override fun onPointer(hit: HoloHit?, leftDown: Boolean) {
+		if (hit != null) {
+			pointerX = hit.x
+			pointerY = hit.y
+		}
+		if (!mapMode) return
+		val click = mapView.pointer(hit, leftDown) ?: return
+		val (wx, wz) = mapView.worldAt(MAP_X, MAP_Y, click.first, click.second)
+		val bx = kotlin.math.floor(wx).toInt()
+		val bz = kotlin.math.floor(wz).toInt()
+		val player = Minecraft.getInstance().player
+		if (ExploredMap.cache.get(bx shr 4, bz shr 4) == null) {
+			player?.sendOverlayMessage(Component.literal("Unexplored area: pick a point you have seen"))
+			return
+		}
+		target = bx to bz
+		lastTargets[targetKey] = bx to bz
 	}
 
 	override fun onTick() {
+		val mc = Minecraft.getInstance()
+		val player = mc.player
+		val level = mc.level
+		if (mapMode && player != null && level != null) {
+			val radius = mc.options.renderDistance().get()
+			val span = 2 * radius + 1
+			// Refresh a bounded slice of loaded terrain per tick, including edits while the map stays open.
+			repeat(8) {
+				refreshIndex = (refreshIndex + 1) % (span * span)
+				ExploredMap.refreshAround(level, (player.blockX shr 4) + refreshIndex % span - radius,
+					(player.blockZ shr 4) + refreshIndex / span - radius, 0)
+			}
+		}
 		if (resetArmed && tick > resetDeadline) resetArmed = false
 		// Follows the selected bomb: switches anthems when the country changes, and is a no-op otherwise.
 		AnthemPlayer.ensure(anthemCountry())
@@ -95,6 +167,10 @@ class TacticalRemotePanel(
 		val entry = selectedEntry()
 		ui.frame(title)
 		infoCard(ui, entry)
+		if (mapMode) {
+			mapColumn(ui)
+			return
+		}
 
 		if (entry.supportsParachute) {
 			toggleRow(ui, 26, "Parachute", state.parachute) { applyState(state.copy(parachute = !state.parachute)) }
@@ -127,9 +203,10 @@ class TacticalRemotePanel(
 				applyState(state.copy(dropAltitude = (state.dropAltitude + dir * 8).coerceIn(32, 160)))
 			}
 		}
-		stepRow(ui, 116, "Strike range", info = null, value = "${state.strikeRange} blk") { dir ->
-			applyState(state.copy(strikeRange = (state.strikeRange + dir * 16).coerceIn(64, 320)))
-		}
+		// The strike range row is gone: the target comes from the map, at any distance.
+		ui.text(RX + 8, 120, "Target", HoloColors.TEXT)
+		ui.text(RX + 52, 120, targetLabel(), HoloColors.AMBER)
+		ui.button(RX + RW - 6 - 48, 117, 48, 14, "MAP", HoloColors.BTN_ORANGE, id = "map") { mapMode = true }
 		stepRow(
 			ui, 134, "Cooldown",
 			info = null,
@@ -147,13 +224,55 @@ class TacticalRemotePanel(
 			textColor = if (resetArmed) HoloColors.AMBER else HoloColors.TEXT,
 		) { onResetClick() }
 
-		// Primary action: taller, red, bold.
-		ui.button(
-			RX + 108, 158, RW - 108, 18, "> LAUNCH STRIKE <", HoloColors.BTN_RED,
-			id = "LAUNCH STRIKE", bold = true,
-		) { armAndClose() }
+		launchButton(ui, RX + 108, 158, RW - 108)
 
 		ui.text(RX + RW / 2, 272, "LMB select / + · RMB - · K close", HoloColors.DIM, HoloUi.Align.CENTER)
+	}
+
+	/** Right column in map mode: the map, zoom and centre buttons, the way back to the settings, LAUNCH. */
+	private fun mapColumn(ui: HoloUi) {
+		val player = Minecraft.getInstance().player
+		val px = player?.x ?: 0.0
+		val pz = player?.z ?: 0.0
+		mapView.draw(ui, tick, MAP_X, MAP_Y, px, pz, target)
+		addRegion(MAP_X, MAP_Y, StrikeMapView.SIZE_PX, StrikeMapView.SIZE_PX, true, "map") { btn ->
+			// The crosshair position comes from the pointer hook, which runs just before the click.
+			if (btn == 0) mapView.press(pointerX, pointerY)
+		}
+
+		val y = MAP_Y + StrikeMapView.SIZE_PX + 4
+		ui.button(RX, y, 18, 16, "-", HoloColors.BTN, id = "map zoom out") { mapView.zoomBy(-1) }
+		ui.button(RX + 22, y, 18, 16, "+", HoloColors.BTN, id = "map zoom in") { mapView.zoomBy(1) }
+		ui.button(RX + 44, y, 30, 16, "ME", HoloColors.BTN, id = "map center") {
+			mapView.centerX = px
+			mapView.centerZ = pz
+		}
+		val km = StrikeMapView.TEX * mapView.blocksPerTexel / 1000.0
+		ui.text(RX + 80, y + 4, String.format(Locale.ROOT, "%.2g km", km), HoloColors.DIM)
+		ui.button(RX + RW - 70, y, 70, 16, "SETTINGS", HoloColors.BTN, id = "settings") { mapMode = false }
+
+		launchButton(ui, RX, y + 20, RW)
+		ui.text(RX + 4, y + 42, "Target: ${targetLabel()}", HoloColors.AMBER)
+		ui.text(RX + RW / 2, y + 54, "Click map: target · drag: pan · K close", HoloColors.DIM, HoloUi.Align.CENTER)
+	}
+
+	private fun targetLabel(): String {
+		val t = target ?: return "none - pick it on the map"
+		val player = Minecraft.getInstance().player ?: return "${t.first}, ${t.second}"
+		val dx = t.first + 0.5 - player.x
+		val dz = t.second + 0.5 - player.z
+		val dist = kotlin.math.sqrt(dx * dx + dz * dz)
+		val far = if (dist >= 1000.0) String.format(Locale.ROOT, "%.1f km", dist / 1000.0) else "${dist.toInt()} m"
+		return "${t.first}, ${t.second} ($far)"
+	}
+
+	/** Primary action: taller, red, bold. Disabled until a target is picked on the map. */
+	private fun launchButton(ui: HoloUi, x: Int, y: Int, w: Int) {
+		val ready = target != null
+		ui.button(
+			x, y, w, 18, if (ready) "> LAUNCH STRIKE <" else "PICK A TARGET", HoloColors.BTN_RED,
+			enabled = ready, id = "LAUNCH STRIKE", bold = true,
+		) { launch() }
 	}
 
 	/** Left column: bomb selector, thumbnail, flag, name, full specs, and optional historical note. */
@@ -340,16 +459,11 @@ class TacticalRemotePanel(
 		ClientPlayNetworking.send(SaveTacticalRemotePayload(offHand, state))
 	}
 
-	/**
-	 * Saves the configuration, closes the panel, and arms the remote. The server already fires on a
-	 * plain right-click with the remote, so no strike is sent from here.
-	 */
-	private fun armAndClose() {
-		val entry = selectedEntry()
+	/** Saves the configuration, sends the strike onto the map target and closes the panel. */
+	private fun launch() {
+		val t = target ?: return
 		applyState(state)
+		ClientPlayNetworking.send(FireTacticalStrikePayload(offHand, dimension, t.first + 0.5, t.second + 0.5))
 		HoloPanelController.close()
-		Minecraft.getInstance().player?.sendOverlayMessage(
-			Component.literal("${entry.displayName} armed — aim and right-click to drop")
-		)
 	}
 }

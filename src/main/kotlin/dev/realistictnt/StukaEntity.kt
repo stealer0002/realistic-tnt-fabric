@@ -225,7 +225,7 @@ class StukaEntity(type: EntityType<StukaEntity>, level: Level) : AbstractStrikeA
 			setPowerMult(this@StukaEntity.powerMult)
 			beginDiveRelease(p.releaseVx, p.releaseVy, p.releaseVz, this@StukaEntity.planeYaw())
 		}
-		level.addFreshEntity(bomb)
+		if (level.addFreshEntity(bomb)) StrikeChunkHolds.onDrop(this, bomb)
 	}
 
 	private fun transitionTo(next: Phase) {

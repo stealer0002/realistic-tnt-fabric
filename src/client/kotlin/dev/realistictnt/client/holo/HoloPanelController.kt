@@ -47,7 +47,7 @@ object HoloPanelController {
 	fun openTacticalRemote(client: Minecraft, offHand: Boolean) {
 		val player = client.player ?: return
 		val stack = RemoteAccess.resolve(offHand) ?: run {
-			player.sendOverlayMessage(Component.literal("No Tactical Remote found"))
+			player.sendOverlayMessage(Component.literal("No Tactical Notebook found"))
 			return
 		}
 		val (origin, facing) = frontOf(player)
@@ -115,6 +115,7 @@ object HoloPanelController {
 		// A vanilla screen (pause menu, chat, inventory) takes the mouse, so the panel does not take input.
 		if (client.gui.screen() != null) {
 			panel.hoveredIndex = -1
+			panel.onPointer(null, false)
 			return
 		}
 
@@ -123,11 +124,14 @@ object HoloPanelController {
 		val hit = panel.hit(eye, dir, eye)
 		if (hit == null) {
 			panel.hoveredIndex = -1
+			panel.onPointer(null, client.mouseHandler.isLeftPressed)
 			return
 		}
 
 		val index = panel.regionAt(hit.x, hit.y)
 		panel.hoveredIndex = index
+		// Before the clicks: a press this tick starts a drag that the next tick's pointer call follows.
+		panel.onPointer(hit, client.mouseHandler.isLeftPressed)
 		val options = client.options
 		while (options.keyAttack.consumeClick()) {
 			if (active === panel) activate(panel, index, 0)

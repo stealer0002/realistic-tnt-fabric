@@ -133,6 +133,12 @@ abstract class HoloPanel(open val title: String, val origin: Vec3, facing: Vec3)
 	/** Called once per client tick while the panel is open, after [tick] has advanced. */
 	open fun onTick() {}
 
+	/**
+	 * Called once per client tick after clicks are handled, with the crosshair hit on the panel (null when
+	 * off it) and whether the left mouse button is held. Lets a panel follow a drag.
+	 */
+	open fun onPointer(hit: HoloHit?, leftDown: Boolean) {}
+
 	open fun onClose() {}
 
 	/** Called once by the controller right after this panel becomes the open one. */

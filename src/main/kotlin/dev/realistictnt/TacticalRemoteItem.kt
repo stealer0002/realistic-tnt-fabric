@@ -7,6 +7,8 @@ import dev.realistictnt.core.DiveBombDelivery
 import dev.realistictnt.core.OrdnanceRegistry
 import dev.realistictnt.core.OrdnanceSpec
 import dev.realistictnt.core.TacticalRemoteState
+import dev.realistictnt.core.Int3
+import dev.realistictnt.core.StrikeTargeting
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking
 import net.minecraft.core.component.DataComponents
 import net.minecraft.nbt.CompoundTag
@@ -24,7 +26,8 @@ import net.minecraft.world.item.TooltipFlag
 import net.minecraft.world.item.component.CustomData
 import net.minecraft.world.item.component.TooltipDisplay
 import net.minecraft.world.level.Level
-import net.minecraft.world.phys.HitResult
+import net.minecraft.world.level.levelgen.Heightmap
+import net.minecraft.world.phys.Vec3
 import java.util.Locale
 import java.util.function.Consumer
 import kotlin.math.floor
@@ -73,26 +76,23 @@ class TacticalRemoteItem(properties: Properties) : Item(properties) {
 			"Drop Alt: ${state.dropAltitude}m"
 		}
 		tooltipAdder.accept(
-			Component.literal("$altText · Range: ${state.strikeRange}m")
+			Component.literal(altText)
 				.withStyle { it.withColor(0xAAAAAA) }
 		)
 		tooltipAdder.accept(
-			Component.literal("Shift+Click / [${entry.defaultKeyLabel}] to configure or launch")
+			Component.literal("Right-click / [${entry.defaultKeyLabel}] to open the map and launch")
 				.withStyle { it.withColor(0x666666) }
 		)
 	}
 
 	override fun use(level: Level, player: Player, hand: InteractionHand): InteractionResult {
-		val stack = player.getItemInHand(hand)
 		if (level !is ServerLevel) {
 			return InteractionResult.SUCCESS
 		}
 		val sp = player as? ServerPlayer ?: return InteractionResult.FAIL
-		if (player.isShiftKeyDown) {
-			ServerPlayNetworking.send(sp, OpenTacticalRemotePayload(hand == InteractionHand.OFF_HAND))
-			return InteractionResult.SUCCESS
-		}
-		return if (fireStrike(sp, stack)) InteractionResult.SUCCESS else InteractionResult.FAIL
+		// The target comes from the notebook map only: aiming at the ground used to drop the bomb on the player.
+		ServerPlayNetworking.send(sp, OpenTacticalRemotePayload(hand == InteractionHand.OFF_HAND))
+		return InteractionResult.SUCCESS
 	}
 
 	companion object {
@@ -145,34 +145,34 @@ class TacticalRemoteItem(properties: Properties) : Item(properties) {
 			stack.set(DataComponents.CUSTOM_DATA, CustomData.of(root))
 		}
 
-		fun fireStrike(player: ServerPlayer, stack: ItemStack): Boolean {
-			if (player.cooldowns.isOnCooldown(stack)) {
+		/**
+		 * Calls the strike onto the map target (targetX, targetZ) in the player's dimension. The caller has
+		 * checked the coordinates; this checks the world border, loads the target chunk and finds the
+		 * surface itself. There is no range limit: the aircraft comes from afar.
+		 */
+		fun fireStrike(player: ServerPlayer, stack: ItemStack, targetX: Double, targetZ: Double): Boolean {
+			if (!StrikeChunkHolds.canLaunch(player.uuid) || player.cooldowns.isOnCooldown(stack)) {
 				return false
 			}
 			val state = readState(stack).sanitized()
 			val level = player.level()
-			val hit = player.pick(state.strikeRange.toDouble(), 0.0f, true)
-			if (hit.type == HitResult.Type.MISS) {
+			if (!StrikeTargeting.coordsValid(targetX, targetZ) || !level.worldBorder.isWithinBounds(targetX, targetZ)) {
 				player.sendOverlayMessage(
-					Component.literal("No target in range (max ${state.strikeRange}m)")
+					Component.literal("Target is outside the world border")
 						.withStyle { it.withColor(0xFF5555) }
 				)
 				level.playSound(null, player.x, player.y, player.z, SoundEvents.UI_BUTTON_CLICK.value(), SoundSource.PLAYERS, 0.6f, 0.6f)
 				return false
 			}
-
-			val target = hit.location
-			val chunkX = floor(target.x).toInt() shr 4
-			val chunkZ = floor(target.z).toInt() shr 4
-			if (level.chunkSource.getChunkNow(chunkX, chunkZ) == null) {
-				player.sendOverlayMessage(
-					Component.literal("Target chunk is not loaded")
-						.withStyle { it.withColor(0xFF5555) }
-				)
-				return false
-			}
+			val bx = floor(targetX).toInt()
+			val bz = floor(targetZ).toInt()
+			level.getChunk(bx shr 4, bz shr 4)
+			val target = Vec3(bx + 0.5, level.getHeight(Heightmap.Types.MOTION_BLOCKING, bx, bz).toDouble(), bz + 0.5)
 
 			val entry = state.selectedEntry()
+			// Where the aircraft starts, so its path to the target can be held loaded.
+			var pathX = target.x
+			var pathZ = target.z
 
 			// The aircraft flies the player's horizontal line of fire toward the target.
 			var hx = target.x - player.x
@@ -192,13 +192,15 @@ class TacticalRemoteItem(properties: Properties) : Item(properties) {
 			hx /= len
 			hz /= len
 
-			val spawned = when (entry.deliveryType) {
+			val aircraft = when (entry.deliveryType) {
 				DeliveryType.CARGO_DROP -> {
 					val minY = (level.minY + 4).toDouble()
 					val maxY = (level.maxY - 4).toDouble().coerceAtLeast(minY)
 					val planeY = (target.y + state.dropAltitude.toDouble()).coerceIn(minY, maxY)
 					val startX = CargoPlaneEntity.startX(target.x, hx)
 					val startZ = CargoPlaneEntity.startZ(target.z, hz)
+					pathX = startX
+					pathZ = startZ
 					// Load the start chunk synchronously so the plane is added to a live chunk.
 					level.getChunk(floor(startX).toInt() shr 4, floor(startZ).toInt() shr 4)
 					val plane = CargoPlaneEntity(ModContent.CARGO_PLANE_ENTITY, level).apply {
@@ -215,7 +217,7 @@ class TacticalRemoteItem(properties: Properties) : Item(properties) {
 							powerMult = state.powerMult,
 						)
 					}
-					level.addFreshEntity(plane)
+					plane
 				}
 				DeliveryType.BOMBER_DROP -> {
 					val start = Tu16BomberEntity.computeFlightStart(
@@ -230,6 +232,8 @@ class TacticalRemoteItem(properties: Properties) : Item(properties) {
 						minBuildY = level.minY,
 						maxBuildY = level.maxY,
 					)
+					pathX = start.startX
+					pathZ = start.startZ
 					level.getChunk(floor(start.startX).toInt() shr 4, floor(start.startZ).toInt() shr 4)
 					val bomber = Tu16BomberEntity(ModContent.TU16_ENTITY, level).apply {
 						setPos(start.startX, start.startY, start.startZ)
@@ -245,7 +249,7 @@ class TacticalRemoteItem(properties: Properties) : Item(properties) {
 							powerMult = state.powerMult,
 						)
 					}
-					level.addFreshEntity(bomber)
+					bomber
 				}
 				DeliveryType.DIVE -> {
 					val plan = DiveBombDelivery.divePlan(
@@ -256,6 +260,8 @@ class TacticalRemoteItem(properties: Properties) : Item(properties) {
 						hz = hz,
 						maxBuildY = level.maxY.toDouble(),
 					)
+					pathX = plan.startX
+					pathZ = plan.startZ
 					level.getChunk(floor(plan.startX).toInt() shr 4, floor(plan.startZ).toInt() shr 4)
 					val stuka = StukaEntity(ModContent.JU87_ENTITY, level).apply {
 						setPos(plan.startX, plan.approachY, plan.startZ)
@@ -265,12 +271,17 @@ class TacticalRemoteItem(properties: Properties) : Item(properties) {
 							powerMult = state.powerMult,
 						)
 					}
-					level.addFreshEntity(stuka)
+					stuka
 				}
 			}
-			if (!spawned) {
+			if (!level.addFreshEntity(aircraft)) {
+				aircraft.discard()
 				return false
 			}
+			// Keep the bomb's path and the blast area ticking until the blast is over (HOLD_CHUNKS sized).
+			val holdChunks = LinkedHashSet(StrikeTargeting.chunkPath(pathX, pathZ, target.x, target.z))
+			holdChunks.addAll(BlastMath.holdArea(Int3(bx, target.y.toInt(), bz), emptyList(), state.effectiveYield().toLong()))
+			StrikeChunkHolds.hold(level, holdChunks.toList(), player.uuid, aircraft)
 			// Warning siren at the target ground point when configured for this ordnance (MOAB/RDS-37/Trocano).
 			if (state.siren && entry.sounds.warningSirenSoundId != null) {
 				level.playSound(null, target.x, target.y, target.z, ModSoundEvents.MOAB_SIREN, SoundSource.HOSTILE, 1.0f, 1.0f)

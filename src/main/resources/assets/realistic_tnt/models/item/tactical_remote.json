@@ -2,5 +2,24 @@
   "parent": "minecraft:item/generated",
   "textures": {
     "layer0": "realistic_tnt:item/tactical_remote"
+  },
+  "display": {
+    "firstperson_righthand": {
+      "rotation": [
+        0,
+        -85,
+        12
+      ],
+      "translation": [
+        -1,
+        4,
+        0
+      ],
+      "scale": [
+        0.45,
+        0.45,
+        0.45
+      ]
+    }
   }
 }

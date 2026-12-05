@@ -9,7 +9,6 @@ import net.minecraft.server.level.ServerLevel
 import net.minecraft.world.damagesource.DamageSource
 import net.minecraft.world.entity.Entity
 import net.minecraft.world.entity.EntityType
-import net.minecraft.world.level.ChunkPos
 import net.minecraft.world.level.Level
 import net.minecraft.world.level.storage.ValueInput
 import net.minecraft.world.level.storage.ValueOutput
@@ -29,7 +28,6 @@ abstract class AbstractStrikeAircraft(
 	protected var targetX: Double = 0.0
 	protected var targetY: Double = 0.0
 	protected var targetZ: Double = 0.0
-	private var ticketChunk: ChunkPos? = null
 
 	init {
 		noPhysics = true
@@ -62,24 +60,10 @@ abstract class AbstractStrikeAircraft(
 
 	protected fun alongTrack(): Double = (x - targetX) * headingX + (z - targetZ) * headingZ
 
-	protected fun updateTicket(level: ServerLevel) {
-		val chunk = ChunkPos(blockX shr 4, blockZ shr 4)
-		val previous = ticketChunk
-		if (previous == chunk) return
-		if (previous != null) {
-			level.chunkSource.removeTicketWithRadius(ModContent.CARGO_PLANE_TICKET, previous, TICKET_RADIUS)
-		}
-		level.chunkSource.addTicketWithRadius(ModContent.CARGO_PLANE_TICKET, chunk, TICKET_RADIUS)
-		ticketChunk = chunk
-	}
+	protected fun updateTicket(level: ServerLevel) = StrikeChunkHolds.followAircraft(level, this)
 
 	override fun remove(reason: RemovalReason) {
-		val chunk = ticketChunk
-		val serverLevel = level() as? ServerLevel
-		if (chunk != null && serverLevel != null) {
-			serverLevel.chunkSource.removeTicketWithRadius(ModContent.CARGO_PLANE_TICKET, chunk, TICKET_RADIUS)
-		}
-		ticketChunk = null
+		StrikeChunkHolds.forgetAircraft(this)
 		super.remove(reason)
 	}
 
@@ -212,7 +196,7 @@ class Tu16BomberEntity(type: EntityType<Tu16BomberEntity>, level: Level) : Abstr
 			deltaMovement = this@Tu16BomberEntity.deltaMovement
 			beginFreefall(targetX, targetZ)
 		}
-		level.addFreshEntity(rds37)
+		if (level.addFreshEntity(rds37)) StrikeChunkHolds.onDrop(this, rds37)
 	}
 
 	companion object {

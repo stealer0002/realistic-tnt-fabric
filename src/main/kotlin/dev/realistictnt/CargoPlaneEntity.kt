@@ -10,7 +10,6 @@ import net.minecraft.server.level.ServerLevel
 import net.minecraft.world.entity.Entity
 import net.minecraft.world.entity.EntityType
 import net.minecraft.world.entity.MoverType
-import net.minecraft.world.level.ChunkPos
 import net.minecraft.world.level.Level
 import net.minecraft.world.level.storage.ValueInput
 import net.minecraft.world.level.storage.ValueOutput
@@ -39,7 +38,6 @@ class CargoPlaneEntity(type: EntityType<CargoPlaneEntity>, level: Level) : Entit
 	private var targetZ: Double = 0.0
 	private var released: Boolean = false
 	private var releaseTick: Int = -1
-	private var ticketChunk: ChunkPos? = null
 
 	var ordnanceId: String
 		get() = entityData.get(DATA_ORDNANCE_ID)
@@ -205,27 +203,13 @@ class CargoPlaneEntity(type: EntityType<CargoPlaneEntity>, level: Level) : Entit
 				beginExtraction(targetX, targetZ)
 			}
 		}
-		level.addFreshEntity(bomb)
+		if (level.addFreshEntity(bomb)) StrikeChunkHolds.onDrop(this, bomb)
 	}
 
-	private fun updateTicket(level: ServerLevel) {
-		val chunk = ChunkPos(blockX shr 4, blockZ shr 4)
-		val previous = ticketChunk
-		if (previous == chunk) return
-		if (previous != null) {
-			level.chunkSource.removeTicketWithRadius(ModContent.CARGO_PLANE_TICKET, previous, TICKET_RADIUS)
-		}
-		level.chunkSource.addTicketWithRadius(ModContent.CARGO_PLANE_TICKET, chunk, TICKET_RADIUS)
-		ticketChunk = chunk
-	}
+	private fun updateTicket(level: ServerLevel) = StrikeChunkHolds.followAircraft(level, this)
 
 	override fun remove(reason: RemovalReason) {
-		val chunk = ticketChunk
-		val serverLevel = level() as? ServerLevel
-		if (chunk != null && serverLevel != null) {
-			serverLevel.chunkSource.removeTicketWithRadius(ModContent.CARGO_PLANE_TICKET, chunk, TICKET_RADIUS)
-		}
-		ticketChunk = null
+		StrikeChunkHolds.forgetAircraft(this)
 		super.remove(reason)
 	}
 

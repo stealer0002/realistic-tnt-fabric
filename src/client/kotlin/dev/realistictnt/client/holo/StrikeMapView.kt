@@ -1,0 +1,147 @@
+package dev.realistictnt.client.holo
+
+import com.mojang.blaze3d.platform.NativeImage
+import dev.realistictnt.RealisticTnt
+import net.minecraft.client.Minecraft
+import net.minecraft.client.renderer.texture.DynamicTexture
+import net.minecraft.resources.Identifier
+import net.minecraft.world.level.material.MapColor
+import kotlin.math.abs
+import kotlin.math.floor
+import kotlin.math.roundToInt
+
+/**
+ * Top-down map inside the notebook panel, drawn from [ExploredMap] in vanilla map colours. Left-drag
+ * pans, a left click without dragging picks the target, +/- buttons zoom. Drawn into one shared
+ * [DynamicTexture] that is redrawn only when the view or the explored data changes.
+ */
+class StrikeMapView(var centerX: Double, var centerZ: Double) {
+	/** Index into [ZOOMS]: blocks per map texel. */
+	var zoom: Int = 1
+		private set
+
+	private var pressX = 0f
+	private var pressY = 0f
+	private var pressCenterX = 0.0
+	private var pressCenterZ = 0.0
+	private var pressing = false
+	private var dragged = false
+
+	private var drawnKey: String? = null
+	private var drawnRevision = -1L
+	private var drawnTick = 0L
+
+	val blocksPerTexel: Int get() = ZOOMS[zoom]
+
+	/** World blocks per panel pixel. */
+	private val blocksPerPx: Double get() = blocksPerTexel * TEX.toDouble() / SIZE_PX
+
+	fun zoomBy(dir: Int) {
+		zoom = (zoom - dir).coerceIn(0, ZOOMS.size - 1)
+	}
+
+	/** World X/Z under panel pixel (px, py) of a map drawn at (x0, y0). */
+	fun worldAt(x0: Int, y0: Int, px: Float, py: Float): Pair<Double, Double> =
+		(centerX + (px - x0 - SIZE_PX / 2.0) * blocksPerPx) to (centerZ + (py - y0 - SIZE_PX / 2.0) * blocksPerPx)
+
+	/** Panel pixel of world (x, z), or null when outside the map. */
+	private fun pixelOf(x0: Int, y0: Int, wx: Double, wz: Double): Pair<Int, Int>? {
+		val px = x0 + SIZE_PX / 2.0 + (wx - centerX) / blocksPerPx
+		val py = y0 + SIZE_PX / 2.0 + (wz - centerZ) / blocksPerPx
+		if (px < x0 || py < y0 || px >= x0 + SIZE_PX || py >= y0 + SIZE_PX) return null
+		return px.roundToInt() to py.roundToInt()
+	}
+
+	/** The map was pressed with the left button at panel pixel (px, py). */
+	fun press(px: Float, py: Float) {
+		pressing = true
+		dragged = false
+		pressX = px
+		pressY = py
+		pressCenterX = centerX
+		pressCenterZ = centerZ
+	}
+
+	/**
+	 * Follows a drag. Returns the panel pixel of a click (press and release without dragging) once the
+	 * button is released, else null.
+	 */
+	fun pointer(hit: HoloHit?, leftDown: Boolean): Pair<Float, Float>? {
+		if (!pressing) return null
+		if (hit != null) {
+			val dx = hit.x - pressX
+			val dy = hit.y - pressY
+			if (abs(dx) > DRAG_PX || abs(dy) > DRAG_PX) dragged = true
+			if (dragged) {
+				centerX = pressCenterX - dx * blocksPerPx
+				centerZ = pressCenterZ - dy * blocksPerPx
+			}
+		}
+		if (leftDown) return null
+		pressing = false
+		return if (dragged) null else pressX to pressY
+	}
+
+	/** Draws the map at (x0, y0) with the player and [target] markers. */
+	fun draw(ui: HoloUi, tick: Long, x0: Int, y0: Int, playerX: Double, playerZ: Double, target: Pair<Int, Int>?) {
+		redraw(tick)
+		ui.image(x0, y0, SIZE_PX, SIZE_PX, TEXTURE_ID)
+		ui.frameRect(x0 - 1, y0 - 1, SIZE_PX + 2, SIZE_PX + 2, 1, HoloColors.CYAN_DIM)
+		pixelOf(x0, y0, playerX, playerZ)?.let { (px, py) ->
+			ui.fill(px - 2, py - 2, 5, 5, HoloColors.TEXT, HoloUi.Z_TEXT)
+			ui.fill(px - 1, py - 1, 3, 3, HoloColors.CYAN, HoloUi.Z_TEXT + 0.05f)
+		}
+		if (target != null) {
+			pixelOf(x0, y0, target.first + 0.5, target.second + 0.5)?.let { (px, py) ->
+				ui.fill(px - 5, py, 11, 1, HoloColors.RED, HoloUi.Z_TEXT)
+				ui.fill(px, py - 5, 1, 11, HoloColors.RED, HoloUi.Z_TEXT)
+				ui.frameRect(px - 3, py - 3, 7, 7, 1, HoloColors.RED, HoloUi.Z_TEXT)
+			}
+		}
+	}
+
+	/** Refills the texture when the view moved, or the explored data changed (at most twice a second). */
+	private fun redraw(tick: Long) {
+		val cache = ExploredMap.cache
+		val key = "$centerX/$centerZ/$zoom/${System.identityHashCode(cache)}"
+		val dataChanged = cache.revision != drawnRevision && tick - drawnTick >= 10
+		if (key == drawnKey && !dataChanged && texture != null) return
+		val tex = texture()
+		val image = tex.pixels ?: return
+		val bpt = blocksPerTexel
+		val minX = floor(centerX - TEX / 2.0 * bpt).toInt()
+		val minZ = floor(centerZ - TEX / 2.0 * bpt).toInt()
+		for (ty in 0 until TEX) {
+			for (tx in 0 until TEX) {
+				val packed = cache.colorAt(minX + tx * bpt + bpt / 2, minZ + ty * bpt + bpt / 2).toInt() and 0xFF
+				val argb = if (packed == 0) UNEXPLORED else MapColor.getColorFromPackedId(packed)
+				image.setPixel(tx, ty, if (argb == 0) UNEXPLORED else argb)
+			}
+		}
+		tex.upload()
+		drawnKey = key
+		drawnRevision = cache.revision
+		drawnTick = tick
+	}
+
+	companion object {
+		/** Texels per side of the map texture. */
+		const val TEX = 128
+
+		/** Panel pixels per side of the drawn map. */
+		const val SIZE_PX = 200
+
+		/** Blocks per texel at each zoom step: the widest view is 8 km across. */
+		val ZOOMS = intArrayOf(1, 2, 4, 8, 16, 32, 64)
+
+		private const val DRAG_PX = 3f
+		private val UNEXPLORED = 0xFF0B1118.toInt()
+		private val TEXTURE_ID: Identifier = Identifier.fromNamespaceAndPath(RealisticTnt.MOD_ID, "dynamic/notebook_map")
+		private var texture: DynamicTexture? = null
+
+		private fun texture(): DynamicTexture = texture ?: DynamicTexture({ "notebook_map" }, NativeImage(TEX, TEX, false)).also {
+			Minecraft.getInstance().textureManager.register(TEXTURE_ID, it)
+			texture = it
+		}
+	}
+}

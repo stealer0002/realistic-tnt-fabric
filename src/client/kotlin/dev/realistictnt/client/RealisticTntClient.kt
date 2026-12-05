@@ -17,7 +17,11 @@ import dev.realistictnt.client.holo.HoloPanelController
 import dev.realistictnt.client.holo.HoloPanelRenderer
 import net.fabricmc.api.ClientModInitializer
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLevelEvents
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientChunkEvents
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents
+import dev.realistictnt.client.holo.ExploredMap
+import dev.realistictnt.client.holo.TacticalRemotePanel
 import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking
@@ -126,7 +130,12 @@ object RealisticTntClient : ClientModInitializer {
 			AutoShot.onClientTick(client)
 			CargoPlaneEffects.onClientTick(client)
 		}
+		ClientChunkEvents.CHUNK_LOAD.register { level, chunk -> ExploredMap.onChunkLoad(level, chunk) }
+		ClientChunkEvents.CHUNK_UNLOAD.register { level, chunk -> ExploredMap.onChunkUnload(level, chunk) }
+		ClientLifecycleEvents.CLIENT_STOPPING.register { _ -> ExploredMap.save() }
 		ClientPlayConnectionEvents.DISCONNECT.register { _, _ ->
+			ExploredMap.disconnect()
+			TacticalRemotePanel.clearTargets()
 			HoloPanelController.close()
 			ClientBlastManager.clear()
 		}

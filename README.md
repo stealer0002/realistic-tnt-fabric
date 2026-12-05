@@ -78,7 +78,7 @@
 
 ### 💣 Heavy ordnance: Ivy Mike (MOAB)
 - **3-block cradle:** place it on the ground and light it with redstone, Flint & Steel, a Fire Charge, a nearby explosion, or a linked Remote Detonator.
-- **Ivy Mike, 10.4 Mt real yield:** the bomb is the Ivy Mike, and its real 10.4 Mt yield is what it delivers in game. The Tactical Remote's power setting scales it from `×0.5` to `×4.0` (5.2 Mt to 41.6 Mt). One yield unit is one kilogram of TNT.
+- **Ivy Mike, 10.4 Mt real yield:** the bomb is the Ivy Mike, and its real 10.4 Mt yield is what it delivers in game. The Tactical Notebook's power setting scales it from `×0.5` to `×4.0` (5.2 Mt to 41.6 Mt). One yield unit is one kilogram of TNT.
 - **Scale limits:** Minecraft cannot simulate kilometres, so the reach is capped: destruction at 512 blocks (`DESTRUCTION_MAX_RADIUS`), craters at 250 blocks (`CRATER_MAX_RADIUS`) and shockwave visuals at 1500 blocks (`VISUAL_MAX_RADIUS`).
 - **Airburst 1.8 m, like the real bomb:** a placed or air-dropped MOAB fires 1.8 m above the ground, low enough to act as a surface burst: it digs a full crater up to the 250-block cap. Its shock reaches the 512-block destruction cap: structural damage and window breakage reach it (no fires: only the thermobaric Trocano sets fires), and a bare player takes lethal shock damage out to 500 blocks.
 - **Air-raid siren:** a real siren wails at the target and on the falling bomb, and whenever a placed MOAB is lit. Audible up to about 256 blocks.
@@ -86,10 +86,10 @@
 </td>
 <td width="50%" valign="top">
 
-### 🛠️ Bomb Assembly Table & Tactical Remote
+### 🛠️ Bomb Assembly Table & Tactical Notebook
 - **Bomb Assembly Table:** crafted from iron ingots, redstone, a crafting table and iron blocks. Right-click it to open a floating panel with both recipes, your have/need counts, and ASSEMBLE buttons.
-- **Tactical Remote:** Shift+right-click (or **K**) opens a floating control panel in front of you. Aim at a row and left-click or right-click to adjust it. Settings include parachute, siren, power, drop speed, drop altitude, strike range and cooldown.
-- **Right-click to strike:** calls a MOAB onto the block you aim at, within strike range (`64–320` blocks, default `192`).
+- **Tactical Notebook** (was the Tactical Remote; old remotes become notebooks and keep their settings): right-click (or **K**) opens a floating panel with a top-down map of everything you have explored. Drag to pan, `+`/`-` to zoom, click a point to set the target, then **LAUNCH STRIKE**. The target can be kilometres away: the aircraft flies in from afar and the path and blast area stay loaded until the blast is over. **SETTINGS** shows parachute, siren, power, drop speed, drop altitude and cooldown.
+- **No more aim-to-strike:** aiming at the ground used to drop the bomb on the player; the target now always comes from the map.
 
 </td>
 </tr>
@@ -182,7 +182,7 @@ Everything lives in `config/realistic_tnt.conf` as `KEY = value` lines. The file
 | `TSUNAMI_MAX_HEIGHT` | `18` | Wave height cap, in blocks |
 | `TSUNAMI_FLOOD` | `true` | Coastal flooding and basin filling |
 | `TSUNAMI_SHADER` | `true` | Foamy crest shader on the waves |
-| `ANTHEM` | `true` | Plays the bomb's national anthem while the Tactical Remote menu is open |
+| `ANTHEM` | `true` | Plays the bomb's national anthem while the Tactical Notebook menu is open |
 | `DEFERRED_CHUNKS` | `true` | Finish craters in chunks that load later |
 | `HOLD_CHUNKS` | `16` | Max radius, in chunks, kept loaded around a lit blast |
 | `CRATER_MAX_RADIUS` | `250` | Max crater radius in blocks (`16–512`) |

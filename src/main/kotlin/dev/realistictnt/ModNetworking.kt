@@ -2,6 +2,7 @@ package dev.realistictnt
 
 import dev.realistictnt.core.OrdnanceRegistry
 import dev.realistictnt.core.TacticalRemoteState
+import dev.realistictnt.core.StrikeTargeting
 import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking
 import net.minecraft.core.BlockPos
@@ -436,7 +437,13 @@ data class SaveTacticalRemotePayload(
 	}
 }
 
-data class FireTacticalStrikePayload(val offHand: Boolean) : CustomPacketPayload {
+/** LAUNCH from the notebook map: strike the block column (x, z) of [dimension]. Validated on the server. */
+data class FireTacticalStrikePayload(
+	val offHand: Boolean,
+	val dimension: String,
+	val x: Double,
+	val z: Double,
+) : CustomPacketPayload {
 	override fun type(): CustomPacketPayload.Type<FireTacticalStrikePayload> = TYPE
 
 	companion object {
@@ -444,8 +451,13 @@ data class FireTacticalStrikePayload(val offHand: Boolean) : CustomPacketPayload
 			CustomPacketPayload.Type(Identifier.fromNamespaceAndPath(RealisticTnt.MOD_ID, "fire_tactical_strike"))
 
 		val CODEC: StreamCodec<RegistryFriendlyByteBuf, FireTacticalStrikePayload> = StreamCodec.of(
-			{ buf, payload -> buf.writeBoolean(payload.offHand) },
-			{ buf -> FireTacticalStrikePayload(buf.readBoolean()) },
+			{ buf, payload ->
+				buf.writeBoolean(payload.offHand)
+				buf.writeUtf(payload.dimension, 128)
+				buf.writeDouble(payload.x)
+				buf.writeDouble(payload.z)
+			},
+			{ buf -> FireTacticalStrikePayload(buf.readBoolean(), buf.readUtf(128), buf.readDouble(), buf.readDouble()) },
 		)
 	}
 }
@@ -499,8 +511,11 @@ object ModNetworking {
 		ServerPlayNetworking.registerGlobalReceiver(FireTacticalStrikePayload.TYPE) { payload, context ->
 			context.server().execute {
 				val player = context.player()
+				// Per player: the target travels with the request and is checked against this player's level.
+				if (payload.dimension != WorldOps.dimensionId(player.level())) return@execute
+				if (!StrikeTargeting.coordsValid(payload.x, payload.z)) return@execute
 				val stack = resolveRemoteStack(player, payload.offHand) ?: return@execute
-				TacticalRemoteItem.fireStrike(player, stack)
+				TacticalRemoteItem.fireStrike(player, stack, payload.x, payload.z)
 			}
 		}
 
