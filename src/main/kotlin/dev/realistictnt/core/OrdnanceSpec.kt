@@ -150,4 +150,38 @@ object OrdnanceSpec {
 		val mult = if (dropSpeedMult.isFinite()) dropSpeedMult.coerceIn(MIN_DROP_SPEED, MAX_DROP_SPEED) else 1.0f
 		return base * mult
 	}
+
+	/**
+	 * Safety deadline for an aerial drop, in ticks from the start of the fall.
+	 * Sized from the drop altitude and fall speed so a slow parachute drop still
+	 * reaches the ground before the deadline. It is a backstop, not a normal trigger.
+	 */
+	fun aerialSafetyTicks(altitude: Double, fallPerTick: Double): Int {
+		if (!fallPerTick.isFinite() || fallPerTick <= 0.0) return AERIAL_SAFETY_BASE_TICKS
+		val drop = if (altitude.isFinite()) altitude.coerceAtLeast(0.0) else 0.0
+		return kotlin.math.ceil(drop / fallPerTick * AERIAL_SAFETY_FACTOR + AERIAL_SAFETY_BASE_TICKS).toInt()
+	}
+
+	/**
+	 * Detonation parameters shared by every MOAB detonation (placed or air-dropped).
+	 * Airburst is never used: the blast is always a ground blast at the bomb position.
+	 */
+	fun detonationPlan(baseYield: Float, powerMult: Float): DetonationPlan {
+		val yieldTnt = effectiveYield(baseYield, powerMult)
+		val radius = BlastMath.craterRadius(yieldTnt).toFloat().coerceAtLeast(MIN_DETONATION_RADIUS)
+		return DetonationPlan(yieldTnt = yieldTnt, radius = radius, airburst = false)
+	}
+
+	const val AERIAL_SAFETY_FACTOR: Double = 1.5
+	const val AERIAL_SAFETY_BASE_TICKS: Int = 100
+	const val MIN_DETONATION_RADIUS: Float = 8.0f
 }
+
+/**
+ * Explosion parameters for a MOAB detonation.
+ */
+data class DetonationPlan(
+	val yieldTnt: Float,
+	val radius: Float,
+	val airburst: Boolean,
+)

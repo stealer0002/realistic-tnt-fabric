@@ -5,6 +5,8 @@ package dev.realistictnt.core
  */
 data class TacticalRemoteState(
 	val selectedId: String = OrdnanceRegistry.MOAB.id,
+	// airburst and burstHeight are kept for save/codec compatibility and client code. They are IGNORED:
+	// every MOAB strike is a ground blast at the impact point (same as a placed MOAB).
 	val airburst: Boolean = true,
 	val parachute: Boolean = true,
 	val siren: Boolean = true,

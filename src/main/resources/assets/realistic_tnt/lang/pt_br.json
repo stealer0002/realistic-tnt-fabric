@@ -13,5 +13,6 @@
   "item.realistic_tnt.tactical_remote": "Controle Tático",
   "entity.realistic_tnt.moab": "GBU-43/B MOAB",
   "key.realistic_tnt.tactical_menu": "Menu Tático",
-  "key.category.realistic_tnt": "TNT realista"
+  "key.category.realistic_tnt": "TNT realista",
+  "subtitles.realistic_tnt.moab.siren": "Sirene antiaérea dispara"
 }

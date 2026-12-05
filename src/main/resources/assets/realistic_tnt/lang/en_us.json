@@ -13,5 +13,6 @@
   "item.realistic_tnt.tactical_remote": "Tactical Remote",
   "entity.realistic_tnt.moab": "GBU-43/B MOAB",
   "key.realistic_tnt.tactical_menu": "Tactical Menu",
-  "key.category.realistic_tnt": "Realistic TNT"
+  "key.category.realistic_tnt": "Realistic TNT",
+  "subtitles.realistic_tnt.moab.siren": "Air-raid siren wails"
 }

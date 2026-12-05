@@ -124,5 +124,15 @@
         "name": "realistic_tnt:blast/ringing"
       }
     ]
+  },
+  "moab.siren": {
+    "subtitle": "subtitles.realistic_tnt.moab.siren",
+    "sounds": [
+      {
+        "name": "realistic_tnt:moab/siren",
+        "stream": false,
+        "attenuation_distance": 256
+      }
+    ]
   }
 }

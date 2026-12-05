@@ -264,10 +264,8 @@ class MoabBlock(properties: Properties) : Block(properties) {
 		fun ignite(
 			level: ServerLevel,
 			anyPos: BlockPos,
-			airburst: Boolean = false,
 			fuseTicks: Int = 80,
 			powerMult: Float = 1.0f,
-			burstHeight: Int = 10,
 		): MoabEntity? {
 			if (!level.isInWorldBounds(anyPos)) return null
 			val state = level.getBlockState(anyPos)
@@ -294,9 +292,6 @@ class MoabBlock(properties: Properties) : Block(properties) {
 			).apply {
 				setAerial(false)
 				setParachute(false)
-				this.siren = false
-				this.airburst = airburst
-				this.burstHeight = burstHeight.coerceIn(0, 24)
 				setFuse(fuseTicks.coerceAtLeast(1))
 				setPowerMult(powerMult)
 				setBombYaw(yaw)
@@ -315,6 +310,8 @@ class MoabBlock(properties: Properties) : Block(properties) {
 				1.0f,
 				0.85f,
 			)
+			// Siren once when the fuse starts; the TNT_PRIMED countdown above stays.
+			level.playSound(null, moab.x, moab.y, moab.z, ModSoundEvents.MOAB_SIREN, SoundSource.HOSTILE, 1.0f, 1.0f)
 			return moab
 		}
 

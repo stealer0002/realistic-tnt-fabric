@@ -24,10 +24,23 @@ object ModSoundEvents {
 		"blast.ringing",
 	)
 
+	/** Audible range of the MOAB air-raid siren, in blocks. Matches attenuation_distance in sounds.json. */
+	const val MOAB_SIREN_RANGE: Float = 256.0f
+
+	private val MOAB_SIREN_ID: Identifier = Identifier.fromNamespaceAndPath(RealisticTnt.MOD_ID, "moab.siren")
+
+	/**
+	 * Fixed-range event: the server only sends it to players within [MOAB_SIREN_RANGE] blocks,
+	 * whatever the volume. A variable-range event would need volume 16 for 256 blocks, which
+	 * would amplify the file about 24 dB and clip it.
+	 */
+	val MOAB_SIREN: SoundEvent = SoundEvent.createFixedRangeEvent(MOAB_SIREN_ID, MOAB_SIREN_RANGE)
+
 	fun init() {
 		for (name in ALL_EVENTS) {
 			val id = Identifier.fromNamespaceAndPath(RealisticTnt.MOD_ID, name)
 			Registry.register(BuiltInRegistries.SOUND_EVENT, id, SoundEvent.createVariableRangeEvent(id))
 		}
+		Registry.register(BuiltInRegistries.SOUND_EVENT, MOAB_SIREN_ID, MOAB_SIREN)
 	}
 }

@@ -1,6 +1,5 @@
 package dev.realistictnt
 
-import dev.realistictnt.core.BlastMath
 import dev.realistictnt.core.OrdnanceRegistry
 import dev.realistictnt.core.OrdnanceSpec
 import net.minecraft.core.BlockPos
@@ -19,15 +18,11 @@ import net.minecraft.world.level.Level
 import net.minecraft.world.level.levelgen.Heightmap
 import net.minecraft.world.level.storage.ValueInput
 import net.minecraft.world.level.storage.ValueOutput
+import kotlin.math.floor
 import kotlin.math.max
 
 class MoabEntity(type: EntityType<MoabEntity>, level: Level) : Entity(type, level) {
-	var airburst: Boolean = false
 	var siren: Boolean = true
-	var burstHeight: Int = 10
-		set(value) {
-			field = value.coerceIn(0, 24)
-		}
 	var dropSpeed: Float = 1.0f
 		set(value) {
 			field = if (value.isFinite()) {
@@ -40,6 +35,9 @@ class MoabEntity(type: EntityType<MoabEntity>, level: Level) : Entity(type, leve
 		set(value) {
 			field = OrdnanceRegistry.resolveOrDefault(value).id
 		}
+
+	/** Tick at which an aerial drop that has not landed is forced onto the ground. Not saved. */
+	private var aerialDeadlineTick: Int = -1
 
 	constructor(level: Level, x: Double, y: Double, z: Double) : this(ModContent.MOAB_ENTITY, level) {
 		setPos(x, y, z)
@@ -142,25 +140,18 @@ class MoabEntity(type: EntityType<MoabEntity>, level: Level) : Entity(type, leve
 						)
 					}
 				}
-				if (siren && tickCount % 8 == 0) {
-					val pitch = if ((tickCount / 8) % 2 == 0) 0.72f else 1.08f
-					currentLevel.playSound(
-						null,
-						x,
-						y,
-						z,
-						SoundEvents.NOTE_BLOCK_PLING.value(),
-						SoundSource.HOSTILE,
-						3.5f,
-						pitch,
-					)
+				if (siren && tickCount % SIREN_INTERVAL_TICKS == 0) {
+					playSiren(currentLevel, x, y, z)
 				}
 
 				val groundY = findGroundBelowY(currentLevel)
-				val triggerY = OrdnanceSpec.airburstDetonationY(groundY, burstHeight, airburst)
-				val hitAirburst = airburst && burstHeight > 0 && y <= triggerY
-				if (hitAirburst || onGround() || y <= groundY + 0.5 || tickCount > MAX_AERIAL_TICKS) {
-					detonate(currentLevel)
+				if (aerialDeadlineTick < 0) {
+					aerialDeadlineTick = tickCount + OrdnanceSpec.aerialSafetyTicks(max(0.0, y - groundY), fallPerTick)
+				}
+				val landed = onGround() || verticalCollision || y <= groundY + 0.5
+				val timedOut = tickCount >= aerialDeadlineTick
+				if (landed || timedOut) {
+					detonateAtGround(currentLevel, groundY)
 					return
 				}
 			}
@@ -231,30 +222,38 @@ class MoabEntity(type: EntityType<MoabEntity>, level: Level) : Entity(type, leve
 		return level.minY.toDouble()
 	}
 
-	fun detonate(level: ServerLevel) {
+	/**
+	 * Aerial drops land on the same spot a placed bomb sits: block centre in XZ, on the
+	 * MOTION_BLOCKING surface (fluids included) at [groundY]. Then the one common detonation runs.
+	 */
+	private fun detonateAtGround(level: ServerLevel, groundY: Double) {
 		if (isRemoved) return
-		val yieldTnt = effectiveYield()
-		val radius = BlastMath.craterRadius(yieldTnt).toFloat().coerceAtLeast(8.0f)
-		val explodeAction = {
-			level.explode(this, x, y, z, radius, false, Level.ExplosionInteraction.TNT)
-		}
-		if (airburst) {
-			BlastEngine.withAirburst(explodeAction)
-		} else {
-			explodeAction()
-		}
-		discard()
+		setPos(floor(x) + 0.5, groundY, floor(z) + 0.5)
+		detonate(level)
 	}
 
+	private fun playSiren(level: ServerLevel, px: Double, py: Double, pz: Double) {
+		level.playSound(null, px, py, pz, ModSoundEvents.MOAB_SIREN, SoundSource.HOSTILE, 1.0f, 1.0f)
+	}
+
+	/**
+	 * The single MOAB detonation path, used by placed and air-dropped bombs alike.
+	 * Ground blast at the entity position (airburst is never used). Entity is the explosion source.
+	 */
+	fun detonate(level: ServerLevel) {
+		if (isRemoved) return
+		val plan = OrdnanceSpec.detonationPlan(OrdnanceRegistry.resolveOrDefault(ordnanceId).baseYield, powerMult())
+		level.explode(this, x, y, z, plan.radius, false, Level.ExplosionInteraction.TNT)
+		discard()
+	}
 	override fun readAdditionalSaveData(input: ValueInput) {
 		setAerial(input.getBooleanOr(TAG_AERIAL, false))
 		setParachute(input.getBooleanOr(TAG_PARACHUTE, true))
 		setFuse(input.getIntOr(TAG_FUSE, 80))
 		setBombYaw(input.getFloatOr(TAG_YAW, 0.0f))
 		setPowerMult(input.getFloatOr(TAG_POWER, 1.0f))
-		airburst = input.getBooleanOr(TAG_AIRBURST, false)
+		// TAG_AIRBURST and TAG_BURST_HEIGHT from older saves are read and ignored: every detonation is a ground blast.
 		siren = input.getBooleanOr(TAG_SIREN, true)
-		burstHeight = input.getIntOr(TAG_BURST_HEIGHT, 10)
 		dropSpeed = input.getFloatOr(TAG_DROP_SPEED, 1.0f)
 		ordnanceId = input.getStringOr(TAG_ORDNANCE_ID, OrdnanceRegistry.MOAB.id)
 	}
@@ -265,24 +264,21 @@ class MoabEntity(type: EntityType<MoabEntity>, level: Level) : Entity(type, leve
 		output.putInt(TAG_FUSE, fuse())
 		output.putFloat(TAG_YAW, bombYaw())
 		output.putFloat(TAG_POWER, powerMult())
-		output.putBoolean(TAG_AIRBURST, airburst)
 		output.putBoolean(TAG_SIREN, siren)
-		output.putInt(TAG_BURST_HEIGHT, burstHeight)
 		output.putFloat(TAG_DROP_SPEED, dropSpeed)
 		output.putString(TAG_ORDNANCE_ID, ordnanceId)
 	}
 
 	companion object {
-		private const val MAX_AERIAL_TICKS: Int = 400
+		/** Re-sound the siren every this many ticks while an aerial MOAB falls (6 s). */
+		const val SIREN_INTERVAL_TICKS: Int = 120
 
 		private const val TAG_AERIAL = "Aerial"
 		private const val TAG_PARACHUTE = "Parachute"
 		private const val TAG_FUSE = "Fuse"
 		private const val TAG_YAW = "Yaw"
 		private const val TAG_POWER = "PowerMult"
-		private const val TAG_AIRBURST = "Airburst"
 		private const val TAG_SIREN = "Siren"
-		private const val TAG_BURST_HEIGHT = "BurstHeight"
 		private const val TAG_DROP_SPEED = "DropSpeed"
 		private const val TAG_ORDNANCE_ID = "OrdnanceId"
 

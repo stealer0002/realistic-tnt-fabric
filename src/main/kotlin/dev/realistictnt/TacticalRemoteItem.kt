@@ -160,8 +160,6 @@ class TacticalRemoteItem(properties: Properties) : Item(properties) {
 				setAerial(true)
 				setParachute(state.parachute)
 				siren = state.siren
-				airburst = state.airburst
-				burstHeight = state.burstHeight
 				dropSpeed = state.dropSpeed
 				setPowerMult(state.powerMult)
 				setBombYaw(player.yRot)
@@ -169,6 +167,10 @@ class TacticalRemoteItem(properties: Properties) : Item(properties) {
 			}
 			if (!level.addFreshEntity(moab)) {
 				return false
+			}
+			// Siren at the target ground point too, so people there hear it even if the bomb is very high.
+			if (state.siren) {
+				level.playSound(null, target.x, target.y, target.z, ModSoundEvents.MOAB_SIREN, SoundSource.HOSTILE, 1.0f, 1.0f)
 			}
 
 			if (state.cooldownTicks > 0) {
@@ -184,7 +186,8 @@ class TacticalRemoteItem(properties: Properties) : Item(properties) {
 				0.85f,
 				1.4f,
 			)
-			val modeLabel = if (state.airburst) "Airburst +${state.burstHeight}m" else "Impact"
+			// Every strike is a ground blast; the airburst/burstHeight settings are ignored.
+			val modeLabel = "Ground blast"
 			player.sendOverlayMessage(
 				Component.literal(
 					"${entry.code} ${entry.displayName} inbound (${target.x.toInt()}, ${target.y.toInt()}, ${target.z.toInt()}) · $modeLabel · ${formatMult(state.powerMult)}x"
