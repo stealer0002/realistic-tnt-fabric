@@ -21,7 +21,7 @@ import net.minecraft.world.phys.AABB
 
 class MoabRenderState : EntityRenderState() {
 	var aerial: Boolean = false
-	/** True once the cradle is left behind: the bomb is nose-down-capable and shows its grid fins. */
+	/** True once the cradle is left behind: the bomb is nose-down-capable and uses the freefall (_AIR) models. */
 	var freefall: Boolean = false
 	/** 0 = horizontal on the cradle, 1 = nose-down. */
 	var pitch: Float = 0.0f
@@ -35,9 +35,10 @@ class MoabRenderState : EntityRenderState() {
 }
 
 /**
- * Renders the 3-block GBU-43/B MOAB. Placed bombs sit horizontally with TNT swell/flash. An air drop
- * lies on its cradle while the extraction chute pulls it out of the ramp, then pitches nose-down on
- * freefall with its grid fins and an optional small drogue.
+ * Renders the 3-block Ivy Mike device: a finless, domed steel cylinder. Placed bombs sit horizontally
+ * with TNT swell/flash. An air drop lies on its cradle while the extraction chute pulls it out of the
+ * ramp, then pitches nose-down on freefall with an optional small drogue. The shape comes from the
+ * block models; the freefall (_AIR) models are the same hull, centred on the pitch pivot.
  */
 class MoabRenderer(context: EntityRendererProvider.Context) : EntityRenderer<MoabEntity, MoabRenderState>(context) {
 	private val blockModelResolver: BlockModelResolver = context.blockModelResolver
@@ -64,7 +65,7 @@ class MoabRenderer(context: EntityRendererProvider.Context) : EntityRenderer<Moa
 
 		// Always extract with Direction.NORTH so submit() applies continuous entity yaw rotation.
 		val base = ModContent.MOAB.defaultBlockState().setValue(MoabBlock.FACING, Direction.NORTH)
-		// Grid fins (the *_AIR parts) only while in freefall; on the cradle the bomb uses the plain parts.
+		// Freefall (*_AIR) parts only while in freefall; on the cradle the bomb uses the plain parts.
 		val useFins = state.aerial && state.freefall
 		val nosePart = if (useFins) MoabPart.NOSE_AIR else MoabPart.NOSE
 		val corePart = if (useFins) MoabPart.CORE_AIR else MoabPart.CORE
