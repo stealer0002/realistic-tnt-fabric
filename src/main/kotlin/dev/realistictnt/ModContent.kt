@@ -81,8 +81,25 @@ object ModContent {
 		EntityType.Builder.of(::MoabEntity, MobCategory.MISC)
 			.sized(1.4f, 1.0f)
 			.clientTrackingRange(12)
-			.updateInterval(2)
+			.updateInterval(1)
 			.build(MOAB_ENTITY_KEY)
+	)
+
+	private val MOAB_CRADLE_ENTITY_KEY: ResourceKey<EntityType<*>> = ResourceKey.create(
+		Registries.ENTITY_TYPE,
+		id("moab_cradle")
+	)
+
+	/** Empty MOAB cradle and its extraction chute, left behind at separation. Never saved. */
+	val MOAB_CRADLE_ENTITY: EntityType<MoabCradleEntity> = Registry.register(
+		BuiltInRegistries.ENTITY_TYPE,
+		MOAB_CRADLE_ENTITY_KEY,
+		EntityType.Builder.of(::MoabCradleEntity, MobCategory.MISC)
+			.sized(3.4f, 1.0f)
+			.clientTrackingRange(12)
+			.updateInterval(2)
+			.noSave()
+			.build(MOAB_CRADLE_ENTITY_KEY)
 	)
 
 	/** Keeps chunks around the MC-130 loaded and ticking while it crosses them. */

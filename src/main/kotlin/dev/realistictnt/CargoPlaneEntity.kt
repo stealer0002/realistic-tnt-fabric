@@ -14,6 +14,7 @@ import net.minecraft.world.level.ChunkPos
 import net.minecraft.world.level.Level
 import net.minecraft.world.level.storage.ValueInput
 import net.minecraft.world.level.storage.ValueOutput
+import dev.realistictnt.core.MoabDelivery
 import net.minecraft.world.phys.Vec3
 import kotlin.math.atan2
 
@@ -24,8 +25,9 @@ import kotlin.math.atan2
  * saved entity behind: it is not saved, it discards itself after it has flown past the target, and
  * it keeps its own chunks loaded while it flies.
  *
- * Phase A: the bomb still falls on the existing aerial path (MoabEntity.tick). Phase B will replace
- * the drop with an extraction chute, a cradle and a guided fall.
+ * The bomb leaves the ramp in the EXTRACTION stage and is then guided onto the aim point (see
+ * MoabEntity and MoabDelivery). The plane releases it [MoabDelivery.extractionDrift] blocks before the
+ * aim point, because the bomb keeps about that much of the plane's speed while the chute drags it out.
  */
 class CargoPlaneEntity(type: EntityType<CargoPlaneEntity>, level: Level) : Entity(type, level) {
 	/** Flight phase, synced so the renderer and the client effects can follow it. */
@@ -133,7 +135,7 @@ class CargoPlaneEntity(type: EntityType<CargoPlaneEntity>, level: Level) : Entit
 		updateTicket(serverLevel)
 
 		val along = alongTrack()
-		val ticksToRelease = (RAMP_AFT - along) / SPEED
+		val ticksToRelease = (RELEASE_ALONG - along) / SPEED
 		if (!released && ticksToRelease <= 0.0) {
 			release(serverLevel)
 		}
@@ -163,15 +165,16 @@ class CargoPlaneEntity(type: EntityType<CargoPlaneEntity>, level: Level) : Entit
 	}
 
 	/**
-	 * The ramp is at the plane's tail. The bomb drops where the ramp hinge crosses the target, so
-	 * the drop spot is the target itself, at the plane's altitude.
+	 * The ramp is at the plane's tail. The bomb leaves the ramp where the hinge crosses the release point,
+	 * [MoabDelivery.extractionDrift] blocks before the aim point, at the plane's altitude and speed. The
+	 * extraction stage then carries it onto the aim point.
 	 */
 	private fun release(level: ServerLevel) {
 		released = true
 		releaseTick = tickCount
-		val moab = MoabEntity(level, targetX, y, targetZ).apply {
+		val lead = MoabDelivery.extractionDrift(SPEED)
+		val moab = MoabEntity(level, targetX - headingX * lead, y, targetZ - headingZ * lead).apply {
 			ordnanceId = this@CargoPlaneEntity.ordnanceId
-			setAerial(true)
 			setParachute(parachute)
 			siren = this@CargoPlaneEntity.siren
 			dropSpeed = this@CargoPlaneEntity.dropSpeed
@@ -179,6 +182,7 @@ class CargoPlaneEntity(type: EntityType<CargoPlaneEntity>, level: Level) : Entit
 			setBombYaw(this@CargoPlaneEntity.yRot)
 			setFuse(400)
 			setDeltaMovement(this@CargoPlaneEntity.deltaMovement)
+			beginExtraction(targetX, targetZ)
 		}
 		level.addFreshEntity(moab)
 	}
@@ -219,8 +223,14 @@ class CargoPlaneEntity(type: EntityType<CargoPlaneEntity>, level: Level) : Entit
 		/** Distance the plane flies from the start point to the release point. */
 		const val APPROACH_BLOCKS: Double = 420.0
 
-		/** Ramp hinge sits this far behind the plane centre. The bomb is released when the hinge crosses the target. */
+		/** Ramp hinge sits this far behind the plane centre. */
 		const val RAMP_AFT: Double = 10.0
+
+		/**
+		 * Along-track position of the plane centre (measured from the aim point) at release. The hinge then
+		 * sits [MoabDelivery.extractionDrift] blocks before the aim point.
+		 */
+		val RELEASE_ALONG: Double = RAMP_AFT - MoabDelivery.extractionDrift(SPEED)
 
 		/** The ramp starts opening this many ticks before release and is fully down about 20 ticks before it. */
 		const val RAMP_OPEN_LEAD_TICKS: Double = 60.0
@@ -246,9 +256,9 @@ class CargoPlaneEntity(type: EntityType<CargoPlaneEntity>, level: Level) : Entit
 			SynchedEntityData.defineId(CargoPlaneEntity::class.java, EntityDataSerializers.FLOAT)
 
 		/** Start position for a plane that reaches the release point after [APPROACH_BLOCKS]. */
-		fun startX(targetX: Double, hx: Double): Double = targetX + hx * (RAMP_AFT - APPROACH_BLOCKS)
+		fun startX(targetX: Double, hx: Double): Double = targetX + hx * (RELEASE_ALONG - APPROACH_BLOCKS)
 
-		fun startZ(targetZ: Double, hz: Double): Double = targetZ + hz * (RAMP_AFT - APPROACH_BLOCKS)
+		fun startZ(targetZ: Double, hz: Double): Double = targetZ + hz * (RELEASE_ALONG - APPROACH_BLOCKS)
 
 		/** Smoothstep on [0, 1], clamped. */
 		fun smooth(t: Double): Double {

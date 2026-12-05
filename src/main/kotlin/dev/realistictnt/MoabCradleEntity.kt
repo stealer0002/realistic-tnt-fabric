@@ -1,0 +1,102 @@
+package dev.realistictnt
+
+import dev.realistictnt.core.MoabDelivery
+import net.minecraft.core.particles.ParticleTypes
+import net.minecraft.network.syncher.EntityDataAccessor
+import net.minecraft.network.syncher.EntityDataSerializers
+import net.minecraft.network.syncher.SynchedEntityData
+import net.minecraft.server.level.ServerLevel
+import net.minecraft.world.damagesource.DamageSource
+import net.minecraft.world.entity.Entity
+import net.minecraft.world.entity.EntityType
+import net.minecraft.world.entity.MoverType
+import net.minecraft.world.level.Level
+import net.minecraft.world.level.levelgen.Heightmap
+import net.minecraft.world.level.storage.ValueInput
+import net.minecraft.world.level.storage.ValueOutput
+import net.minecraft.world.phys.Vec3
+
+/**
+ * The empty cradle (pallet) of a MOAB drop and the extraction chute that still hangs from it. It is
+ * left behind when the bomb separates: it drifts on with the drag it inherited and sinks at
+ * [MoabDelivery.CRADLE_DESCENT] under its canopy. It removes itself with a small puff when it lands,
+ * or after [MoabDelivery.CRADLE_LIFETIME_TICKS] at the latest. It is never saved, so it cannot survive
+ * a reload.
+ */
+class MoabCradleEntity(type: EntityType<MoabCradleEntity>, level: Level) : Entity(type, level) {
+	private var driftX: Double = 0.0
+	private var driftZ: Double = 0.0
+
+	init {
+		setNoGravity(true)
+	}
+
+	constructor(level: Level, x: Double, y: Double, z: Double) : this(ModContent.MOAB_CRADLE_ENTITY, level) {
+		setPos(x, y, z)
+	}
+
+	override fun defineSynchedData(builder: SynchedEntityData.Builder) {
+		builder.define(DATA_YAW, 0.0f)
+	}
+
+	/** Sets the heading (Minecraft yaw) and the horizontal drift the cradle inherits from the bomb. */
+	fun launch(yaw: Float, vx: Double, vz: Double) {
+		val safeYaw = if (yaw.isFinite()) yaw else 0.0f
+		entityData.set(DATA_YAW, safeYaw)
+		yRot = safeYaw
+		driftX = if (vx.isFinite()) vx else 0.0
+		driftZ = if (vz.isFinite()) vz else 0.0
+	}
+
+	fun cradleYaw(): Float = entityData.get(DATA_YAW)
+
+	override fun getMovementEmission(): MovementEmission = MovementEmission.NONE
+
+	override fun isPickable(): Boolean = false
+
+	override fun isAttackable(): Boolean = false
+
+	override fun isInvulnerable(): Boolean = true
+
+	override fun hurtServer(level: ServerLevel, source: DamageSource, amount: Float): Boolean = false
+
+	override fun shouldBeSaved(): Boolean = false
+
+	override fun tick() {
+		super.tick()
+		val serverLevel = level() as? ServerLevel ?: return
+
+		if (tickCount >= MoabDelivery.CRADLE_LIFETIME_TICKS) {
+			puff(serverLevel)
+			discard()
+			return
+		}
+
+		move(MoverType.SELF, Vec3(driftX, -MoabDelivery.CRADLE_DESCENT, driftZ))
+		driftX *= MoabDelivery.EXTRACTION_DRAG
+		driftZ *= MoabDelivery.EXTRACTION_DRAG
+
+		val surface = serverLevel.getHeight(Heightmap.Types.MOTION_BLOCKING, blockX, blockZ).toDouble()
+		if (onGround() || verticalCollision || y <= surface) {
+			puff(serverLevel)
+			discard()
+		}
+	}
+
+	private fun puff(level: ServerLevel) {
+		level.sendParticles(ParticleTypes.CLOUD, true, false, x, y + 0.6, z, 14, 1.2, 0.3, 1.2, 0.02)
+	}
+
+	override fun readAdditionalSaveData(input: ValueInput) {
+		// Not persisted: shouldBeSaved() is false.
+	}
+
+	override fun addAdditionalSaveData(output: ValueOutput) {
+		// Not persisted.
+	}
+
+	companion object {
+		private val DATA_YAW: EntityDataAccessor<Float> =
+			SynchedEntityData.defineId(MoabCradleEntity::class.java, EntityDataSerializers.FLOAT)
+	}
+}

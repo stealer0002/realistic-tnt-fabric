@@ -1,5 +1,6 @@
 package dev.realistictnt
 
+import dev.realistictnt.core.MoabDelivery
 import dev.realistictnt.core.OrdnanceRegistry
 import dev.realistictnt.core.OrdnanceSpec
 import net.minecraft.core.BlockPos
@@ -18,10 +19,18 @@ import net.minecraft.world.level.Level
 import net.minecraft.world.level.levelgen.Heightmap
 import net.minecraft.world.level.storage.ValueInput
 import net.minecraft.world.level.storage.ValueOutput
+import net.minecraft.world.phys.Vec3
 import kotlin.math.floor
 import kotlin.math.max
 
 class MoabEntity(type: EntityType<MoabEntity>, level: Level) : Entity(type, level) {
+	/**
+	 * Delivery stage of an air-dropped MOAB. EXTRACTION: the chute drags the bomb, on its cradle, out of
+	 * the ramp. FREEFALL: the cradle has been left behind, the bomb pitches nose-down and is guided onto
+	 * the aim point. Placed bombs never use these stages.
+	 */
+	enum class Stage { EXTRACTION, FREEFALL }
+
 	var siren: Boolean = true
 	var dropSpeed: Float = 1.0f
 		set(value) {
@@ -39,6 +48,14 @@ class MoabEntity(type: EntityType<MoabEntity>, level: Level) : Entity(type, leve
 	/** Tick at which an aerial drop that has not landed is forced onto the ground. Not saved. */
 	private var aerialDeadlineTick: Int = -1
 
+	/** Ticks spent in the current delivery stage. Not saved. */
+	private var stageTicks: Int = 0
+
+	/** Aim point the freefall guidance steers onto. Only set for air drops. */
+	private var guided: Boolean = false
+	private var guideX: Double = 0.0
+	private var guideZ: Double = 0.0
+
 	constructor(level: Level, x: Double, y: Double, z: Double) : this(ModContent.MOAB_ENTITY, level) {
 		setPos(x, y, z)
 	}
@@ -49,6 +66,8 @@ class MoabEntity(type: EntityType<MoabEntity>, level: Level) : Entity(type, leve
 		builder.define(DATA_FUSE, 80)
 		builder.define(DATA_YAW, 0.0f)
 		builder.define(DATA_POWER, 1.0f)
+		builder.define(DATA_FREEFALL, true)
+		builder.define(DATA_PITCH, 0.0f)
 	}
 
 	override fun getMovementEmission(): MovementEmission = MovementEmission.NONE
@@ -62,6 +81,12 @@ class MoabEntity(type: EntityType<MoabEntity>, level: Level) : Entity(type, leve
 	fun setAerial(aerial: Boolean) {
 		entityData.set(DATA_AERIAL, aerial)
 	}
+
+	/** Delivery stage of an air drop. Synced so the renderer can draw the cradle and the chute. */
+	fun stage(): Stage = if (entityData.get(DATA_FREEFALL)) Stage.FREEFALL else Stage.EXTRACTION
+
+	/** 0 = horizontal (on the cradle), 1 = nose-down. Eased over [MoabDelivery.PITCH_TICKS] after separation. */
+	fun pitchFraction(): Float = entityData.get(DATA_PITCH)
 
 	fun hasParachute(): Boolean = entityData.get(DATA_PARACHUTE)
 
@@ -94,6 +119,23 @@ class MoabEntity(type: EntityType<MoabEntity>, level: Level) : Entity(type, leve
 		entityData.set(DATA_POWER, clamped)
 	}
 
+	/**
+	 * Starts an air drop in the EXTRACTION stage. The caller sets the velocity to the plane's velocity and
+	 * the position to the ramp. The bomb is steered onto ([aimX], [aimZ]) once it is in freefall.
+	 */
+	fun beginExtraction(aimX: Double, aimZ: Double) {
+		setAerial(true)
+		entityData.set(DATA_FREEFALL, false)
+		entityData.set(DATA_PITCH, 0.0f)
+		stageTicks = 0
+		guided = true
+		guideX = aimX
+		guideZ = aimZ
+	}
+
+	/** Guidance state for diagnostics: whether the freefall steers, and onto which point. */
+	fun guidanceDebug(): String = "guided=$guided guide=(${"%.2f".format(guideX)},${"%.2f".format(guideZ)})"
+
 	fun effectiveYield(): Float {
 		val entry = OrdnanceRegistry.resolveOrDefault(ordnanceId)
 		return OrdnanceSpec.effectiveYield(entry.baseYield, powerMult())
@@ -105,103 +147,127 @@ class MoabEntity(type: EntityType<MoabEntity>, level: Level) : Entity(type, leve
 
 		val currentLevel = level()
 		if (isAerial()) {
-			val fallPerTick = OrdnanceSpec.fallSpeedPerTick(hasParachute(), dropSpeed)
-			setDeltaMovement(0.0, -fallPerTick, 0.0)
-			move(MoverType.SELF, deltaMovement)
+			// Delivery motion, the fuze and the siren run on the server only. Clients interpolate the synced position.
+			if (currentLevel is ServerLevel) tickAerial(currentLevel)
+			return
+		}
 
-			if (currentLevel is ServerLevel) {
-				if (tickCount % 2 == 0) {
-					currentLevel.sendParticles(
-						ParticleTypes.CAMPFIRE_COSY_SMOKE,
-						true,
-						false,
-						x,
-						y + 0.8,
-						z,
-						2,
-						0.12,
-						0.1,
-						0.12,
-						0.01,
-					)
-					if (hasParachute()) {
-						currentLevel.sendParticles(
-							ParticleTypes.CLOUD,
-							true,
-							false,
-							x,
-							y + 2.4,
-							z,
-							1,
-							0.25,
-							0.08,
-							0.25,
-							0.005,
-						)
-					}
-				}
-				if (siren && tickCount % SIREN_INTERVAL_TICKS == 0) {
-					playSiren(currentLevel, x, y, z)
-				}
+		if (!isNoGravity) {
+			deltaMovement = deltaMovement.add(0.0, -0.04, 0.0)
+		}
+		move(MoverType.SELF, deltaMovement)
+		deltaMovement = deltaMovement.scale(0.98)
+		if (onGround()) {
+			deltaMovement = deltaMovement.multiply(0.7, -0.5, 0.7)
+		}
 
-				val groundY = findGroundBelowY(currentLevel)
-				if (aerialDeadlineTick < 0) {
-					aerialDeadlineTick = tickCount + OrdnanceSpec.aerialSafetyTicks(max(0.0, y - groundY), fallPerTick)
-				}
-				// The fuze fires once the bomb is within the real burst height of the ground.
-				val landed = onGround() || verticalCollision || y <= groundY + OrdnanceSpec.MOAB_BURST_HEIGHT
-				val timedOut = tickCount >= aerialDeadlineTick
-				if (landed || timedOut) {
-					detonateAtGround(currentLevel, groundY)
-					return
-				}
+		if (currentLevel is ServerLevel) {
+			val nextFuse = fuse() - 1
+			setFuse(nextFuse)
+			if (nextFuse <= 0) {
+				detonate(currentLevel)
+				return
 			}
-		} else {
-			if (!isNoGravity) {
-				deltaMovement = deltaMovement.add(0.0, -0.04, 0.0)
+			if (tickCount % 2 == 0) {
+				currentLevel.sendParticles(
+					ParticleTypes.SMOKE,
+					x,
+					y + 0.85,
+					z,
+					2,
+					0.1,
+					0.05,
+					0.1,
+					0.01,
+				)
 			}
-			move(MoverType.SELF, deltaMovement)
-			deltaMovement = deltaMovement.scale(0.98)
-			if (onGround()) {
-				deltaMovement = deltaMovement.multiply(0.7, -0.5, 0.7)
-			}
-
-			if (currentLevel is ServerLevel) {
-				val nextFuse = fuse() - 1
-				setFuse(nextFuse)
-				if (nextFuse <= 0) {
-					detonate(currentLevel)
-					return
-				}
-				if (tickCount % 2 == 0) {
-					currentLevel.sendParticles(
-						ParticleTypes.SMOKE,
-						x,
-						y + 0.85,
-						z,
-						2,
-						0.1,
-						0.05,
-						0.1,
-						0.01,
-					)
-				}
-				val tickInterval = if (nextFuse <= 20) 4 else 10
-				if (nextFuse % tickInterval == 0) {
-					val pitch = if (nextFuse <= 20) 1.45f else 0.95f
-					currentLevel.playSound(
-						null,
-						x,
-						y,
-						z,
-						SoundEvents.NOTE_BLOCK_HAT.value(),
-						SoundSource.BLOCKS,
-						1.2f,
-						pitch,
-					)
-				}
+			val tickInterval = if (nextFuse <= 20) 4 else 10
+			if (nextFuse % tickInterval == 0) {
+				val pitch = if (nextFuse <= 20) 1.45f else 0.95f
+				currentLevel.playSound(
+					null,
+					x,
+					y,
+					z,
+					SoundEvents.NOTE_BLOCK_HAT.value(),
+					SoundSource.BLOCKS,
+					1.2f,
+					pitch,
+				)
 			}
 		}
+	}
+
+	private fun tickAerial(level: ServerLevel) {
+		if (aerialDeadlineTick < 0) {
+			aerialDeadlineTick = tickCount + MAX_AERIAL_TICKS
+		}
+		stageTicks++
+
+		if (stage() == Stage.EXTRACTION) {
+			val v = deltaMovement
+			move(MoverType.SELF, Vec3(v.x, -MoabDelivery.EXTRACTION_SINK, v.z))
+			// The chute drags the bomb: horizontal speed decays each tick, the sink rate stays gentle.
+			deltaMovement = Vec3(v.x * MoabDelivery.EXTRACTION_DRAG, -MoabDelivery.EXTRACTION_SINK, v.z * MoabDelivery.EXTRACTION_DRAG)
+			if (stageTicks >= MoabDelivery.EXTRACTION_TICKS) {
+				separate(level)
+			}
+		} else {
+			val terminal = MoabDelivery.terminalSpeed(hasParachute(), dropSpeed)
+			val groundY = findGroundBelowY(level)
+			val fallSpeed = minOf(-deltaMovement.y + MoabDelivery.GRAVITY, terminal)
+			var vx = deltaMovement.x
+			var vz = deltaMovement.z
+			if (guided) {
+				val ticksLeft = MoabDelivery.ticksToGround(y - groundY - OrdnanceSpec.MOAB_BURST_HEIGHT, fallSpeed, terminal)
+				val (ax, az) = MoabDelivery.guidanceAccel(x, z, vx, vz, guideX, guideZ, ticksLeft)
+				vx += ax
+				vz += az
+			}
+			deltaMovement = Vec3(vx, -fallSpeed, vz)
+			move(MoverType.SELF, deltaMovement)
+			entityData.set(DATA_PITCH, MoabDelivery.pitchFraction(stageTicks).toFloat())
+		}
+
+		if (tickCount % 2 == 0) {
+			level.sendParticles(
+				ParticleTypes.CAMPFIRE_COSY_SMOKE,
+				true,
+				false,
+				x,
+				y + 0.8,
+				z,
+				2,
+				0.12,
+				0.1,
+				0.12,
+				0.01,
+			)
+		}
+		if (siren && tickCount % SIREN_INTERVAL_TICKS == 0) {
+			playSiren(level, x, y, z)
+		}
+
+		val groundY = findGroundBelowY(level)
+		// The fuze fires once the bomb is within the real burst height of the ground.
+		val landed = onGround() || verticalCollision || y <= groundY + OrdnanceSpec.MOAB_BURST_HEIGHT
+		val timedOut = tickCount >= aerialDeadlineTick
+		if (landed || timedOut) {
+			detonateAtGround(level, groundY)
+		}
+	}
+
+	/**
+	 * Ends extraction: the cradle, with its chute, is left behind and sinks on its own. The bomb falls
+	 * free, nose-down (pitch eases in over [MoabDelivery.PITCH_TICKS]) and is steered onto the aim point.
+	 */
+	private fun separate(level: ServerLevel) {
+		entityData.set(DATA_FREEFALL, true)
+		stageTicks = 0
+		entityData.set(DATA_PITCH, 0.0f)
+		val cradle = MoabCradleEntity(level, x, y, z)
+		cradle.launch(bombYaw(), deltaMovement.x, deltaMovement.z)
+		level.addFreshEntity(cradle)
 	}
 
 	private fun findGroundBelowY(level: ServerLevel): Double {
@@ -250,6 +316,7 @@ class MoabEntity(type: EntityType<MoabEntity>, level: Level) : Entity(type, leve
 		if (plan.airburst) BlastEngine.withAirburst(explode) else explode()
 		discard()
 	}
+
 	override fun readAdditionalSaveData(input: ValueInput) {
 		setAerial(input.getBooleanOr(TAG_AERIAL, false))
 		setParachute(input.getBooleanOr(TAG_PARACHUTE, true))
@@ -260,6 +327,11 @@ class MoabEntity(type: EntityType<MoabEntity>, level: Level) : Entity(type, leve
 		siren = input.getBooleanOr(TAG_SIREN, true)
 		dropSpeed = input.getFloatOr(TAG_DROP_SPEED, 1.0f)
 		ordnanceId = input.getStringOr(TAG_ORDNANCE_ID, OrdnanceRegistry.MOAB.id)
+		// Older air drops have no stage: they resume as a plain freefall with no guidance.
+		entityData.set(DATA_FREEFALL, input.getBooleanOr(TAG_FREEFALL, true))
+		guided = input.getBooleanOr(TAG_GUIDED, false)
+		guideX = input.getDoubleOr(TAG_GUIDE_X, 0.0)
+		guideZ = input.getDoubleOr(TAG_GUIDE_Z, 0.0)
 	}
 
 	override fun addAdditionalSaveData(output: ValueOutput) {
@@ -271,6 +343,10 @@ class MoabEntity(type: EntityType<MoabEntity>, level: Level) : Entity(type, leve
 		output.putBoolean(TAG_SIREN, siren)
 		output.putFloat(TAG_DROP_SPEED, dropSpeed)
 		output.putString(TAG_ORDNANCE_ID, ordnanceId)
+		output.putBoolean(TAG_FREEFALL, entityData.get(DATA_FREEFALL))
+		output.putBoolean(TAG_GUIDED, guided)
+		output.putDouble(TAG_GUIDE_X, guideX)
+		output.putDouble(TAG_GUIDE_Z, guideZ)
 	}
 
 	companion object {
@@ -282,6 +358,9 @@ class MoabEntity(type: EntityType<MoabEntity>, level: Level) : Entity(type, leve
 		 */
 		const val SIREN_INTERVAL_TICKS: Int = 237
 
+		/** An air drop that has not burst by then is forced to burst where it is. Far above any real drop time. */
+		const val MAX_AERIAL_TICKS: Int = 20 * 90
+
 		private const val TAG_AERIAL = "Aerial"
 		private const val TAG_PARACHUTE = "Parachute"
 		private const val TAG_FUSE = "Fuse"
@@ -290,6 +369,10 @@ class MoabEntity(type: EntityType<MoabEntity>, level: Level) : Entity(type, leve
 		private const val TAG_SIREN = "Siren"
 		private const val TAG_DROP_SPEED = "DropSpeed"
 		private const val TAG_ORDNANCE_ID = "OrdnanceId"
+		private const val TAG_FREEFALL = "Freefall"
+		private const val TAG_GUIDED = "Guided"
+		private const val TAG_GUIDE_X = "GuideX"
+		private const val TAG_GUIDE_Z = "GuideZ"
 
 		private val DATA_AERIAL: EntityDataAccessor<Boolean> =
 			SynchedEntityData.defineId(MoabEntity::class.java, EntityDataSerializers.BOOLEAN)
@@ -300,6 +383,10 @@ class MoabEntity(type: EntityType<MoabEntity>, level: Level) : Entity(type, leve
 		private val DATA_YAW: EntityDataAccessor<Float> =
 			SynchedEntityData.defineId(MoabEntity::class.java, EntityDataSerializers.FLOAT)
 		private val DATA_POWER: EntityDataAccessor<Float> =
+			SynchedEntityData.defineId(MoabEntity::class.java, EntityDataSerializers.FLOAT)
+		private val DATA_FREEFALL: EntityDataAccessor<Boolean> =
+			SynchedEntityData.defineId(MoabEntity::class.java, EntityDataSerializers.BOOLEAN)
+		private val DATA_PITCH: EntityDataAccessor<Float> =
 			SynchedEntityData.defineId(MoabEntity::class.java, EntityDataSerializers.FLOAT)
 	}
 }
