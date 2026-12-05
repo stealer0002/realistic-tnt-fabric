@@ -6,6 +6,7 @@ import net.minecraft.world.level.block.state.properties.BlockStateProperties
 import dev.realistictnt.core.BlastConfig
 import dev.realistictnt.core.BlastConstants
 import dev.realistictnt.core.BlastMath
+import dev.realistictnt.core.BlastProfile
 import dev.realistictnt.core.FacadeMath
 import dev.realistictnt.core.BlastState
 import dev.realistictnt.core.Cover
@@ -14,6 +15,8 @@ import dev.realistictnt.core.DeferredBlastMath
 import dev.realistictnt.core.Impact
 import dev.realistictnt.core.Int2
 import dev.realistictnt.core.Int3
+import dev.realistictnt.core.SuctionTarget
+import dev.realistictnt.core.ThermobaricProfile
 import dev.realistictnt.core.Tuning
 import net.minecraft.core.BlockPos
 import net.minecraft.core.SectionPos
@@ -28,6 +31,7 @@ import net.minecraft.server.level.ServerPlayer
 import net.minecraft.tags.BlockTags
 import net.minecraft.world.entity.Entity
 import net.minecraft.world.entity.LivingEntity
+import net.minecraft.world.entity.item.FallingBlockEntity
 import net.minecraft.world.level.ChunkPos
 import net.minecraft.world.level.block.Blocks
 import net.minecraft.world.level.block.state.BlockState
@@ -295,9 +299,10 @@ object BlastDestruction {
 		z: Int,
 		buried: Boolean = false,
 		depth: Int = BlastConstants.LIFT_DEPTH,
+		profile: BlastProfile = BlastProfile.STANDARD,
 	): Int {
 		val r = BlastMath.columnDistance(center, x, z)
-		val (_, basePush) = BlastMath.shockEffect(r, yieldTnt, size, tuning) ?: return 0
+		val (_, basePush) = BlastMath.shockEffect(r, yieldTnt, size, tuning, profile) ?: return 0
 		val seed = BlastMath.mix(Int3(x, 13, z), blastId)
 		val push = basePush * (0.75 + 0.5 * BlastMath.unit(seed, 0uL))
 		if (push < BlastConstants.LIFT_PUSH) return 0
@@ -369,7 +374,7 @@ object BlastDestruction {
 	 * POI bookkeeping for every one of ~160k blocks a tick) cost 100-370 ms a tick on a 100k blast.
 	 */
 	fun carve(level: ServerLevel, dimension: String, blast: BlastState, from: Double, to: Double) {
-		val radius = BlastMath.craterRadius(blast.yieldTnt)
+		val radius = BlastMath.craterRadius(blast.yieldTnt, BlastConfig.get(), blast.profile)
 		val floorY = BlastMath.craterFloor(dimension)
 		val blastId = blast.id.toULong()
 		val fused = blast.yieldTnt >= BlastConstants.GLASS_YIELD
@@ -479,7 +484,7 @@ object BlastDestruction {
 	}
 
 	fun scorchRing(level: ServerLevel, blast: BlastState, from: Double, to: Double) {
-		val radius = BlastMath.craterRadius(blast.yieldTnt)
+		val radius = BlastMath.craterRadius(blast.yieldTnt, BlastConfig.get(), blast.profile)
 		val blastId = blast.id.toULong()
 		val byChunk = LinkedHashMap<Long, ColBuf>()
 		val chunkSource = level.chunkSource
@@ -537,7 +542,7 @@ object BlastDestruction {
 	}
 
 	fun rim(level: ServerLevel, blast: BlastState, from: Double, to: Double) {
-		val radius = BlastMath.craterRadius(blast.yieldTnt)
+		val radius = BlastMath.craterRadius(blast.yieldTnt, BlastConfig.get(), blast.profile)
 		if (BlastMath.rimPeak(radius) <= 0.0) return
 		val blastId = blast.id.toULong()
 		val byChunk = LinkedHashMap<Long, ColBuf>()
@@ -632,7 +637,7 @@ object BlastDestruction {
 	}
 
 	fun slump(level: ServerLevel, blast: BlastState) {
-		val radius = BlastMath.craterRadius(blast.yieldTnt)
+		val radius = BlastMath.craterRadius(blast.yieldTnt, BlastConfig.get(), blast.profile)
 		val tries = min(BlastConstants.SLUMP_TRIES + (radius / 10.0).toInt(), 24)
 		val cx = blast.center[0]
 		val cz = blast.center[2]
@@ -750,7 +755,13 @@ object BlastDestruction {
 				val lx = x and 15
 				val lz = z and 15
 				val r = BlastMath.columnDistance(blast.center, x, z)
-				val (_, basePush) = BlastMath.shockEffect(r, blast.yieldTnt, BlastMath.shockSize(blast.size, blast.shock), tuning) ?: continue
+				val (_, basePush) = BlastMath.shockEffect(
+					r,
+					blast.yieldTnt,
+					BlastMath.shockSize(blast.size, blast.shock),
+					tuning,
+					blast.profile,
+				) ?: continue
 				val seed = BlastMath.mix(Int3(x, 13, z), blastId)
 				val push = basePush * (0.75 + 0.5 * BlastMath.unit(seed, 0uL))
 				val near = nearestDist(x.toDouble() + 0.5, z.toDouble() + 0.5)
@@ -930,7 +941,7 @@ object BlastDestruction {
 	}
 
 	fun ignite(level: ServerLevel, blast: BlastState, from: Double, to: Double) {
-		val reach = BlastMath.fireReach(blast.yieldTnt, BlastMath.shockSize(blast.size, blast.shock), BlastConfig.get())
+		val reach = BlastMath.fireReach(blast.yieldTnt, BlastMath.shockSize(blast.size, blast.shock), BlastConfig.get(), blast.profile)
 		val blastId = blast.id.toULong()
 		var tried = 0
 		var lit = 0
@@ -953,6 +964,7 @@ object BlastDestruction {
 	}
 
 	fun carveChunk(level: ServerLevel, dimension: String, chunk: LevelChunk, record: DeferredBlastRecord): Int {
+		if (record.noCrater) return 0
 		val minX = chunk.pos.minBlockX
 		val minZ = chunk.pos.minBlockZ
 		val center = record.centerArray()
@@ -1095,7 +1107,7 @@ object BlastDestruction {
 		val center = record.centerArray()
 		val radius = record.radius()
 		val minR = radius * 0.9
-		val maxR = BlastMath.scorchEnd(record.yieldTnt, record.tuning())
+		val maxR = BlastMath.scorchEnd(record.yieldTnt, record.tuning(), record.profile)
 		val blastId = record.blastId.toULong()
 		var changed = 0
 		val done = record.doneBefore(ChunkPos.pack(minX shr 4, minZ shr 4), DeferredBlastMath.PASS_SCORCH)
@@ -1111,11 +1123,12 @@ object BlastDestruction {
 	}
 
 	fun rimChunk(level: ServerLevel, record: DeferredBlastRecord, minX: Int, minZ: Int): Int {
+		if (record.noCrater) return 0
 		val radius = record.radius()
 		if (BlastMath.rimPeak(radius) <= 0.0) return 0
 		val center = record.centerArray()
 		val minR = radius * BlastConstants.RIM_START
-		val maxR = BlastMath.rimReach(record.yieldTnt, record.tuning())
+		val maxR = BlastMath.rimReach(record.yieldTnt, record.tuning(), record.profile)
 		val blastId = record.blastId.toULong()
 		var piled = 0
 		val done = record.doneBefore(ChunkPos.pack(minX shr 4, minZ shr 4), DeferredBlastMath.PASS_RIM)
@@ -1156,6 +1169,7 @@ object BlastDestruction {
 					z,
 					record.buried,
 					if (record.airburst) BlastMath.AIRBURST_TERRAIN_DEPTH else BlastConstants.LIFT_DEPTH,
+					record.profile,
 				)
 			}
 		}
@@ -1166,7 +1180,7 @@ object BlastDestruction {
 		if (!record.fire || record.yieldTnt < BlastConstants.FIRE_YIELD) return 0
 		val radius = record.radius()
 		val minR = radius * 0.9
-		val reach = BlastMath.fireReach(record.yieldTnt, record.size, record.tuning())
+		val reach = BlastMath.fireReach(record.yieldTnt, record.size, record.tuning(), record.profile)
 		val maxR = min(record.fireTo(), reach)
 		if (maxR <= minR) return 0
 		val center = record.centerArray()
@@ -1477,6 +1491,100 @@ object BlastDestruction {
 		return to
 	}
 
+	private val CARDINAL_OFFSETS = arrayOf(
+		0 to -1,
+		0 to 1,
+		-1 to 0,
+		1 to 0,
+	)
+
+	private fun isSolidForEnclosure(level: ServerLevel, pos: BlockPos): Boolean {
+		val chunk = level.chunkSource.getChunkNow(pos.x shr 4, pos.z shr 4) ?: return false
+		if (!level.isInWorldBounds(pos)) return false
+		val state = chunk.getBlockState(pos)
+		if (state.isAir || !state.fluidState.isEmpty) return false
+		return !state.getCollisionShape(level, pos).isEmpty
+	}
+
+	internal fun isEnclosedSpace(level: ServerLevel, entity: LivingEntity): Boolean {
+		val bx = floor(entity.x).toInt()
+		val refY = floor(entity.eyeY).toInt()
+		val bz = floor(entity.z).toInt()
+		val pos = BlockPos.MutableBlockPos()
+		var hasCeiling = false
+		for (dy in 1..ThermobaricProfile.ENCLOSED_CHECK_RADIUS) {
+			pos.set(bx, refY + dy, bz)
+			if (isSolidForEnclosure(level, pos)) {
+				hasCeiling = true
+				break
+			}
+		}
+		if (!hasCeiling) return false
+		var walls = 0
+		for ((dx, dz) in CARDINAL_OFFSETS) {
+			for (step in 1..ThermobaricProfile.ENCLOSED_CHECK_RADIUS) {
+				pos.set(bx + dx * step, refY, bz + dz * step)
+				if (isSolidForEnclosure(level, pos)) {
+					walls++
+					break
+				}
+			}
+		}
+		return walls >= ThermobaricProfile.ENCLOSED_MIN_WALLS
+	}
+
+	fun tickSuction(level: ServerLevel, blast: BlastState) {
+		if (blast.profile != BlastProfile.THERMOBARIC || blast.suctions.isEmpty()) return
+		val it = blast.suctions.iterator()
+		while (it.hasNext()) {
+			val target = it.next()
+			if (target.ticksLeft <= 0) {
+				it.remove()
+				continue
+			}
+			val entity = level.getEntity(target.entityId)
+			if (entity == null || entity.isRemoved) {
+				it.remove()
+				continue
+			}
+			val dx = blast.center[0] - entity.x
+			val dy = blast.center[1] - entity.y
+			val dz = blast.center[2] - entity.z
+			val dist = sqrt(dx * dx + dy * dy + dz * dz)
+			if (dist > 1.0) {
+				val ux = dx / dist
+				val uy = max(dy / dist, 0.0) * 0.35
+				val uz = dz / dist
+				val s = target.perTickImpulse
+				entity.push(
+					(ux * s).coerceIn(-0.5, 0.5),
+					(uy * s).coerceIn(-0.5, 0.5),
+					(uz * s).coerceIn(-0.5, 0.5),
+				)
+				if (entity is ServerPlayer) {
+					entity.connection.send(ClientboundSetEntityMotionPacket(entity))
+				}
+			}
+			target.ticksLeft -= 1
+			if (target.ticksLeft <= 0) {
+				it.remove()
+			}
+		}
+	}
+
+	private fun enqueueSuction(blast: BlastState, entityId: Int, push: Double) {
+		val suction = ThermobaricProfile.suctionStrength(push, blast.profile)
+		if (suction > 0.0) {
+			blast.suctions.add(
+				SuctionTarget(
+					entityId = entityId,
+					ticksLeft = ThermobaricProfile.SUCTION_DURATION_TICKS,
+					perTickImpulse = suction / ThermobaricProfile.SUCTION_DURATION_TICKS.toDouble(),
+				)
+			)
+		}
+	}
+
 	fun shockwave(level: ServerLevel, blast: BlastState, front: Double, followedTnt: Set<Int>): List<Int> {
 		val cx = blast.center[0]
 		val cy = blast.center[1]
@@ -1502,15 +1610,31 @@ object BlastDestruction {
 			if (dist > front) continue
 			reached.add(id)
 			val kind = WorldOps.entityKind(entity)
-			if (!BlastMath.feelsShockwave(kind)) continue
+			if (!BlastMath.feelsShockwave(kind)) {
+				if (blast.profile == BlastProfile.THERMOBARIC && entity is FallingBlockEntity) {
+					val effect = BlastMath.shockEffect(
+						dist,
+						blast.yieldTnt,
+						BlastMath.shockSize(blast.size, blast.shock),
+						BlastConfig.get(),
+						blast.profile,
+					)
+					if (effect != null) {
+						enqueueSuction(blast, id, effect.second)
+					}
+				}
+				continue
+			}
 			val (shockDamage, rawPush) = BlastMath.shockEffect(
 				dist,
 				blast.yieldTnt,
 				BlastMath.shockSize(blast.size, blast.shock),
 				BlastConfig.get(),
+				blast.profile,
 			) ?: continue
 			val covered = entity is LivingEntity && WorldOps.hasBlastCover(entity, blast.center)
-			val damage = if (covered) shockDamage * 0.25f else shockDamage
+			val enclosed = !covered && blast.profile == BlastProfile.THERMOBARIC && entity is LivingEntity && isEnclosedSpace(level, entity)
+			val damage = ThermobaricProfile.applyDamageModifiers(shockDamage, covered, enclosed, blast.profile)
 			val push = if (covered) rawPush * 0.2 else rawPush
 			if (damage >= 0.5f) {
 				val cooldown = entity.invulnerableTime
@@ -1526,6 +1650,9 @@ object BlastDestruction {
 			}
 			val v = BlastMath.throwVec(blast.center, at, push)
 			entity.push(v[0], v[1], v[2])
+			if (blast.profile == BlastProfile.THERMOBARIC && push > 0.0) {
+				enqueueSuction(blast, id, push)
+			}
 			if (entity is ServerPlayer) {
 				entity.connection.send(ClientboundSetEntityMotionPacket(entity))
 				if (!entity.isSpectator && net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking.canSend(entity, ShockImpactPayload.TYPE)) {

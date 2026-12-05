@@ -45,6 +45,14 @@ object ModSoundEvents {
 	/** Looping turboprop drone; the client plays it from the MC-130 while it is in range. */
 	val CARGO_DRONE: SoundEvent = SoundEvent.createFixedRangeEvent(CARGO_DRONE_ID, CARGO_DRONE_RANGE)
 
+	/** Audible range of the Ju 87 Stuka Jericho trumpet siren, in blocks. Matches attenuation_distance in sounds.json. */
+	const val STUKA_JERICHO_RANGE: Float = 256.0f
+
+	private val STUKA_JERICHO_ID: Identifier = Identifier.fromNamespaceAndPath(RealisticTnt.MOD_ID, "stuka.jericho")
+
+	/** Looping Stuka dive siren; the client plays and pitch-modulates it from the Ju 87 during dives. */
+	val STUKA_JERICHO: SoundEvent = SoundEvent.createFixedRangeEvent(STUKA_JERICHO_ID, STUKA_JERICHO_RANGE)
+
 	fun init() {
 		for (name in ALL_EVENTS) {
 			val id = Identifier.fromNamespaceAndPath(RealisticTnt.MOD_ID, name)
@@ -52,6 +60,7 @@ object ModSoundEvents {
 		}
 		Registry.register(BuiltInRegistries.SOUND_EVENT, MOAB_SIREN_ID, MOAB_SIREN)
 		Registry.register(BuiltInRegistries.SOUND_EVENT, CARGO_DRONE_ID, CARGO_DRONE)
+		Registry.register(BuiltInRegistries.SOUND_EVENT, STUKA_JERICHO_ID, STUKA_JERICHO)
 		// National anthems (anthem.us, ...): one event per country in CountryAnthems. Non-positional
 		// and streamed, so the variable-range event is used; the client plays it with relative = true.
 		for (soundId in CountryAnthems.BY_COUNTRY.values) {

@@ -11,6 +11,7 @@ import net.minecraft.network.chat.Component
 import net.minecraft.resources.Identifier
 import net.minecraft.resources.ResourceKey
 import net.minecraft.server.level.TicketType
+import net.minecraft.world.entity.Entity
 import net.minecraft.world.entity.EntityType
 import net.minecraft.world.entity.MobCategory
 import net.minecraft.world.item.BlockItem
@@ -58,6 +59,18 @@ object ModContent {
 				.noOcclusion()
 				.sound(SoundType.METAL)
 		)
+	}
+
+	val RDS37: Rds37Block = registerBlock("rds37") { key ->
+		Rds37Block(ordnanceBlockProperties(key, strength = 2.0f))
+	}
+
+	val SC500: Sc500Block = registerBlock("sc500") { key ->
+		Sc500Block(ordnanceBlockProperties(key, strength = 1.5f))
+	}
+
+	val TROCANO: TrocanoBlock = registerBlock("trocano") { key ->
+		TrocanoBlock(ordnanceBlockProperties(key, strength = 2.0f))
 	}
 
 	val BOMB_ASSEMBLY_TABLE: BombAssemblyBlock = registerBlock("bomb_assembly_table") { key ->
@@ -128,6 +141,48 @@ object ModContent {
 			.build(CARGO_PLANE_ENTITY_KEY)
 	)
 
+	val RDS37_ENTITY: EntityType<Rds37Entity> = registerEntityType("rds37") { key ->
+		EntityType.Builder.of(::Rds37Entity, MobCategory.MISC)
+			.sized(1.4f, 1.0f)
+			.clientTrackingRange(12)
+			.updateInterval(1)
+			.build(key)
+	}
+
+	val SC500_ENTITY: EntityType<Sc500Entity> = registerEntityType("sc500") { key ->
+		EntityType.Builder.of(::Sc500Entity, MobCategory.MISC)
+			.sized(0.9f, 0.9f)
+			.clientTrackingRange(12)
+			.updateInterval(1)
+			.build(key)
+	}
+
+	val TROCANO_ENTITY: EntityType<TrocanoEntity> = registerEntityType("trocano") { key ->
+		EntityType.Builder.of(::TrocanoEntity, MobCategory.MISC)
+			.sized(1.4f, 1.0f)
+			.clientTrackingRange(12)
+			.updateInterval(1)
+			.build(key)
+	}
+
+	val TU16_ENTITY: EntityType<Tu16BomberEntity> = registerEntityType("tu16") { key ->
+		EntityType.Builder.of(::Tu16BomberEntity, MobCategory.MISC)
+			.sized(35.0f, 10.0f)
+			.clientTrackingRange(40)
+			.updateInterval(1)
+			.noSave()
+			.build(key)
+	}
+
+	val JU87_ENTITY: EntityType<StukaEntity> = registerEntityType("ju87") { key ->
+		EntityType.Builder.of(::StukaEntity, MobCategory.MISC)
+			.sized(14.0f, 5.0f)
+			.clientTrackingRange(40)
+			.updateInterval(1)
+			.noSave()
+			.build(key)
+	}
+
 	/** Soft white puff left behind the MC-130 engines and wingtips. Client-side only. */
 	val CONTRAIL_PARTICLE: SimpleParticleType = Registry.register(
 		BuiltInRegistries.PARTICLE_TYPE,
@@ -151,6 +206,9 @@ object ModContent {
 				output.accept(DETONATOR)
 				output.accept(TACTICAL_REMOTE)
 				output.accept(MOAB)
+				output.accept(RDS37)
+				output.accept(SC500)
+				output.accept(TROCANO)
 				output.accept(BOMB_ASSEMBLY_TABLE)
 				for (block in VALUED_BLOCKS) {
 					output.accept(block)
@@ -201,5 +259,20 @@ object ModContent {
 	private fun <T : Item> registerItem(path: String, factory: (ResourceKey<Item>) -> T): T {
 		val itemKey = ResourceKey.create(Registries.ITEM, id(path))
 		return Registry.register(BuiltInRegistries.ITEM, itemKey, factory(itemKey))
+	}
+
+	private fun ordnanceBlockProperties(key: ResourceKey<Block>, strength: Float): BlockBehaviour.Properties =
+		BlockBehaviour.Properties.of()
+			.setId(key)
+			.strength(strength)
+			.noOcclusion()
+			.sound(SoundType.METAL)
+
+	private fun <T : Entity> registerEntityType(
+		path: String,
+		factory: (ResourceKey<EntityType<*>>) -> EntityType<T>,
+	): EntityType<T> {
+		val entityKey = ResourceKey.create(Registries.ENTITY_TYPE, id(path))
+		return Registry.register(BuiltInRegistries.ENTITY_TYPE, entityKey, factory(entityKey))
 	}
 }

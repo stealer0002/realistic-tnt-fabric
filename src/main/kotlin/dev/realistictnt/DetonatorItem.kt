@@ -7,7 +7,6 @@ import dev.realistictnt.core.DetonatorGpsMath
 import dev.realistictnt.core.DetonatorLinks
 import dev.realistictnt.core.Int2
 import dev.realistictnt.core.Int3
-import dev.realistictnt.core.OrdnanceRegistry
 import dev.realistictnt.core.ToggleResult
 import net.minecraft.core.BlockPos
 import net.minecraft.core.component.DataComponents
@@ -79,7 +78,7 @@ class DetonatorItem(properties: Properties) : Item(properties) {
 		val player = context.player ?: return InteractionResult.FAIL
 		val clickedState = level.getBlockState(pos)
 		if (level !is ServerLevel) {
-			if (clickedState.`is`(ModContent.MOAB)) {
+			if (OrdnanceBlocks.isOrdnanceBlock(clickedState)) {
 				return InteractionResult.SUCCESS
 			}
 			val blockName = clickedState.block
@@ -92,20 +91,20 @@ class DetonatorItem(properties: Properties) : Item(properties) {
 		val dimension = WorldOps.dimensionId(level)
 		val sp = player as? ServerPlayer
 
-		if (clickedState.`is`(ModContent.MOAB)) {
-			val core = MoabBlock.corePos(pos, clickedState)
+		OrdnanceBlocks.specForBlock(clickedState)?.let { spec ->
+			val core = spec.corePos(pos, clickedState)
 			val cell = Int3(core.x, core.y, core.z)
-			val moabWorth = OrdnanceRegistry.MOAB.baseYield.toLong()
-			return when (val result = links.toggle(dimension, cell, moabWorth)) {
+			val worth = spec.entry.baseYield.toLong().coerceIn(1L, BlastConstants.MAX_YIELD_LONG)
+			return when (val result = links.toggle(dimension, cell, worth)) {
 				is ToggleResult.Linked -> {
 					writeLinks(stack, links)
-					sp?.sendOverlayMessage(Component.literal("Linked Ivy Mike at ${core.x}, ${core.y}, ${core.z} (${result.total}/${BlastConstants.MAX_LINKS})"))
+					sp?.sendOverlayMessage(Component.literal("Linked ${spec.entry.displayName} at ${core.x}, ${core.y}, ${core.z} (${result.total}/${BlastConstants.MAX_LINKS})"))
 					level.playSound(null, player.x, player.y, player.z, SoundEvents.NOTE_BLOCK_PLING.value(), SoundSource.PLAYERS, 0.7f, 1.4f)
 					InteractionResult.SUCCESS
 				}
 				is ToggleResult.Unlinked -> {
 					writeLinks(stack, links)
-					sp?.sendOverlayMessage(Component.literal("Unlinked Ivy Mike (${result.total}/${BlastConstants.MAX_LINKS})"))
+					sp?.sendOverlayMessage(Component.literal("Unlinked ${spec.entry.displayName} (${result.total}/${BlastConstants.MAX_LINKS})"))
 					level.playSound(null, player.x, player.y, player.z, SoundEvents.NOTE_BLOCK_PLING.value(), SoundSource.PLAYERS, 0.7f, 0.8f)
 					InteractionResult.SUCCESS
 				}
@@ -184,13 +183,13 @@ class DetonatorItem(properties: Properties) : Item(properties) {
 			val tempHeld = FuseController.ensureChunkLoadedForRemote(targetLevel, chunk)
 			try {
 				val state = WorldOps.blockState(targetLevel, pos.x, pos.y, pos.z)
-				if (state != null && state.`is`(ModContent.MOAB)) {
-					val moab = MoabBlock.ignite(
+				if (state != null && OrdnanceBlocks.isOrdnanceBlock(state)) {
+					val ordnance = OrdnanceBlocks.ignite(
 						targetLevel,
 						BlockPos(pos.x, pos.y, pos.z),
 						fuseTicks = BlastConstants.DETONATOR_FUSE_TICKS,
 					)
-					if (moab != null) {
+					if (ordnance != null) {
 						lit++
 					} else {
 						unloaded++
@@ -263,9 +262,9 @@ class DetonatorItem(properties: Properties) : Item(properties) {
 			val name = WorldOps.blockName(level, pos.x, pos.y, pos.z)
 			val blockWorth = BlastMath.tntWorth(name)
 			if (blockWorth == null) {
-				// Ivy Mike links store its yield, not a TNT worth. Refresh them so links made by older versions pick up the current yield.
-				val moabWorth = DetonatorGpsMath.refreshedMoabWorth(name) ?: continue
-				if (links.setWorth(dim, pos, moabWorth)) {
+				// Heavy ordnance links store the device's yield, not a valued-TNT worth. Refresh them so links pick up current yields.
+				val ordnanceWorth = DetonatorGpsMath.refreshedOrdnanceWorth(name) ?: continue
+				if (links.setWorth(dim, pos, ordnanceWorth)) {
 					anyChanged = true
 				}
 				continue

@@ -3,6 +3,7 @@ package dev.realistictnt
 import dev.realistictnt.core.BlastConfig
 import dev.realistictnt.core.BlastConstants
 import dev.realistictnt.core.BlastMath
+import dev.realistictnt.core.BlastProfile
 import dev.realistictnt.core.BlastState
 import dev.realistictnt.core.DeferredBlastMath
 import dev.realistictnt.core.OrdnanceSpec
@@ -27,16 +28,37 @@ import kotlin.math.cbrt
 import kotlin.math.max
 import kotlin.math.min
 
+/** Implemented by ordnance entities that supply their own effective TNT yield (in kg). */
+interface OrdnanceYieldSource {
+	fun effectiveYield(): Float
+}
+
 object BlastEngine {
 	private val airburst = ThreadLocal.withInitial { false }
+	private val noCrater = ThreadLocal.withInitial { false }
+	private val blastProfile = ThreadLocal.withInitial { BlastProfile.STANDARD }
 
-	fun <T> withAirburst(action: () -> T): T {
-		val previous = airburst.get()
-		airburst.set(true)
+	fun <T> withAirburst(action: () -> T): T =
+		withBlastOptions(airburst = true, noCrater = false, profile = BlastProfile.STANDARD, action = action)
+
+	fun <T> withBlastOptions(
+		airburst: Boolean = false,
+		noCrater: Boolean = false,
+		profile: BlastProfile = BlastProfile.STANDARD,
+		action: () -> T,
+	): T {
+		val prevAirburst = this.airburst.get()
+		val prevNoCrater = this.noCrater.get()
+		val prevProfile = this.blastProfile.get()
+		this.airburst.set(airburst)
+		this.noCrater.set(noCrater)
+		this.blastProfile.set(profile)
 		return try {
 			action()
 		} finally {
-			airburst.set(previous)
+			this.airburst.set(prevAirburst)
+			this.noCrater.set(prevNoCrater)
+			this.blastProfile.set(prevProfile)
 		}
 	}
 
@@ -61,6 +83,9 @@ object BlastEngine {
 		isBigYield(yieldTnt) || source is PrimedTnt
 
 	fun onExplosionStart(level: ServerLevel, source: Entity?, center: Vec3, radius: Float): Float {
+		if (source is OrdnanceYieldSource) {
+			return min(source.effectiveYield(), BlastConstants.MAX_YIELD)
+		}
 		if (source is MoabEntity) {
 			return min(source.effectiveYield(), BlastConstants.MAX_YIELD)
 		}
@@ -85,7 +110,11 @@ object BlastEngine {
 		val dimension = WorldOps.dimensionId(level)
 		val centerArr = doubleArrayOf(center.x, center.y, center.z)
 		val airburstMode = airburst.get()
-		if (airburstMode) {
+		val noCraterMode = noCrater.get()
+		val profileMode = blastProfile.get()
+		if (noCraterMode) {
+			mutableBlocks.clear()
+		} else if (airburstMode) {
 			// Airbursts disturb only the surface skin, leaving the deeper ground intact.
 			val surfaces = HashMap<Int2, Int?>()
 			mutableBlocks.removeIf { pos ->
@@ -124,7 +153,10 @@ object BlastEngine {
 		}
 		val deferVanillaFromSource = source is PrimedTnt
 		val existing = blasts.firstOrNull {
-			BlastMath.sameAirburstMode(it.airburst, airburstMode) && BlastMath.joins(it, dimension, centerArr)
+			BlastMath.sameAirburstMode(it.airburst, airburstMode) &&
+				it.noCrater == noCraterMode &&
+				it.profile == profileMode &&
+				BlastMath.joins(it, dimension, centerArr)
 		}
 		if (existing != null) {
 			existing.yieldTnt = min(existing.yieldTnt + added, BlastConstants.MAX_YIELD)
@@ -143,9 +175,19 @@ object BlastEngine {
 						tuning,
 						existing.buried,
 						existing.airburst,
+						existing.noCrater,
+						existing.profile,
 					).uid
 				} else {
-					data.updateExisting(existing.deferredUid, existing.yieldTnt, shockSize, tuning, existing.airburst)
+					data.updateExisting(
+						existing.deferredUid,
+						existing.yieldTnt,
+						shockSize,
+						tuning,
+						existing.airburst,
+						existing.noCrater,
+						existing.profile,
+					)
 				}
 			}
 			if (BlastMath.digsOver(existing, centerArr)) {
@@ -186,11 +228,15 @@ object BlastEngine {
 		val blockCoords = if (big) emptyList() else mutableBlocks.map { Int3(it.x, it.y, it.z) }
 		val power = max(
 			BlastMath.reach(centerArr, blockCoords),
-			(BlastMath.craterRadius(added, tuning) * 0.6).toFloat()
+			(BlastMath.craterRadius(added, tuning, profileMode) * 0.6).toFloat()
 		)
 		val size = BlastMath.visualSize(added, tuning)
 		val seed = BlastMath.unit(BlastMath.mix(cell, 77uL), 1uL).toFloat()
-		val ground = BlastMath.groundUnder(centerArr) { p -> WorldOps.blockName(level, p.x, p.y, p.z) }
+		val ground = if (noCraterMode) {
+			null
+		} else {
+			BlastMath.groundUnder(centerArr) { p -> WorldOps.blockName(level, p.x, p.y, p.z) }
+		}
 
 		val trails = mutableListOf<Trail>()
 		val crumbs = mutableListOf<BlockState>()
@@ -210,7 +256,7 @@ object BlastEngine {
 					if (crumbs.size >= 3) break
 				}
 			}
-		} else {
+		} else if (!noCraterMode) {
 			// Sample blocks near the core for initial debris trails & burst crumbs (mutableBlocks is withheld so carve runs per tick).
 			val fallbackCrumbs = mutableListOf<BlockState>()
 			outer@ for (dy in 2 downTo -2) {
@@ -245,7 +291,7 @@ object BlastEngine {
 						val fx = bx.toDouble() + 0.5
 						val fy = by.toDouble()
 						val fz = bz.toDouble() + 0.5
-						val vel = BlastMath.debrisVelocity(centerArr, p, power.toDouble(), roll, added, tuning.maxThrowSpeed)
+						val vel = BlastMath.debrisVelocity(centerArr, p, power.toDouble(), roll, added, tuning.maxThrowSpeed, profileMode)
 						if (WorldOps.spawnFallingBlock(level, thrownState, fx, fy, fz, vel[0], vel[1], vel[2], dropItem = true, hurts = false)) {
 							thrown++
 							if (trails.size < BlastConstants.MAX_TRAILS) {
@@ -286,6 +332,8 @@ object BlastEngine {
 				tuning,
 				buried,
 				airburstMode,
+				noCraterMode,
+				profileMode,
 			).uid
 		} else {
 			0L
@@ -308,6 +356,8 @@ object BlastEngine {
 			deferVanillaHit = deferVanillaHit,
 			airburst = airburstMode,
 			shock = shock,
+			noCrater = noCraterMode,
+			profile = profileMode,
 		)
 		blasts.add(blast)
 		BlastEffects.onBlastCreated(level, blast, crumbs)
@@ -418,19 +468,22 @@ object BlastEngine {
 
 			val speed = BlastMath.shockSpeed(b.size).toDouble()
 			val front = speed * b.ticks.toDouble() / 20.0
-			val radius = BlastMath.craterRadius(b.yieldTnt, tuning)
+			val radius = BlastMath.craterRadius(b.yieldTnt, tuning, b.profile)
 			val carveEnd = radius * 1.1
 			val scorchStart = radius * 0.9
-			val scorchEnd = BlastMath.scorchEnd(b.yieldTnt, tuning)
+			val scorchEnd = BlastMath.scorchEnd(b.yieldTnt, tuning, b.profile)
 			val liftStart = radius * 0.9
 			val liftTo = BlastMath.liftsTo(b.yieldTnt, BlastMath.shockSize(b.size, b.shock), tuning)
 			val rimStart = radius * BlastConstants.RIM_START
-			val rimTo = BlastMath.rimReach(b.yieldTnt, tuning)
+			val rimTo = BlastMath.rimReach(b.yieldTnt, tuning, b.profile)
 			val fireStart = radius * 0.9
-			val fireTo = BlastMath.firesTo(b.yieldTnt, BlastMath.shockSize(b.size, b.shock), tuning)
+			val fireTo = BlastMath.firesTo(b.yieldTnt, BlastMath.shockSize(b.size, b.shock), tuning, b.profile)
 			var ranRingWork = false
 
-			if (b.big && b.carved < carveEnd) {
+			if (b.noCrater) {
+				b.carved = carveEnd
+				b.rimmed = rimTo
+			} else if (b.big && b.carved < carveEnd) {
 				val prev = b.carved
 				val to = BlastMath.cappedRing(prev, min(front, carveEnd), BlastConstants.CARVE_PER_TICK * b.workScale)
 				b.carved = to
@@ -458,7 +511,7 @@ object BlastEngine {
 			lap(2)
 
 			val dug = if (b.carved >= carveEnd) Double.POSITIVE_INFINITY else b.carved
-			if (b.big && b.rimmed < rimTo && System.nanoTime() < deadlineNs) {
+			if (!b.noCrater && b.big && b.rimmed < rimTo && System.nanoTime() < deadlineNs) {
 				val prev = b.rimmed
 				val from = max(prev, rimStart)
 				val to = BlastMath.cappedRing(from, min(min(front, dug), rimTo), BlastConstants.CARVE_PER_TICK * b.workScale)
@@ -471,7 +524,7 @@ object BlastEngine {
 			}
 			lap(3)
 
-			val slump = b.big && dug.isInfinite() && radius >= 6.0 && b.slumped < BlastMath.slumpTicks(radius)
+			val slump = !b.noCrater && b.big && dug.isInfinite() && radius >= 6.0 && b.slumped < BlastMath.slumpTicks(radius)
 			if (slump) {
 				b.slumped += 1
 				BlastDestruction.slump(level, b)
@@ -535,6 +588,9 @@ object BlastEngine {
 				WaveReactions.advance(level, b, previousShockFront, shockFront, followedTnt)
 				b.shockReached = shockFront
 			}
+			if (b.profile == BlastProfile.THERMOBARIC && b.suctions.isNotEmpty()) {
+				BlastDestruction.tickSuction(level, b)
+			}
 			// Claude M31: windows shatter with the shock front, out to the end of the shock range.
 			// A calibrated profile (the MOAB) keeps the window front running past the structural shock range.
 			val glassTo = if (b.shock.id == ShockProfile.STANDARD.id) {
@@ -568,7 +624,7 @@ object BlastEngine {
 			val gRange = BlastMath.glassRange(it.yieldTnt, it.size, it.shock, tuning)
 			val shockDone = it.shockReached >= destRange - 1e-3 &&
 				it.glassReached >= min(gRange, it.shockReached) - 1e-3
-			val remove = it.dimension == dimension && it.impacts.isEmpty() && it.ticks > BlastMath.lifeTicks(it.size) &&
+			val remove = it.dimension == dimension && it.impacts.isEmpty() && it.suctions.isEmpty() && it.ticks > BlastMath.lifeTicks(it.size) &&
 				((!it.big && shockDone) || (it.passesDone && shockDone) || it.ticks > BlastMath.lifeTicks(it.size) * 3)
 			if (remove) WaveReactions.forget(it.id)
 			remove

@@ -33,7 +33,7 @@ object DeferredBlastEngine {
 		for (record in records) {
 			val (minDist, maxDist) = DeferredBlastMath.chunkDistanceBounds(record.cx, record.cz, cx, cz)
 			if (minDist > record.maxReach()) continue
-			val applicable = DeferredBlastMath.applicableMask(
+			val rawApplicable = DeferredBlastMath.applicableMask(
 				minDist = minDist,
 				maxDist = maxDist,
 				radius = record.radius(),
@@ -44,6 +44,11 @@ object DeferredBlastEngine {
 				liftTo = record.liftTo(),
 				fireTo = record.fireTo(),
 			)
+			val applicable = if (record.noCrater) {
+				rawApplicable and (DeferredBlastMath.PASS_CARVE or DeferredBlastMath.PASS_RIM).inv()
+			} else {
+				rawApplicable
+			}
 			if (applicable == 0) continue
 			val applied = DeferredBlastMath.getAppliedMask(appliedEntries, record.uid)
 			if ((applicable and applied.inv()) != 0) {
@@ -221,7 +226,7 @@ object DeferredBlastEngine {
 				val radius = record.radius()
 				val liftTo = record.liftTo()
 				val fireTo = record.fireTo()
-				val applicable = DeferredBlastMath.applicableMask(
+				val rawApplicable = DeferredBlastMath.applicableMask(
 					minDist = minDist,
 					maxDist = maxDist,
 					radius = radius,
@@ -233,6 +238,11 @@ object DeferredBlastEngine {
 					fireTo = fireTo,
 					tuning = t,
 				)
+				val applicable = if (record.noCrater) {
+					rawApplicable and (DeferredBlastMath.PASS_CARVE or DeferredBlastMath.PASS_RIM).inv()
+				} else {
+					rawApplicable
+				}
 				val already = DeferredBlastMath.getAppliedMask(entries, record.uid)
 				val missing = applicable and already.inv()
 				if (missing == 0) continue
@@ -248,11 +258,19 @@ object DeferredBlastEngine {
 				}
 
 				val carveReady = passReady(DeferredBlastMath.PASS_CARVE, liveBlast?.carved ?: 0.0, radius * 1.1)
-				val scorchReady = passReady(DeferredBlastMath.PASS_SCORCH, liveBlast?.scorched ?: 0.0, BlastMath.scorchEnd(record.yieldTnt, t))
+				val scorchReady = passReady(
+					DeferredBlastMath.PASS_SCORCH,
+					liveBlast?.scorched ?: 0.0,
+					BlastMath.scorchEnd(record.yieldTnt, t, record.profile),
+				)
 				val carveClearedAfterRun = ((missing and DeferredBlastMath.PASS_CARVE) == 0) || carveReady
 				val scorchClearedAfterRun = ((missing and DeferredBlastMath.PASS_SCORCH) == 0) || scorchReady
 				val rimReady = carveClearedAfterRun &&
-					passReady(DeferredBlastMath.PASS_RIM, liveBlast?.rimmed ?: 0.0, BlastMath.rimReach(record.yieldTnt, t))
+					passReady(
+						DeferredBlastMath.PASS_RIM,
+						liveBlast?.rimmed ?: 0.0,
+						BlastMath.rimReach(record.yieldTnt, t, record.profile),
+					)
 				val liftReady = carveClearedAfterRun &&
 					passReady(DeferredBlastMath.PASS_LIFT, liveBlast?.lifted ?: 0.0, liftTo)
 				val rimClearedAfterRun = ((missing and DeferredBlastMath.PASS_RIM) == 0) || rimReady

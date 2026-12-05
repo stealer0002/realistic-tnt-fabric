@@ -41,8 +41,11 @@ class CargoPlaneEntity(type: EntityType<CargoPlaneEntity>, level: Level) : Entit
 	private var releaseTick: Int = -1
 	private var ticketChunk: ChunkPos? = null
 
-	var ordnanceId: String = OrdnanceRegistry.MOAB.id
-		private set
+	var ordnanceId: String
+		get() = entityData.get(DATA_ORDNANCE_ID)
+		private set(value) {
+			entityData.set(DATA_ORDNANCE_ID, OrdnanceRegistry.resolveOrDefault(value).id)
+		}
 	private var siren: Boolean = true
 	private var parachute: Boolean = true
 	private var dropSpeed: Float = 1.0f
@@ -91,6 +94,7 @@ class CargoPlaneEntity(type: EntityType<CargoPlaneEntity>, level: Level) : Entit
 		builder.define(DATA_YAW, 0.0f)
 		builder.define(DATA_PHASE, Phase.APPROACH.ordinal)
 		builder.define(DATA_RAMP, 0.0f)
+		builder.define(DATA_ORDNANCE_ID, OrdnanceRegistry.MOAB.id)
 	}
 
 	override fun getMovementEmission(): MovementEmission = MovementEmission.NONE
@@ -123,6 +127,8 @@ class CargoPlaneEntity(type: EntityType<CargoPlaneEntity>, level: Level) : Entit
 
 	/** 0 = ramp closed, 1 = ramp fully lowered. Synced for the model. */
 	fun rampOpen(): Float = entityData.get(DATA_RAMP)
+
+	fun ordnanceId(): String = entityData.get(DATA_ORDNANCE_ID)
 
 	override fun tick() {
 		super.tick()
@@ -173,18 +179,33 @@ class CargoPlaneEntity(type: EntityType<CargoPlaneEntity>, level: Level) : Entit
 		released = true
 		releaseTick = tickCount
 		val lead = MoabDelivery.extractionDrift(SPEED)
-		val moab = MoabEntity(level, targetX - headingX * lead, y, targetZ - headingZ * lead).apply {
-			ordnanceId = this@CargoPlaneEntity.ordnanceId
-			setParachute(parachute)
-			siren = this@CargoPlaneEntity.siren
-			dropSpeed = this@CargoPlaneEntity.dropSpeed
-			setPowerMult(powerMult)
-			setBombYaw(this@CargoPlaneEntity.yRot)
-			setFuse(400)
-			setDeltaMovement(this@CargoPlaneEntity.deltaMovement)
-			beginExtraction(targetX, targetZ)
+		val rx = targetX - headingX * lead
+		val rz = targetZ - headingZ * lead
+		val bomb: Entity = if (ordnanceId == OrdnanceRegistry.TROCANO.id) {
+			TrocanoEntity(level, rx, y, rz).apply {
+				setParachute(parachute)
+				siren = this@CargoPlaneEntity.siren
+				dropSpeed = this@CargoPlaneEntity.dropSpeed
+				setPowerMult(powerMult)
+				setBombYaw(this@CargoPlaneEntity.yRot)
+				setFuse(400)
+				deltaMovement = this@CargoPlaneEntity.deltaMovement
+				beginExtraction(targetX, targetZ)
+			}
+		} else {
+			MoabEntity(level, rx, y, rz).apply {
+				ordnanceId = this@CargoPlaneEntity.ordnanceId
+				setParachute(parachute)
+				siren = this@CargoPlaneEntity.siren
+				dropSpeed = this@CargoPlaneEntity.dropSpeed
+				setPowerMult(powerMult)
+				setBombYaw(this@CargoPlaneEntity.yRot)
+				setFuse(400)
+				deltaMovement = this@CargoPlaneEntity.deltaMovement
+				beginExtraction(targetX, targetZ)
+			}
 		}
-		level.addFreshEntity(moab)
+		level.addFreshEntity(bomb)
 	}
 
 	private fun updateTicket(level: ServerLevel) {
@@ -254,6 +275,8 @@ class CargoPlaneEntity(type: EntityType<CargoPlaneEntity>, level: Level) : Entit
 			SynchedEntityData.defineId(CargoPlaneEntity::class.java, EntityDataSerializers.INT)
 		private val DATA_RAMP: EntityDataAccessor<Float> =
 			SynchedEntityData.defineId(CargoPlaneEntity::class.java, EntityDataSerializers.FLOAT)
+		private val DATA_ORDNANCE_ID: EntityDataAccessor<String> =
+			SynchedEntityData.defineId(CargoPlaneEntity::class.java, EntityDataSerializers.STRING)
 
 		/** Start position for a plane that reaches the release point after [APPROACH_BLOCKS]. */
 		fun startX(targetX: Double, hx: Double): Double = targetX + hx * (RELEASE_ALONG - APPROACH_BLOCKS)

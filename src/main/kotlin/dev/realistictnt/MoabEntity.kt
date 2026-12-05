@@ -3,27 +3,23 @@ package dev.realistictnt
 import dev.realistictnt.core.MoabDelivery
 import dev.realistictnt.core.OrdnanceRegistry
 import dev.realistictnt.core.OrdnanceSpec
-import net.minecraft.core.BlockPos
 import net.minecraft.core.particles.ParticleTypes
 import net.minecraft.network.syncher.EntityDataAccessor
 import net.minecraft.network.syncher.EntityDataSerializers
 import net.minecraft.network.syncher.SynchedEntityData
 import net.minecraft.server.level.ServerLevel
-import net.minecraft.sounds.SoundEvents
 import net.minecraft.sounds.SoundSource
 import net.minecraft.world.damagesource.DamageSource
 import net.minecraft.world.entity.Entity
 import net.minecraft.world.entity.EntityType
 import net.minecraft.world.entity.MoverType
 import net.minecraft.world.level.Level
-import net.minecraft.world.level.levelgen.Heightmap
 import net.minecraft.world.level.storage.ValueInput
 import net.minecraft.world.level.storage.ValueOutput
 import net.minecraft.world.phys.Vec3
 import kotlin.math.floor
-import kotlin.math.max
 
-class MoabEntity(type: EntityType<MoabEntity>, level: Level) : Entity(type, level) {
+class MoabEntity(type: EntityType<MoabEntity>, level: Level) : Entity(type, level), OrdnanceYieldSource {
 	/**
 	 * Delivery stage of an air-dropped MOAB. EXTRACTION: the chute drags the bomb, on its cradle, out of
 	 * the ramp. FREEFALL: the cradle has been left behind, the bomb pitches nose-down and is guided onto
@@ -136,9 +132,9 @@ class MoabEntity(type: EntityType<MoabEntity>, level: Level) : Entity(type, leve
 	/** Guidance state for diagnostics: whether the freefall steers, and onto which point. */
 	fun guidanceDebug(): String = "guided=$guided guide=(${"%.2f".format(guideX)},${"%.2f".format(guideZ)})"
 
-	fun effectiveYield(): Float {
+	override fun effectiveYield(): Float {
 		val entry = OrdnanceRegistry.resolveOrDefault(ordnanceId)
-		return OrdnanceSpec.effectiveYield(entry.baseYield, powerMult())
+		return OrdnanceSpec.effectiveYield(entry, powerMult())
 	}
 
 	override fun tick() {
@@ -152,50 +148,13 @@ class MoabEntity(type: EntityType<MoabEntity>, level: Level) : Entity(type, leve
 			return
 		}
 
-		if (!isNoGravity) {
-			deltaMovement = deltaMovement.add(0.0, -0.04, 0.0)
-		}
-		move(MoverType.SELF, deltaMovement)
-		deltaMovement = deltaMovement.scale(0.98)
-		if (onGround()) {
-			deltaMovement = deltaMovement.multiply(0.7, -0.5, 0.7)
-		}
-
-		if (currentLevel is ServerLevel) {
-			val nextFuse = fuse() - 1
-			setFuse(nextFuse)
-			if (nextFuse <= 0) {
-				detonate(currentLevel)
-				return
-			}
-			if (tickCount % 2 == 0) {
-				currentLevel.sendParticles(
-					ParticleTypes.SMOKE,
-					x,
-					y + 0.85,
-					z,
-					2,
-					0.1,
-					0.05,
-					0.1,
-					0.01,
-				)
-			}
-			val tickInterval = if (nextFuse <= 20) 4 else 10
-			if (nextFuse % tickInterval == 0) {
-				val pitch = if (nextFuse <= 20) 1.45f else 0.95f
-				currentLevel.playSound(
-					null,
-					x,
-					y,
-					z,
-					SoundEvents.NOTE_BLOCK_HAT.value(),
-					SoundSource.BLOCKS,
-					1.2f,
-					pitch,
-				)
-			}
-		}
+		OrdnanceEntitySupport.tickPlacedCommon(
+			entity = this,
+			level = currentLevel,
+			fuse = fuse(),
+			setFuse = ::setFuse,
+			onDetonate = { serverLevel -> detonate(serverLevel) },
+		)
 	}
 
 	private fun tickAerial(level: ServerLevel) {
@@ -270,24 +229,8 @@ class MoabEntity(type: EntityType<MoabEntity>, level: Level) : Entity(type, leve
 		level.addFreshEntity(cradle)
 	}
 
-	private fun findGroundBelowY(level: ServerLevel): Double {
-		val bx = blockX
-		val bz = blockZ
-		val hmY = level.getHeight(Heightmap.Types.MOTION_BLOCKING, bx, bz).toDouble()
-		if (y >= hmY - 1.0) {
-			return hmY
-		}
-		val minScanY = max(level.minY, blockY - 64)
-		val scanPos = BlockPos.MutableBlockPos()
-		for (scanY in blockY downTo minScanY) {
-			scanPos.set(bx, scanY, bz)
-			val state = level.getBlockState(scanPos)
-			if (!state.isAir && (!state.fluidState.isEmpty || !state.getCollisionShape(level, scanPos).isEmpty)) {
-				return (scanY + 1).toDouble()
-			}
-		}
-		return level.minY.toDouble()
-	}
+	private fun findGroundBelowY(level: ServerLevel): Double =
+		OrdnanceEntitySupport.findGroundBelowY(level, this)
 
 	/**
 	 * Aerial drops burst over the same spot a placed bomb sits: block centre in XZ, at exactly
@@ -309,12 +252,8 @@ class MoabEntity(type: EntityType<MoabEntity>, level: Level) : Entity(type, leve
 	 * [OrdnanceSpec.detonationPlan]): the engine scrapes only the surface skin. The entity is the source.
 	 */
 	fun detonate(level: ServerLevel, burstY: Double = y + OrdnanceSpec.MOAB_BURST_HEIGHT) {
-		if (isRemoved) return
-		val plan = OrdnanceSpec.detonationPlan(OrdnanceRegistry.resolveOrDefault(ordnanceId).baseYield, powerMult())
-		setPos(x, burstY, z)
-		val explode = { level.explode(this, x, burstY, z, plan.radius, false, Level.ExplosionInteraction.TNT) }
-		if (plan.airburst) BlastEngine.withAirburst(explode) else explode()
-		discard()
+		val entry = OrdnanceRegistry.resolveOrDefault(ordnanceId)
+		OrdnanceEntitySupport.detonateWithPlan(this, level, entry, powerMult(), burstY)
 	}
 
 	override fun readAdditionalSaveData(input: ValueInput) {

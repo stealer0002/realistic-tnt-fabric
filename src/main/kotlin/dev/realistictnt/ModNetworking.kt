@@ -45,6 +45,7 @@ data class BlastSpawnPayload(
 	val crumbBlockIds: List<String>,
 	/** Server age of the blast in ticks when this packet was sent (an update can be the first packet). */
 	val ageTicks: Int = 0,
+	val thermobaric: Boolean = false,
 ) : CustomPacketPayload {
 	override fun type(): CustomPacketPayload.Type<BlastSpawnPayload> = TYPE
 
@@ -72,6 +73,7 @@ data class BlastSpawnPayload(
 				for (i in 0 until count) {
 					buf.writeUtf(payload.crumbBlockIds[i])
 				}
+				buf.writeBoolean(payload.thermobaric)
 			},
 			{ buf ->
 				val blastId = buf.readVarLong()
@@ -89,7 +91,11 @@ data class BlastSpawnPayload(
 				val ageTicks = buf.readVarInt().coerceIn(0, 20 * 60 * 10)
 				val count = buf.readVarInt().coerceIn(0, 8)
 				val crumbs = List(count) { buf.readUtf() }
-				BlastSpawnPayload(blastId, dimension, cx, cy, cz, hasGround, groundY, power, yieldTnt, size, seed, isUpdate, crumbs, ageTicks)
+				val thermobaric = buf.readBoolean()
+				BlastSpawnPayload(
+					blastId, dimension, cx, cy, cz, hasGround, groundY, power, yieldTnt, size, seed,
+					isUpdate, crumbs, ageTicks, thermobaric,
+				)
 			},
 		)
 	}

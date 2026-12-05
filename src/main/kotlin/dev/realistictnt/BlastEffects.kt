@@ -2,6 +2,7 @@ package dev.realistictnt
 
 import dev.realistictnt.core.BlastConstants
 import dev.realistictnt.core.BlastMath
+import dev.realistictnt.core.BlastProfile
 import dev.realistictnt.core.BlastState
 import dev.realistictnt.core.PuffKind
 import dev.realistictnt.core.Trail
@@ -241,6 +242,7 @@ object BlastEffects {
 			seed = blast.seed,
 			isUpdate = false,
 			crumbBlockIds = crumbStates.take(8).map { WorldOps.blockName(it) },
+			thermobaric = blast.profile == BlastProfile.THERMOBARIC,
 		)
 		ModNetworking.sendToNearby(level, blast.center[0], blast.center[1], blast.center[2], spawnReach, payload)
 		if (blast.trails.isNotEmpty()) {
@@ -270,6 +272,7 @@ object BlastEffects {
 			isUpdate = true,
 			crumbBlockIds = emptyList(),
 			ageTicks = blast.ticks,
+			thermobaric = blast.profile == BlastProfile.THERMOBARIC,
 		)
 		ModNetworking.sendToNearby(level, blast.center[0], blast.center[1], blast.center[2], spawnReach, payload)
 	}

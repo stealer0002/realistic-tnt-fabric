@@ -1,6 +1,9 @@
 package dev.realistictnt
 
 import dev.realistictnt.core.BlastMath
+import dev.realistictnt.core.DeliveryType
+import dev.realistictnt.core.DetonationMode
+import dev.realistictnt.core.DiveBombDelivery
 import dev.realistictnt.core.OrdnanceRegistry
 import dev.realistictnt.core.OrdnanceSpec
 import dev.realistictnt.core.TacticalRemoteState
@@ -47,14 +50,30 @@ class TacticalRemoteItem(properties: Properties) : Item(properties) {
 			Component.literal("Power: ${formatMult(state.powerMult)}x (${BlastMath.formatYield(state.effectiveYield())})")
 				.withStyle { it.withColor(0x55FF55) }
 		)
-		// Every strike airbursts at the real MOAB fuze height; the old burst-height setting no longer applies.
-		val airburstText = "${OrdnanceSpec.MOAB_BURST_HEIGHT} m above ground (Ivy Mike fuze)"
+		val burstText = when (entry.detonationMode) {
+			DetonationMode.CONTACT -> "Contact (0 m)"
+			DetonationMode.AIRBURST -> if (entry.burstHeight > 10.0) {
+				"Airburst ${entry.burstHeight.toInt()} m"
+			} else {
+				"Airburst ${entry.burstHeight} m"
+			}
+		}
+		val chuteText = if (entry.supportsParachute) {
+			"Parachute: ${if (state.parachute) "On" else "Off"}"
+		} else {
+			"Dive release"
+		}
 		tooltipAdder.accept(
-			Component.literal("Airburst: $airburstText · Parachute: ${if (state.parachute) "On" else "Off"}")
+			Component.literal("$burstText · $chuteText")
 				.withStyle { it.withColor(0xAAAAAA) }
 		)
+		val altText = if (entry.deliveryType == DeliveryType.DIVE) {
+			"Dive Alt: ${DiveBombDelivery.APPROACH_ALTITUDE.toInt()}m"
+		} else {
+			"Drop Alt: ${state.dropAltitude}m"
+		}
 		tooltipAdder.accept(
-			Component.literal("Drop Alt: ${state.dropAltitude}m · Range: ${state.strikeRange}m")
+			Component.literal("$altText · Range: ${state.strikeRange}m")
 				.withStyle { it.withColor(0xAAAAAA) }
 		)
 		tooltipAdder.accept(
@@ -154,11 +173,8 @@ class TacticalRemoteItem(properties: Properties) : Item(properties) {
 			}
 
 			val entry = state.selectedEntry()
-			val minY = (level.minY + 4).toDouble()
-			val maxY = (level.maxY - 4).toDouble().coerceAtLeast(minY)
-			val planeY = (target.y + state.dropAltitude.toDouble()).coerceIn(minY, maxY)
 
-			// The MC-130 flies the player's horizontal line of fire toward the target.
+			// The aircraft flies the player's horizontal line of fire toward the target.
 			var hx = target.x - player.x
 			var hz = target.z - player.z
 			var len = sqrt(hx * hx + hz * hz)
@@ -176,30 +192,87 @@ class TacticalRemoteItem(properties: Properties) : Item(properties) {
 			hx /= len
 			hz /= len
 
-			val startX = CargoPlaneEntity.startX(target.x, hx)
-			val startZ = CargoPlaneEntity.startZ(target.z, hz)
-			// Load the start chunk synchronously so the plane is added to a live chunk.
-			level.getChunk(floor(startX).toInt() shr 4, floor(startZ).toInt() shr 4)
-
-			val plane = CargoPlaneEntity(ModContent.CARGO_PLANE_ENTITY, level).apply {
-				setPos(startX, planeY, startZ)
-				launch(
-					hx = hx,
-					hz = hz,
-					targetX = target.x,
-					targetZ = target.z,
-					ordnanceId = entry.id,
-					siren = state.siren,
-					parachute = state.parachute,
-					dropSpeed = state.dropSpeed,
-					powerMult = state.powerMult,
-				)
+			val spawned = when (entry.deliveryType) {
+				DeliveryType.CARGO_DROP -> {
+					val minY = (level.minY + 4).toDouble()
+					val maxY = (level.maxY - 4).toDouble().coerceAtLeast(minY)
+					val planeY = (target.y + state.dropAltitude.toDouble()).coerceIn(minY, maxY)
+					val startX = CargoPlaneEntity.startX(target.x, hx)
+					val startZ = CargoPlaneEntity.startZ(target.z, hz)
+					// Load the start chunk synchronously so the plane is added to a live chunk.
+					level.getChunk(floor(startX).toInt() shr 4, floor(startZ).toInt() shr 4)
+					val plane = CargoPlaneEntity(ModContent.CARGO_PLANE_ENTITY, level).apply {
+						setPos(startX, planeY, startZ)
+						launch(
+							hx = hx,
+							hz = hz,
+							targetX = target.x,
+							targetZ = target.z,
+							ordnanceId = entry.id,
+							siren = state.siren,
+							parachute = state.parachute,
+							dropSpeed = state.dropSpeed,
+							powerMult = state.powerMult,
+						)
+					}
+					level.addFreshEntity(plane)
+				}
+				DeliveryType.BOMBER_DROP -> {
+					val start = Tu16BomberEntity.computeFlightStart(
+						targetX = target.x,
+						targetY = target.y,
+						targetZ = target.z,
+						hx = hx,
+						hz = hz,
+						dropAltitude = state.dropAltitude,
+						parachute = state.parachute,
+						dropSpeed = state.dropSpeed,
+						minBuildY = level.minY,
+						maxBuildY = level.maxY,
+					)
+					level.getChunk(floor(start.startX).toInt() shr 4, floor(start.startZ).toInt() shr 4)
+					val bomber = Tu16BomberEntity(ModContent.TU16_ENTITY, level).apply {
+						setPos(start.startX, start.startY, start.startZ)
+						launch(
+							hx = hx,
+							hz = hz,
+							targetX = target.x,
+							targetY = target.y,
+							targetZ = target.z,
+							siren = state.siren,
+							parachute = state.parachute,
+							dropSpeed = state.dropSpeed,
+							powerMult = state.powerMult,
+						)
+					}
+					level.addFreshEntity(bomber)
+				}
+				DeliveryType.DIVE -> {
+					val plan = DiveBombDelivery.divePlan(
+						targetX = target.x,
+						targetY = target.y,
+						targetZ = target.z,
+						hx = hx,
+						hz = hz,
+						maxBuildY = level.maxY.toDouble(),
+					)
+					level.getChunk(floor(plan.startX).toInt() shr 4, floor(plan.startZ).toInt() shr 4)
+					val stuka = StukaEntity(ModContent.JU87_ENTITY, level).apply {
+						setPos(plan.startX, plan.approachY, plan.startZ)
+						launch(
+							divePlan = plan,
+							siren = state.siren,
+							powerMult = state.powerMult,
+						)
+					}
+					level.addFreshEntity(stuka)
+				}
 			}
-			if (!level.addFreshEntity(plane)) {
+			if (!spawned) {
 				return false
 			}
-			// Siren at the target ground point too, so people there hear it even if the bomb is very high.
-			if (state.siren) {
+			// Warning siren at the target ground point when configured for this ordnance (MOAB/RDS-37/Trocano).
+			if (state.siren && entry.sounds.warningSirenSoundId != null) {
 				level.playSound(null, target.x, target.y, target.z, ModSoundEvents.MOAB_SIREN, SoundSource.HOSTILE, 1.0f, 1.0f)
 			}
 
@@ -216,11 +289,17 @@ class TacticalRemoteItem(properties: Properties) : Item(properties) {
 				0.85f,
 				1.4f,
 			)
-			// Every strike is a ground blast; the airburst/burstHeight settings are ignored.
-			val modeLabel = "Ground blast"
+			val modeLabel = when (entry.detonationMode) {
+				DetonationMode.CONTACT -> "Contact"
+				DetonationMode.AIRBURST -> if (entry.burstHeight > 10.0) {
+					"Airburst ${entry.effectiveBurstHeight(target.y, level.maxY.toDouble()).toInt()}m"
+				} else {
+					"Airburst ${entry.burstHeight}m"
+				}
+			}
 			player.sendOverlayMessage(
 				Component.literal(
-					"${entry.code} ${entry.displayName} inbound (${target.x.toInt()}, ${target.y.toInt()}, ${target.z.toInt()}) · $modeLabel · ${formatMult(state.powerMult)}x"
+					"${entry.code} ${entry.displayName} inbound (${target.x.toInt()}, ${target.y.toInt()}, ${target.z.toInt()}) · $modeLabel · ${BlastMath.formatYield(state.effectiveYield())} (${formatMult(state.powerMult)}x)"
 				).withStyle { it.withColor(0xFFAA00) }
 			)
 			return true

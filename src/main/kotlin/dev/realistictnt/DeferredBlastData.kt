@@ -1,10 +1,12 @@
 package dev.realistictnt
 
 import com.mojang.serialization.Codec
+import com.mojang.serialization.MapCodec
 import com.mojang.serialization.codecs.RecordCodecBuilder
 import dev.realistictnt.core.BlastConfig
 import dev.realistictnt.core.BlastConstants
 import dev.realistictnt.core.BlastMath
+import dev.realistictnt.core.BlastProfile
 import dev.realistictnt.core.DeferredBlastMath
 import dev.realistictnt.core.Tuning
 import net.minecraft.resources.Identifier
@@ -27,6 +29,8 @@ data class DeferredBlastRecord(
 	val breaksAt: List<Double>,
 	val buried: Boolean = false,
 	val airburst: Boolean = false,
+	val noCrater: Boolean = false,
+	val profile: BlastProfile = BlastProfile.STANDARD,
 	/** Live ring progress per pass (index = pass bit index): columns with r <= value were done live. */
 	val liveDone: DoubleArray = DoubleArray(PASS_COUNT),
 	/** Per chunk that the live pass missed: ring radius it had reached when the chunk was first missed. */
@@ -44,7 +48,7 @@ data class DeferredBlastRecord(
 
 	fun centerArray(): DoubleArray = doubleArrayOf(cx, cy, cz)
 
-	fun radius(): Double = BlastMath.craterRadius(yieldTnt, tuning())
+	fun radius(): Double = BlastMath.craterRadius(yieldTnt, tuning(), profile)
 
 	fun tuning(): Tuning = BlastConfig.get().copy(
 		liftYield = liftYield,
@@ -55,12 +59,12 @@ data class DeferredBlastRecord(
 
 	fun liftTo(): Double = BlastMath.liftsTo(yieldTnt, size, tuning())
 
-	fun fireTo(): Double = BlastMath.firesTo(yieldTnt, size, tuning())
+	fun fireTo(): Double = BlastMath.firesTo(yieldTnt, size, tuning(), profile)
 
 	fun maxReach(): Double {
 		val t = tuning()
 		return DeferredBlastMath.maxReach(
-			radius = BlastMath.craterRadius(yieldTnt, t),
+			radius = BlastMath.craterRadius(yieldTnt, t, profile),
 			yieldTnt = yieldTnt,
 			scorch = scorch,
 			fire = fire,
@@ -72,6 +76,31 @@ data class DeferredBlastRecord(
 	}
 
 	companion object {
+		private data class BlastFlags(
+			val buried: Boolean,
+			val airburst: Boolean,
+			val noCrater: Boolean,
+			val profile: BlastProfile,
+		)
+
+		private val FLAGS_CODEC: MapCodec<BlastFlags> = RecordCodecBuilder.mapCodec { g ->
+			g.group(
+				Codec.BOOL.optionalFieldOf("buried", false).forGetter { it.buried },
+				Codec.BOOL.optionalFieldOf("airburst", false).forGetter { it.airburst },
+				Codec.BOOL.optionalFieldOf("no_crater", false).forGetter { it.noCrater },
+				Codec.STRING.optionalFieldOf("profile", "standard").forGetter {
+					if (it.profile == BlastProfile.THERMOBARIC) "thermobaric" else "standard"
+				},
+			).apply(g) { buried, airburst, noCrater, prof ->
+				BlastFlags(
+					buried = buried,
+					airburst = airburst,
+					noCrater = noCrater,
+					profile = if (prof == "thermobaric") BlastProfile.THERMOBARIC else BlastProfile.STANDARD,
+				)
+			}
+		}
+
 		val CODEC: Codec<DeferredBlastRecord> = RecordCodecBuilder.create { instance ->
 			instance.group(
 				Codec.LONG.fieldOf("uid").forGetter { it.uid },
@@ -85,14 +114,13 @@ data class DeferredBlastRecord(
 				Codec.BOOL.fieldOf("fire").forGetter { it.fire },
 				Codec.FLOAT.fieldOf("lift_yield").forGetter { it.liftYield },
 				Codec.DOUBLE.listOf().fieldOf("breaks_at").forGetter { it.breaksAt },
-				Codec.BOOL.optionalFieldOf("buried", false).forGetter { it.buried },
-				Codec.BOOL.optionalFieldOf("airburst", false).forGetter { it.airburst },
+				FLAGS_CODEC.forGetter { BlastFlags(it.buried, it.airburst, it.noCrater, it.profile) },
 				Codec.DOUBLE.listOf().optionalFieldOf("live_done", emptyList()).forGetter { it.liveDone.toList() },
 				Codec.LONG.listOf().optionalFieldOf("missed_chunks", emptyList()).forGetter { it.missedFrom.keys.toList() },
 				Codec.DOUBLE.listOf().optionalFieldOf("missed_from", emptyList()).forGetter { r ->
 					r.missedFrom.keys.flatMap { k -> r.missedFrom.getValue(k).toList() }
 				},
-			).apply(instance) { uid, blastId, cx, cy, cz, yieldTnt, size, scorch, fire, liftYield, breaksAt, buried, airburst, done, keys, froms ->
+			).apply(instance) { uid, blastId, cx, cy, cz, yieldTnt, size, scorch, fire, liftYield, breaksAt, flags, done, keys, froms ->
 				val liveDone = DoubleArray(PASS_COUNT) { done.getOrNull(it) ?: 0.0 }
 				val missed = HashMap<Long, DoubleArray>()
 				for ((i, key) in keys.withIndex()) {
@@ -110,8 +138,10 @@ data class DeferredBlastRecord(
 					fire = fire,
 					liftYield = liftYield,
 					breaksAt = breaksAt,
-					buried = buried,
-					airburst = airburst,
+					buried = flags.buried,
+					airburst = flags.airburst,
+					noCrater = flags.noCrater,
+					profile = flags.profile,
 					liveDone = liveDone,
 					missedFrom = missed,
 				)
@@ -136,6 +166,8 @@ class DeferredBlastData(
 		tuning: Tuning,
 		buried: Boolean = false,
 		airburst: Boolean = false,
+		noCrater: Boolean = false,
+		profile: BlastProfile = BlastProfile.STANDARD,
 	): DeferredBlastRecord {
 		val record = DeferredBlastRecord(
 			uid = nextUid++,
@@ -151,6 +183,8 @@ class DeferredBlastData(
 			breaksAt = tuning.breaksAt.toList(),
 			buried = buried,
 			airburst = airburst,
+			noCrater = noCrater,
+			profile = profile,
 		)
 		while (records.size >= BlastConstants.MAX_DEFERRED_BLASTS) {
 			records.removeAt(0)
@@ -166,6 +200,8 @@ class DeferredBlastData(
 		size: Float,
 		tuning: Tuning,
 		airburst: Boolean? = null,
+		noCrater: Boolean? = null,
+		profile: BlastProfile? = null,
 	) {
 		val idx = records.indexOfFirst { it.uid == uid }
 		if (idx < 0) return
@@ -178,6 +214,8 @@ class DeferredBlastData(
 			liftYield = tuning.liftYield,
 			breaksAt = tuning.breaksAt.toList(),
 			airburst = airburst ?: old.airburst,
+			noCrater = noCrater ?: old.noCrater,
+			profile = profile ?: old.profile,
 		)
 		setDirty()
 	}
