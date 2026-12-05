@@ -66,6 +66,7 @@ struct TntBlast {
     float flashVisibility;
     // Claude M17: radius of the shock ring, clocked on server ticks and held at the real destruction.
     float front;
+    float thermobaric;
 };
 
 struct TntCloud {
@@ -214,8 +215,10 @@ TntBlast tnt_blast(int k, vec3 eye) {
     b.t = a.w / tnt_scale(p.x);
     b.s = p.x;
     b.seed = p.y;
-    b.grounded = mod(p.z, 2.0);
-    b.flashVisibility = p.z >= 2.0 ? 0.04 : 1.0;
+    float flags = floor(p.z + 0.5);
+    b.grounded = mod(flags, 2.0);
+    b.flashVisibility = (mod(floor(flags / 2.0), 2.0) > 0.5) ? 0.04 : 1.0;
+    b.thermobaric = mod(floor(flags / 4.0), 2.0);
     b.front = max(p.w - 1.0, 0.0);
     return b;
 }
@@ -253,11 +256,14 @@ vec3 tnt_shape(vec3 q, TntBlast b, TntCloud cl, int octaves) {
     float torus = length(tube * vec2(1.0, 1.08)) / (cl.rc * 0.49);
     float e = mix(ball, torus, cl.vortex);
 
-    float br = b.s * (0.5 + 0.7 * cl.grow);
+    float fireScale = mix(1.0, 1.5, b.thermobaric);
+    float fireDur = mix(1.0, 1.5, b.thermobaric);
+    float br = b.s * (0.5 + 0.7 * cl.grow) * fireScale;
     float be = length(vec3(q.x, q.y * 1.8, q.z)) / br;
+    float fireBall = ball / fireScale;
     // Noise can lower puff by at most 0.7. Outside all four envelopes
     // density is zero even at maximum displacement, so skip warp and fBm.
-    if (ball > 1.751 && be > 1.701 &&
+    if (fireBall > 1.751 && be > 1.701 &&
         (cl.mushroom == 0.0 || (e > 1.751 &&
          (rr > cl.rs * 2.661 || q.y < -0.401 || q.y > cl.yc + cl.rc * 0.1)))) {
         return vec3(0.0);
@@ -272,12 +278,12 @@ vec3 tnt_shape(vec3 q, TntBlast b, TntCloud cl, int octaves) {
     float n = tnt_fbm(sample_pos * (2.0 / b.s) + vec3(b.seed * 7.3, -b.t * 0.55, b.seed * 3.1), octaves);
     float billow = 1.0 - abs(2.0 * n - 1.0);
     float puff = (mix(n, billow, 0.45) - 0.5) * 1.4;
-    float burn = mix(b.t, b.age, 0.65);
+    float burn = mix(b.t, b.age, 0.65) / fireDur;
     float cap = tnt_fall(0.55, 1.05, e + puff) * (0.6 + 0.6 * n) * cl.mushroom;
     float span = smoothstep(-0.4, 0.5, q.y) * tnt_fall(cl.yc - cl.rc * 0.4, cl.yc + cl.rc * 0.1, q.y);
     float stem = tnt_fall(cl.rs * 0.8, cl.rs * 1.4, rr + puff * cl.rs * 1.8) * span * 0.8 * cl.mushroom;
-    float low = tnt_fall(0.75, 1.0, be + puff) * 0.75 * exp(-b.t / 5.0);
-    float fireball = tnt_fall(0.55, 1.05, ball + puff) * (0.6 + 0.6 * n) * exp(-burn / 0.85);
+    float low = tnt_fall(0.75, 1.0, be + puff) * 0.75 * exp(-b.t / (5.0 * fireDur));
+    float fireball = tnt_fall(0.55, 1.05, fireBall + puff) * (0.6 + 0.6 * n) * exp(-burn / 0.85);
     float density = max(max(cap, stem), max(low, fireball));
 
     float heart = tnt_fall(0.1, 1.05, e + puff * 0.7);
@@ -311,17 +317,20 @@ float tnt_density_fast(vec3 q, TntBlast b, TntCloud cl, bool withNoise) {
     float cap = tnt_fall(0.55, 1.05, e + puff) * cl.mushroom;
     float span = smoothstep(-0.4, 0.5, q.y) * tnt_fall(cl.yc - cl.rc * 0.4, cl.yc + cl.rc * 0.1, q.y);
     float stem = tnt_fall(cl.rs * 0.8, cl.rs * 1.4, rr + puff * cl.rs * 1.4) * span * 0.8 * cl.mushroom;
-    float br = b.s * (0.5 + 0.7 * cl.grow);
+    float fireScale = mix(1.0, 1.5, b.thermobaric);
+    float fireDur = mix(1.0, 1.5, b.thermobaric);
+    float br = b.s * (0.5 + 0.7 * cl.grow) * fireScale;
     float be = length(vec3(q.x, q.y * 1.8, q.z)) / br;
-    float low = tnt_fall(0.75, 1.0, be + puff) * 0.75 * exp(-b.t / 5.0);
-    float fireball = tnt_fall(0.55, 1.05, ball + puff) * exp(-mix(b.t, b.age, 0.65) / 0.85);
+    float low = tnt_fall(0.75, 1.0, be + puff) * 0.75 * exp(-b.t / (5.0 * fireDur));
+    float fireball = tnt_fall(0.55, 1.05, ball / fireScale + puff) * exp(-mix(b.t, b.age, 0.65) / (0.85 * fireDur));
     return max(max(cap, stem), max(low, fireball));
 }
 
 vec4 tnt_march(vec3 dir, float max_dist, TntBlast b, float jitter) {
     TntCloud cl = tnt_cloud(b);
-    float crown = cl.yc + cl.rc * 0.85;
-    float radius = max(crown * 0.5, cl.rc * 1.2) + b.s * 0.6;
+    float fireScale = mix(1.0, 1.5, b.thermobaric);
+    float crown = cl.yc + cl.rc * 0.85 * fireScale;
+    float radius = max(crown * 0.5, cl.rc * 1.2 * fireScale) + b.s * 0.6 * fireScale;
     vec3 centre = b.c + vec3(0.0, crown * 0.5, 0.0);
     float drift = cl.mushroom * smoothstep(1.5, 10.0, b.t) * b.s * 0.45;
     // The shear ranges from zero at the base to drift at the cap.
@@ -360,9 +369,9 @@ vec4 tnt_march(vec3 dir, float max_dist, TntBlast b, float jitter) {
     vec3 embers = vec3(1.0, 0.36, 0.08) * exp(-b.t / 2.2) * mix(0.85, 0.58, day);
     vec3 lightDir = LightDirAndPad.xyz;
     float tap = max(cl.rc, b.s * 0.3);
-    float maxY = cl.yc + cl.rc * 1.35;
+    float maxY = cl.yc + cl.rc * 1.35 * fireScale;
     float minY = -b.s * 0.6;
-    float maxR2 = max(cl.rc * 1.45, b.s * 1.55);
+    float maxR2 = max(cl.rc * 1.45 * fireScale, b.s * 1.55 * fireScale);
     maxR2 *= maxR2;
     float trans = 1.0;
     vec3 colour = vec3(0.0);
@@ -1127,7 +1136,9 @@ void main() {
             TntBlast b = tnt_blast(k, eye);
             TntCloud cl = tnt_cloud(b);
             vec3 fire = b.c + vec3(0.0, cl.yc, 0.0);
-            float glow = exp(-b.t / 0.78);
+            float fireScale = mix(1.0, 1.5, b.thermobaric);
+            float fireDur = mix(1.0, 1.5, b.thermobaric);
+            float glow = exp(-b.t / (0.78 * fireDur));
 
             if (ground) {
                 vec3 to_fire = dir * scene_dist - fire;
@@ -1159,7 +1170,7 @@ void main() {
             float along = dot(fire, dir);
             if (along > 0.0) {
                 float nearD = length(fire - dir * min(along, blastLimit));
-                float r = cl.rc * 1.1;
+                float r = cl.rc * 1.1 * fireScale;
                 float halo = glow * (1.0 - exp(-b.t / 0.03)) * 0.5 / (1.0 + nearD * nearD / (r * r));
                 colour += vec3(1.0, 0.55, 0.18) * (halo * halo * 1.6 + halo * 0.1);
             }

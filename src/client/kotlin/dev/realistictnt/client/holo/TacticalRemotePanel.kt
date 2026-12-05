@@ -3,6 +3,7 @@ package dev.realistictnt.client.holo
 import dev.realistictnt.SaveTacticalRemotePayload
 import dev.realistictnt.TacticalRemoteItem
 import dev.realistictnt.core.BlastMath
+import dev.realistictnt.core.OrdnanceEntry
 import dev.realistictnt.core.OrdnanceRegistry
 import dev.realistictnt.core.TacticalRemoteState
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking
@@ -35,12 +36,8 @@ internal object RemoteAccess {
 
 /**
  * Tactical Remote configuration. Each change is written to the client stack and sent with
- * [SaveTacticalRemotePayload], as the old screen did. The airburst and burst-height fields are
- * not shown; they are carried through unchanged by using [TacticalRemoteState.copy].
- *
- * Layout (panel pixels, 432 x 264): a bomb info card on the left (x 6..176) with the Ivy Mike texture,
- * the US flag, the name and the specs; the settings column on the right (x 184..426) with seven
- * 16 px rows on an 18 px pitch from y = 26, then the reset and launch buttons and a footer hint.
+ * [SaveTacticalRemotePayload]. Supports cycling across all registered ordnance entries in
+ * [OrdnanceRegistry.ALL].
  */
 class TacticalRemotePanel(
 	private val offHand: Boolean,
@@ -58,20 +55,12 @@ class TacticalRemotePanel(
 		const val CONFIRM_TICKS = 60L
 
 		/** Settings column: left edge and width, in panel pixels. */
-		private const val RX = 184
-		private const val RW = 242
-
-		private val MOAB_TEXTURE: Identifier =
-			Identifier.fromNamespaceAndPath("realistic_tnt", "textures/gui/moab_thumb.png")
-
-		/** Flag colours. */
-		private val FLAG_RED = 0xFFB22234.toInt()
-		private val FLAG_WHITE = 0xFFFFFFFF.toInt()
-		private val FLAG_BLUE = 0xFF3C3B6E.toInt()
+		private const val RX = 252
+		private const val RW = 240
 	}
 
-	override val widthPx: Int get() = 432
-	override val heightPx: Int get() = 264
+	override val widthPx: Int get() = 498
+	override val heightPx: Int get() = 298
 
 	private var state: TacticalRemoteState = initial.sanitized()
 
@@ -79,6 +68,11 @@ class TacticalRemotePanel(
 	var resetArmed: Boolean = false
 		private set
 	private var resetDeadline: Long = 0L
+
+	private fun selectedEntry(): OrdnanceEntry = OrdnanceRegistry.resolveOrDefault(state.selectedId)
+
+	override val title: String
+		get() = "${selectedEntry().code} — TACTICAL REMOTE"
 
 	override fun onOpen() {
 		AnthemPlayer.ensure(anthemCountry())
@@ -91,13 +85,18 @@ class TacticalRemotePanel(
 	}
 
 	/** The selected ordnance's country decides the anthem. Unknown ids fall back to the default bomb. */
-	override fun anthemCountry(): String? = OrdnanceRegistry.resolveOrDefault(state.selectedId).country
+	override fun anthemCountry(): String? = selectedEntry().country
 
 	override fun build(ui: HoloUi) {
+		val entry = selectedEntry()
 		ui.frame(title)
-		infoCard(ui)
+		infoCard(ui, entry)
 
-		toggleRow(ui, 26, "Parachute", state.parachute) { applyState(state.copy(parachute = !state.parachute)) }
+		if (entry.supportsParachute) {
+			toggleRow(ui, 26, "Parachute", state.parachute) { applyState(state.copy(parachute = !state.parachute)) }
+		} else {
+			disabledToggleRow(ui, 26, "Parachute", "N/A")
+		}
 		toggleRow(ui, 44, "Warning siren", state.siren) { applyState(state.copy(siren = !state.siren)) }
 
 		stepRow(
@@ -105,7 +104,7 @@ class TacticalRemotePanel(
 			info = BlastMath.formatYield(state.effectiveYield()),
 			value = String.format(Locale.ROOT, "x%.1f", state.powerMult),
 		) { dir ->
-			applyState(state.copy(powerMult = stepFloat(state.powerMult, dir, 0.1f, 0.5f, 4.0f)))
+			applyState(state.copy(powerMult = stepFloat(state.powerMult, dir, 0.1f, entry.minPowerMult, entry.maxPowerMult)))
 		}
 		stepRow(
 			ui, 80, "Drop speed",
@@ -143,63 +142,107 @@ class TacticalRemotePanel(
 			id = "LAUNCH STRIKE", bold = true,
 		) { armAndClose() }
 
-		ui.text(RX + RW / 2, 232, "LMB select / + · RMB - · K close", HoloColors.DIM, HoloUi.Align.CENTER)
+		ui.text(RX + RW / 2, 272, "LMB select / + · RMB - · K close", HoloColors.DIM, HoloUi.Align.CENTER)
 	}
 
-	/** Left column: texture, flag, name, and the bomb specs. Values are English only. */
-	private fun infoCard(ui: HoloUi) {
+	/** Left column: bomb selector, thumbnail, flag, name, full specs, and optional historical note. */
+	private fun infoCard(ui: HoloUi, entry: OrdnanceEntry) {
 		val x = 6
 		val y = 26
-		val w = 170
-		val h = 232
+		val w = 240
+		val h = 266
 		ui.fill(x, y, w, h, HoloColors.CARD_BG)
 		ui.frameRect(x, y, w, h, 1, HoloColors.EDGE)
 
-		ui.image(x + (w - 96) / 2, y + 8, 96, 54, MOAB_TEXTURE)
-
-		flag(ui, 14, 96)
-		ui.text(58, 101, "USA", HoloColors.TEXT)
-
-		ui.text(14, 122, "Ivy Mike", HoloColors.AMBER, bold = true)
-		ui.text(14, 133, ui.ellipsize("Atomic device", 146), HoloColors.DIM)
-		ui.fill(14, 144, 142, 1, HoloColors.CYAN_DIM)
-
-		val specs = listOf(
-			"Type" to "Thermonuclear",
-			"Country" to "United States",
-			"Test" to "Operation Ivy",
-			"Date" to "1 Nov 1952",
-			"Site" to "Enewetak Atoll",
-			"Real yield" to "10.4 Mt",
-			"Mass" to "~74 t",
-			"In game" to String.format(Locale.ROOT, "%s x%.1f", BlastMath.formatYield(state.effectiveYield()), state.powerMult),
+		val all = OrdnanceRegistry.ALL
+		val index = all.indexOfFirst { it.id == entry.id }.coerceAtLeast(0)
+		ui.button(x + 6, y + 5, 16, 14, "<", HoloColors.BTN, id = "prev_bomb") {
+			selectBomb(OrdnanceRegistry.prev(state.selectedId))
+		}
+		ui.text(
+			x + w / 2,
+			y + 8,
+			"${index + 1}/${all.size} ${entry.code}",
+			HoloColors.AMBER,
+			HoloUi.Align.CENTER,
+			bold = true,
 		)
-		var sy = 142
-		for ((label, value) in specs) {
-			ui.text(14, sy, label, HoloColors.DIM)
-			ui.text(74, sy, ui.ellipsize(value, 94), HoloColors.TEXT)
+		ui.button(x + w - 22, y + 5, 16, 14, ">", HoloColors.BTN, id = "next_bomb") {
+			selectBomb(OrdnanceRegistry.next(state.selectedId))
+		}
+
+		val cardTex = Identifier.fromNamespaceAndPath("realistic_tnt", entry.cardTexture)
+		ui.image(x + (w - 96) / 2, y + 22, 96, 54, cardTex)
+
+		val flagPath = entry.flagTexture
+		if (flagPath != null) {
+			ui.image(x + 8, y + 80, 38, 20, Identifier.fromNamespaceAndPath("realistic_tnt", flagPath))
+		}
+		ui.text(x + 52, y + 86, entry.countryLabel, HoloColors.TEXT)
+
+		ui.text(x + 8, y + 104, entry.displayName, HoloColors.AMBER, bold = true)
+		ui.text(x + 8, y + 115, entry.subtitle, HoloColors.DIM)
+		ui.fill(x + 8, y + 126, w - 16, 1, HoloColors.CYAN_DIM)
+
+		val specs = entry.cardSpecs.map { it.label to it.value } + (
+			"In game" to String.format(
+				Locale.ROOT,
+				"%s x%.1f",
+				BlastMath.formatYield(state.effectiveYield()),
+				state.powerMult,
+			)
+		)
+		var sy = y + 131
+		val valueX = x + 60
+		for ((specLabel, value) in specs) {
+			ui.text(x + 8, sy, specLabel, HoloColors.DIM)
+			ui.text(valueX, sy, value, HoloColors.TEXT)
 			sy += 10
+		}
+
+		val note = entry.contextNote
+		if (!note.isNullOrBlank()) {
+			sy += 4
+			for (line in wrapText(ui, note, w - 16)) {
+				ui.text(x + 8, sy, line, HoloColors.DIM)
+				sy += 9
+			}
 		}
 	}
 
-	/** US flag, drawn with fills: 13 stripes, a blue canton over the top seven, and a dot grid of stars. */
-	private fun flag(ui: HoloUi, x: Int, y: Int) {
-		val w = 38
-		val h = 20
-		val stripes = 13
-		for (i in 0 until stripes) {
-			val y0 = i * h / stripes
-			val y1 = (i + 1) * h / stripes
-			ui.fill(x, y + y0, w, y1 - y0, if (i % 2 == 0) FLAG_RED else FLAG_WHITE, HoloUi.Z_HOVER)
-		}
-		val cw = w * 2 / 5
-		val ch = 7 * h / stripes
-		ui.fill(x, y, cw, ch, FLAG_BLUE, HoloUi.Z_HOVER + 0.01f)
-		for (row in 0 until 5) {
-			for (col in 0 until 5) {
-				ui.fill(x + 2 + col * 3, y + 2 + row * 2, 1, 1, FLAG_WHITE, HoloUi.Z_HOVER + 0.02f)
+	private fun wrapText(ui: HoloUi, text: String, maxWidth: Int): List<String> {
+		val words = text.split(' ').filter { it.isNotEmpty() }
+		if (words.isEmpty()) return emptyList()
+		val lines = ArrayList<String>()
+		val current = StringBuilder()
+		for (word in words) {
+			if (current.isEmpty()) {
+				current.append(word)
+			} else {
+				val candidate = "$current $word"
+				if (ui.width(candidate) <= maxWidth) {
+					current.append(' ').append(word)
+				} else {
+					lines.add(current.toString())
+					current.setLength(0)
+					current.append(word)
+				}
 			}
 		}
+		if (current.isNotEmpty()) {
+			lines.add(current.toString())
+		}
+		return lines
+	}
+
+	private fun selectBomb(next: OrdnanceEntry) {
+		val clampedPower = state.powerMult.coerceIn(next.minPowerMult, next.maxPowerMult)
+		val nextParachute = if (next.supportsParachute) {
+			if (!selectedEntry().supportsParachute) DEFAULTS.parachute else state.parachute
+		} else {
+			false
+		}
+		applyState(state.copy(selectedId = next.id, powerMult = clampedPower, parachute = nextParachute))
 	}
 
 	/** Toggle row: the whole row flips the setting, and so does the ON/OFF button. */
@@ -213,6 +256,17 @@ class TacticalRemotePanel(
 		) { toggle() }
 	}
 
+	/** Disabled toggle row keeping the region id registered so automated checks still find it. */
+	private fun disabledToggleRow(ui: HoloUi, y: Int, label: String, valueLabel: String) {
+		ui.text(RX + 8, y + 4, label, HoloColors.DIM)
+		ui.button(
+			RX + RW - 6 - 48, y + 1, 48, 14, valueLabel,
+			HoloColors.BTN,
+			enabled = false,
+			id = "$label toggle",
+		) {}
+	}
+
 	/** Row with [-] and [+] buttons (16 x 14 px, 4 px apart). Clicking the row steps +1 with left and -1 with right. */
 	private fun stepRow(
 		ui: HoloUi,
@@ -224,10 +278,10 @@ class TacticalRemotePanel(
 	) {
 		ui.row(RX - 4, y, RW + 4, 16, "row:$label") { btn -> step(if (btn == 1) -1 else 1) }
 		ui.text(RX + 8, y + 4, label, HoloColors.TEXT)
-		if (info != null) ui.text(RX + 92, y + 4, info, HoloColors.DIM)
-		ui.text(RX + 170, y + 4, value, HoloColors.AMBER, HoloUi.Align.CENTER)
-		ui.button(RX + 200, y + 1, 16, 14, "-", HoloColors.BTN, id = "$label [-]") { step(-1) }
-		ui.button(RX + 220, y + 1, 16, 14, "+", HoloColors.BTN, id = "$label [+]") { step(1) }
+		if (info != null) ui.text(RX + 90, y + 4, info, HoloColors.DIM)
+		ui.text(RX + 168, y + 4, value, HoloColors.AMBER, HoloUi.Align.CENTER)
+		ui.button(RX + 196, y + 1, 16, 14, "-", HoloColors.BTN, id = "$label [-]") { step(-1) }
+		ui.button(RX + 216, y + 1, 16, 14, "+", HoloColors.BTN, id = "$label [+]") { step(1) }
 	}
 
 	private fun stepFloat(value: Float, dir: Int, step: Float, lo: Float, hi: Float): Float {
@@ -247,10 +301,11 @@ class TacticalRemotePanel(
 
 	private fun resetState(): TacticalRemoteState {
 		val d = DEFAULTS
+		val entry = selectedEntry()
 		return state.copy(
-			parachute = d.parachute,
+			parachute = if (entry.supportsParachute) d.parachute else false,
 			siren = d.siren,
-			powerMult = d.powerMult,
+			powerMult = d.powerMult.coerceIn(entry.minPowerMult, entry.maxPowerMult),
 			dropSpeed = d.dropSpeed,
 			dropAltitude = d.dropAltitude,
 			strikeRange = d.strikeRange,
@@ -269,10 +324,11 @@ class TacticalRemotePanel(
 	 * plain right-click with the remote, so no strike is sent from here.
 	 */
 	private fun armAndClose() {
+		val entry = selectedEntry()
 		applyState(state)
 		HoloPanelController.close()
 		Minecraft.getInstance().player?.sendOverlayMessage(
-			Component.literal("Ivy Mike armed — aim and right-click to drop")
+			Component.literal("${entry.displayName} armed — aim and right-click to drop")
 		)
 	}
 }

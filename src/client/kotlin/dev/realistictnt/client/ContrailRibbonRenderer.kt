@@ -24,7 +24,6 @@ import kotlin.math.sqrt
  */
 object ContrailRibbonRenderer {
 	const val LIFE_TICKS: Int = 640
-	private const val ENGINES: Int = 4
 	private const val MAX_RANGE: Double = 1400.0
 	private const val MAX_SAMPLES: Int = LIFE_TICKS + 8
 	private val TEXTURE: Identifier = Identifier.fromNamespaceAndPath(RealisticTnt.MOD_ID, "textures/entity/contrail_ribbon.png")
@@ -33,8 +32,12 @@ object ContrailRibbonRenderer {
 	/** One tick of one engine: centre-line point (the engine's x offset is applied later), the plane's lateral axis. */
 	private class Sample(val x: Double, val y: Double, val z: Double, val tick: Long, val px: Double, val pz: Double)
 
-	private class Trail {
-		val samples: Array<ArrayList<Sample>> = Array(ENGINES) { ArrayList() }
+	private class Trail(
+		val engineX: FloatArray,
+		val pairCentre: FloatArray,
+		val widthScale: Double,
+	) {
+		val samples: Array<ArrayList<Sample>> = Array(engineX.size) { ArrayList() }
 		var lastTick: Long = 0
 	}
 
@@ -45,13 +48,21 @@ object ContrailRibbonRenderer {
 		trails.clear()
 	}
 
-	/** Called every client tick for each live plane with its exhaust centre-line points (one per engine). */
-	fun record(id: UUID, points: Array<DoubleArray>, px: Double, pz: Double) {
-		val trail = trails.getOrPut(id) { Trail() }
+	/** Called every client tick for each live aircraft with its exhaust centre-line points (one per engine). */
+	fun record(
+		id: UUID,
+		points: Array<DoubleArray>,
+		px: Double,
+		pz: Double,
+		engineX: FloatArray = CargoPlaneModel.ENGINE_X,
+		pairCentre: FloatArray = PAIR_CENTRE,
+		widthScale: Double = 1.0,
+	) {
+		val trail = trails.getOrPut(id) { Trail(engineX, pairCentre, widthScale) }
 		trail.lastTick = clock
-		for (e in 0 until ENGINES) {
+		for (e in trail.engineX.indices) {
 			val list = trail.samples[e]
-			val p = points[e]
+			val p = points[e.coerceAtMost(points.lastIndex)]
 			list.add(Sample(p[0], p[1], p[2], clock, px, pz))
 			if (list.size > MAX_SAMPLES) list.removeAt(0)
 		}
@@ -88,7 +99,15 @@ object ContrailRibbonRenderer {
 		pose.pushPose()
 		collector.submitCustomGeometry(pose, RenderTypes.breezeWind(TEXTURE, 0.0f, 0.0f)) { p, vc ->
 			for (trail in snapshot) {
-				for (e in 0 until ENGINES) drawStrip(vc, p, trail.samples[e], e, now, cam.x, cam.y, cam.z)
+				for (e in trail.engineX.indices) {
+					drawStrip(
+						vc, p, trail.samples[e], e,
+						trail.engineX[e].toDouble(),
+						trail.pairCentre[e].toDouble(),
+						trail.widthScale,
+						now, cam.x, cam.y, cam.z,
+					)
+				}
 			}
 		}
 		pose.popPose()
@@ -100,16 +119,27 @@ object ContrailRibbonRenderer {
 	private val hw = DoubleArray(MAX_SAMPLES + 2)
 	private val al = DoubleArray(MAX_SAMPLES + 2)
 
-	private fun drawStrip(vc: VertexConsumer, p: PoseStack.Pose, list: ArrayList<Sample>, e: Int, now: Double, cx: Double, cy: Double, cz: Double) {
+	private fun drawStrip(
+		vc: VertexConsumer,
+		p: PoseStack.Pose,
+		list: ArrayList<Sample>,
+		e: Int,
+		engineX: Double,
+		pairCentre: Double,
+		widthScale: Double,
+		now: Double,
+		cx: Double,
+		cy: Double,
+		cz: Double,
+	) {
 		val n = list.size
 		if (n < 2) return
-		val engineX = CargoPlaneModel.ENGINE_X[e].toDouble()
 		// Build world points oldest to newest.
 		for (i in 0 until n) {
 			val s = list[i]
 			val age = now - s.tick
 			val merge = smooth(30.0, 380.0, age)
-			val lat = engineX + (PAIR_CENTRE[e] - engineX) * merge
+			val lat = engineX + (pairCentre - engineX) * merge
 			val tNorm = (age / LIFE_TICKS).coerceIn(0.0, 1.0)
 			val wob = sin(s.tick * 0.071 + e * 1.9) * 0.9 * tNorm.pow(0.7) + sin(s.tick * 0.19 + e * 4.1) * 0.35 * tNorm
 			val wobY = sin(s.tick * 0.053 + e * 0.7 + 1.3) * 0.7 * tNorm.pow(0.7)
@@ -117,7 +147,7 @@ object ContrailRibbonRenderer {
 			oy[i] = s.y + wobY - 3.5 * smooth(0.0, 1.0, tNorm) // the wake slowly sinks
 			oz[i] = s.z + s.pz * (lat + wob)
 			val width = 1.5 + 9.5 * (1.0 - exp(-age / 170.0))
-			hw[i] = width * 0.5 * 1.45
+			hw[i] = width * 0.5 * 1.45 * widthScale
 			val fadeIn = smooth(2.5, 8.0, age)
 			val fadeOut = 1.0 - smooth(LIFE_TICKS * 0.5, LIFE_TICKS.toDouble(), age)
 			val dens = 0.82 + 0.18 * sin(s.tick * 0.31 + e * 2.3) * sin(s.tick * 0.113 + 0.7)

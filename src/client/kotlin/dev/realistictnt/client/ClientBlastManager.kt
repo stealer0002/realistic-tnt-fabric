@@ -70,6 +70,7 @@ object ClientBlastManager {
 		/** Claude M17: radius the server's destruction has really reached (null until the first sync). */
 		var reportedFront: Double? = null,
 		var lastSyncNanos: Long = bornNanos,
+		var thermobaric: Boolean = false,
 	) {
 		/**
 		 * The server stopped reporting this blast (evicted, or out of reach) while it still reports others.
@@ -281,6 +282,7 @@ object ClientBlastManager {
 			existing.power = payload.power
 			existing.yieldTnt = payload.yieldTnt
 			existing.size = clampedSize
+			existing.thermobaric = payload.thermobaric
 			existing.clock.onServerTicks(payload.ageTicks, now)
 			existing.lastSyncNanos = now
 			syncCloudScarsIfActive(client, payload.dimension, now)
@@ -305,6 +307,7 @@ object ClientBlastManager {
 			bornNanos = now - payload.ageTicks.toLong() * 50_000_000L,
 			ticks = payload.ageTicks,
 			lateTicks = payload.ageTicks,
+			thermobaric = payload.thermobaric,
 		)
 		blast.flashCovered = client.player?.takeIf { it.level().dimension().identifier().toString() == blast.dimension }?.let { dev.realistictnt.WorldOps.hasBlastCover(it, blast.center, optical = true) } ?: false
 		blasts.add(blast)
@@ -846,6 +849,7 @@ object ClientBlastManager {
 					grounded = b.ground != null,
 					flashCovered = b.flashCovered,
 					front = b.visibleFront(now).toFloat(),
+					thermobaric = b.thermobaric,
 				)
 			}
 		return ClientEffectMath.slotsRelative(shown, camX, camY, camZ)

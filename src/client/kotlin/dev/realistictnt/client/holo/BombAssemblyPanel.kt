@@ -17,11 +17,9 @@ import net.minecraft.world.item.ItemStack
 import net.minecraft.world.phys.Vec3
 
 /**
- * Bomb Assembly Table recipes as a floating panel above the table. Each recipe is a card: a header
- * with the output name, one row per ingredient (OK or -- plus have/need), and the ASSEMBLE button on
- * its own line at the bottom right. Ingredient counts come from the player's inventory. In survival,
- * a recipe with missing items shows a disabled "MISSING ITEMS" button. ASSEMBLE sends
- * [AssembleOrdnancePayload].
+ * Bomb Assembly Table recipes as a 2-column floating panel above the table. Each recipe is a card:
+ * a header with the output name, one row per ingredient (OK or -- plus have/need), and the ASSEMBLE
+ * button at the bottom right. `moab` is rendered first so `"assemble:moab"` stays first in region order.
  */
 class BombAssemblyPanel(
 	val tablePos: BlockPos,
@@ -30,15 +28,21 @@ class BombAssemblyPanel(
 ) : HoloPanel("BOMB ASSEMBLY TABLE", origin, facing) {
 
 	private companion object {
-		const val CARD_X = 8
-		const val CARD_W = HoloLayout.WIDTH_PX - 16
+		const val PANEL_W = 476
+		const val PANEL_H = 296
+		const val MARGIN_X = 8
+		const val COL_GAP = 8
+		const val CARD_W = (PANEL_W - MARGIN_X * 2 - COL_GAP) / 2
 		const val CARD_GAP = 6
 		const val CARDS_TOP = 26
 		/** Vertical pitch of ingredient rows inside a card. */
-		const val ROW_PITCH = 12
-		const val BUTTON_W = 110
+		const val ROW_PITCH = 11
+		const val BUTTON_W = 104
 		const val BUTTON_H = 16
 	}
+
+	override val widthPx: Int get() = PANEL_W
+	override val heightPx: Int get() = PANEL_H
 
 	override fun stillValid(level: ClientLevel): Boolean =
 		level.getBlockState(tablePos).block is BombAssemblyBlock
@@ -47,18 +51,34 @@ class BombAssemblyPanel(
 		ui.frame(title)
 		val player = Minecraft.getInstance().player
 		val creative = player?.isCreative == true
-		var y = CARDS_TOP
-		for (recipe in OrdnanceRegistry.ASSEMBLY_RECIPES) {
-			y = card(ui, recipe, player, creative, y) + CARD_GAP
+		val recipes = OrdnanceRegistry.ASSEMBLY_RECIPES
+		var rowTop = CARDS_TOP
+		var idx = 0
+		while (idx < recipes.size) {
+			var rowBottom = rowTop
+			for (col in 0 until 2) {
+				if (idx >= recipes.size) break
+				val cardX = MARGIN_X + col * (CARD_W + COL_GAP)
+				val bottom = card(ui, recipes[idx], player, creative, cardX, rowTop)
+				if (bottom > rowBottom) rowBottom = bottom
+				idx++
+			}
+			rowTop = rowBottom + CARD_GAP
 		}
 	}
 
-	/** Draws one recipe card starting at [top] and returns the y of its bottom edge. */
-	private fun card(ui: HoloUi, recipe: AssemblyRecipe, player: LocalPlayer?, creative: Boolean, top: Int): Int {
+	/** Draws one recipe card at ([cardX], [top]) and returns the y of its bottom edge. */
+	private fun card(
+		ui: HoloUi,
+		recipe: AssemblyRecipe,
+		player: LocalPlayer?,
+		creative: Boolean,
+		cardX: Int,
+		top: Int,
+	): Int {
 		val inv = player?.inventory
 		val n = recipe.ingredients.size
-		// Header (17 px), n rows on ROW_PITCH, a 4 px gap, the button row (16 px), 4 px bottom pad.
-		val h = 17 + ROW_PITCH * n + 4 + BUTTON_H + 4
+		val h = 16 + ROW_PITCH * n + 4 + BUTTON_H + 4
 
 		var allMet = true
 		val lines = recipe.ingredients.map { ing ->
@@ -79,21 +99,21 @@ class BombAssemblyPanel(
 			Triple(name, "$have/${ing.count}", met)
 		}
 
-		ui.fill(CARD_X, top, CARD_W, h, HoloColors.CARD_BG)
-		ui.frameRect(CARD_X, top, CARD_W, h, 1, if (allMet) HoloColors.GREEN else HoloColors.EDGE)
+		ui.fill(cardX, top, CARD_W, h, HoloColors.CARD_BG)
+		ui.frameRect(cardX, top, CARD_W, h, 1, if (allMet) HoloColors.GREEN else HoloColors.EDGE)
 
 		val title = Component.translatable(recipe.titleKey).string
-		ui.text(CARD_X + 8, top + 5, ui.ellipsize(title, CARD_W - 16), HoloColors.AMBER)
+		ui.text(cardX + 6, top + 4, ui.ellipsize(title, CARD_W - 12), HoloColors.AMBER)
 
-		var rowY = top + 17
+		var rowY = top + 16
 		for ((name, counts, met) in lines) {
 			// Status is a word as well as a colour: OK when enough, -- when short.
 			val symbol = if (met) "OK" else "--"
 			val symbolColor = if (met) HoloColors.GREEN else HoloColors.RED
-			ui.text(CARD_X + 8, rowY, symbol, symbolColor)
-			ui.text(CARD_X + CARD_W - 8, rowY, counts, symbolColor, HoloUi.Align.RIGHT)
-			val nameMax = CARD_W - 32 - ui.width(counts) - 10
-			ui.text(CARD_X + 30, rowY, ui.ellipsize(name, nameMax), HoloColors.TEXT)
+			ui.text(cardX + 6, rowY, symbol, symbolColor)
+			ui.text(cardX + CARD_W - 6, rowY, counts, symbolColor, HoloUi.Align.RIGHT)
+			val nameMax = CARD_W - 28 - ui.width(counts) - 10
+			ui.text(cardX + 26, rowY, ui.ellipsize(name, nameMax), HoloColors.TEXT)
 			rowY += ROW_PITCH
 		}
 
@@ -102,7 +122,7 @@ class BombAssemblyPanel(
 		val label = if (enabled) "ASSEMBLE" else "MISSING ITEMS"
 		val recipeId = recipe.id
 		ui.button(
-			CARD_X + CARD_W - 8 - BUTTON_W, top + h - 4 - BUTTON_H, BUTTON_W, BUTTON_H,
+			cardX + CARD_W - 6 - BUTTON_W, top + h - 4 - BUTTON_H, BUTTON_W, BUTTON_H,
 			label, HoloColors.BTN_ORANGE, enabled, id = "assemble:$recipeId",
 		) {
 			ClientPlayNetworking.send(AssembleOrdnancePayload(tablePos, recipeId))

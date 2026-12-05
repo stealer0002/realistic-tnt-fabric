@@ -104,7 +104,7 @@ class HoloHit(val x: Float, val y: Float, val distance: Float)
  * Each frame [build] is called to draw the panel and register its clickable regions. Regions are
  * registered in draw order, so a later region wins a hit test over an earlier one.
  */
-abstract class HoloPanel(val title: String, val origin: Vec3, facing: Vec3) {
+abstract class HoloPanel(open val title: String, val origin: Vec3, facing: Vec3) {
 	val normal: Vec3 = Vec3(facing.x, 0.0, facing.z).normalize()
 	private val yaw: Float = atan2(normal.x, normal.z).toFloat()
 

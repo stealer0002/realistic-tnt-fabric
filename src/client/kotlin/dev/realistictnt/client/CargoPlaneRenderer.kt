@@ -1,26 +1,30 @@
 package dev.realistictnt.client
 
 import com.mojang.blaze3d.vertex.PoseStack
+import com.mojang.blaze3d.vertex.VertexConsumer
 import com.mojang.math.Axis
 import dev.realistictnt.CargoPlaneEntity
+import dev.realistictnt.RealisticTnt
+import dev.realistictnt.core.OrdnanceRegistry
 import net.minecraft.client.renderer.SubmitNodeCollector
 import net.minecraft.client.renderer.entity.EntityRenderer
 import net.minecraft.client.renderer.entity.EntityRendererProvider
 import net.minecraft.client.renderer.entity.state.EntityRenderState
-import net.minecraft.client.renderer.state.level.CameraRenderState
-import com.mojang.blaze3d.vertex.VertexConsumer
 import net.minecraft.client.renderer.rendertype.RenderTypes
+import net.minecraft.client.renderer.state.level.CameraRenderState
 import net.minecraft.client.renderer.texture.OverlayTexture
+import net.minecraft.resources.Identifier
 import net.minecraft.world.phys.AABB
 
 class CargoPlaneRenderState : EntityRenderState() {
 	var yawDeg: Float = 0.0f
 	var rampOpen: Float = 0.0f
+	var texture: Identifier = CargoPlaneModel.TEXTURE
 }
 
 /**
- * Draws the MC-130 model. The model is in metres, so the pose stack is scaled by 16 to turn
- * those units into blocks (ModelPart divides by 16 for pixel units).
+ * Draws the C-130 model (USAF MC-130 or FAB C-130 depending on [CargoPlaneEntity.ordnanceId]).
+ * The model is in metres, so the pose stack is scaled by 4 to turn model units into blocks.
  */
 class CargoPlaneRenderer(context: EntityRendererProvider.Context) :
 	EntityRenderer<CargoPlaneEntity, CargoPlaneRenderState>(context) {
@@ -41,6 +45,7 @@ class CargoPlaneRenderer(context: EntityRendererProvider.Context) :
 		super.extractRenderState(entity, state, partialTick)
 		state.yawDeg = entity.planeYaw()
 		state.rampOpen = entity.rampOpen()
+		state.texture = if (entity.ordnanceId() == OrdnanceRegistry.TROCANO.id) FAB_TEXTURE else CargoPlaneModel.TEXTURE
 		state.ageInTicks = entity.tickCount + partialTick
 	}
 
@@ -61,7 +66,7 @@ class CargoPlaneRenderer(context: EntityRendererProvider.Context) :
 			model,
 			state,
 			poseStack,
-			model.renderType(CargoPlaneModel.TEXTURE),
+			model.renderType(state.texture),
 			state.lightCoords,
 			OverlayTexture.NO_OVERLAY,
 			state.outlineColor,
@@ -80,7 +85,7 @@ class CargoPlaneRenderer(context: EntityRendererProvider.Context) :
 		val v0 = CargoPlaneModel.DISC_V / 512.0f
 		val v1 = (CargoPlaneModel.DISC_V + CargoPlaneModel.DISC_SIZE) / 512.0f
 		val light = state.lightCoords
-		collector.submitCustomGeometry(poseStack, RenderTypes.entityTranslucent(CargoPlaneModel.TEXTURE)) { p, vc ->
+		collector.submitCustomGeometry(poseStack, RenderTypes.entityTranslucent(state.texture)) { p, vc ->
 			for (ex in CargoPlaneModel.ENGINE_X) {
 				val y = CargoPlaneModel.ENGINE_Y
 				val z = CargoPlaneModel.PROP_Z + 0.15f
@@ -99,5 +104,10 @@ class CargoPlaneRenderer(context: EntityRendererProvider.Context) :
 			.setOverlay(OverlayTexture.NO_OVERLAY)
 			.setLight(light)
 			.setNormal(p, 0f, 0f, 1f)
+	}
+
+	companion object {
+		private val FAB_TEXTURE: Identifier =
+			Identifier.fromNamespaceAndPath(RealisticTnt.MOD_ID, "textures/entity/cargo_plane_fab.png")
 	}
 }

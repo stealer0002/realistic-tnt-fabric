@@ -2,30 +2,38 @@ package dev.realistictnt.client
 
 import dev.realistictnt.CargoPlaneEntity
 import dev.realistictnt.ModSoundEvents
+import dev.realistictnt.StukaEntity
+import dev.realistictnt.Tu16BomberEntity
+import dev.realistictnt.core.DiveBombDelivery
+import dev.realistictnt.core.OrdnanceRegistry
+import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderEvents
 import net.minecraft.client.Minecraft
 import net.minecraft.client.multiplayer.ClientLevel
 import net.minecraft.client.resources.sounds.AbstractTickableSoundInstance
 import net.minecraft.client.resources.sounds.SoundInstance
-import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderEvents
 import net.minecraft.sounds.SoundSource
 import net.minecraft.util.RandomSource
+import net.minecraft.world.entity.Entity
 import java.util.UUID
 import kotlin.math.cos
 import kotlin.math.sin
 
 /**
- * Client-only MC-130 look and sound: samples the engine exhausts for the continuous contrail
- * ribbons (see [ContrailRibbonRenderer]) and runs the looping turboprop drone. Driven by the
- * client tick, so nothing here runs on a dedicated server.
+ * Client-only aircraft look and sound: samples engine exhausts for continuous contrail ribbons
+ * (see [ContrailRibbonRenderer]) and runs looping engine drones for [CargoPlaneEntity],
+ * [Tu16BomberEntity], and [StukaEntity], plus the dive-modulated Jericho trumpet siren on [StukaEntity].
  */
 object CargoPlaneEffects {
-	/** Contrails are only recorded while the player is within this distance of the plane. */
+	/** Contrails are only recorded while the player is within this distance of the aircraft. */
 	private const val CONTRAIL_RANGE: Double = 900.0
 
-	/** Exhaust position behind the nacelles, in plane metres (z is along the fuselage). */
-	private const val EXHAUST_Z: Double = -0.6
+	/** Exhaust position behind the MC-130 nacelles, in plane metres (z is along the fuselage). */
+	private const val CARGO_EXHAUST_Z: Double = -0.6
+	private const val STUKA_WAKE_Z: Double = -5.0
+	private val STUKA_ENGINE_X: FloatArray = floatArrayOf(0.0f)
 
-	private val drones: MutableMap<UUID, CargoDrone> = HashMap()
+	private val drones: MutableMap<UUID, AircraftDrone> = HashMap()
+	private val jerichos: MutableMap<UUID, JerichoSirenSound> = HashMap()
 	private var lastLevel: ClientLevel? = null
 
 	init {
@@ -38,33 +46,132 @@ object CargoPlaneEffects {
 			lastLevel = level
 			ContrailRibbonRenderer.clear()
 			drones.clear()
+			jerichos.clear()
 		}
 		if (level == null) return
 		val player = client.player ?: return
 		ContrailRibbonRenderer.tick()
-		val alive = HashSet<UUID>()
+		val aliveDrones = HashSet<UUID>()
+		val aliveJerichos = HashSet<UUID>()
+
 		for (entity in level.entitiesForRendering()) {
-			if (entity !is CargoPlaneEntity || entity.isRemoved) continue
-			alive.add(entity.uuid)
-			if (!drones.containsKey(entity.uuid)) {
-				val drone = CargoDrone(entity)
-				drones[entity.uuid] = drone
-				client.soundManager.queueTickingSound(drone)
+			if (entity.isRemoved) continue
+			when (entity) {
+				is CargoPlaneEntity -> {
+					aliveDrones.add(entity.uuid)
+					val pitch = OrdnanceRegistry.resolveOrDefault(entity.ordnanceId()).sounds.enginePitch
+					ensureDrone(client, entity, pitch)
+					if (player.distanceToSqr(entity) <= CONTRAIL_RANGE * CONTRAIL_RANGE) {
+						recordLevelContrail(
+							entity = entity,
+							yawDeg = entity.planeYaw(),
+							exhaustZ = CARGO_EXHAUST_Z,
+							engineY = CargoPlaneModel.ENGINE_Y.toDouble(),
+							engineX = CargoPlaneModel.ENGINE_X,
+						)
+					}
+				}
+				is Tu16BomberEntity -> {
+					aliveDrones.add(entity.uuid)
+					ensureDrone(client, entity, OrdnanceRegistry.RDS37.sounds.enginePitch)
+					if (player.distanceToSqr(entity) <= CONTRAIL_RANGE * CONTRAIL_RANGE) {
+						recordLevelContrail(
+							entity = entity,
+							yawDeg = entity.planeYaw(),
+							exhaustZ = Tu16Model.EXHAUST_Z.toDouble(),
+							engineY = Tu16Model.ENGINE_Y.toDouble(),
+							engineX = Tu16Model.ENGINE_X,
+							pairCentre = Tu16Model.ENGINE_X,
+							widthScale = 0.85,
+						)
+					}
+				}
+				is StukaEntity -> {
+					aliveDrones.add(entity.uuid)
+					ensureDrone(client, entity, OrdnanceRegistry.SC500.sounds.enginePitch)
+					val phase = entity.phase()
+					val sirenActive = entity.sirenEnabled() && (
+						phase == StukaEntity.Phase.ROLL_IN ||
+							phase == StukaEntity.Phase.DIVE ||
+							phase == StukaEntity.Phase.PULL_OUT
+						)
+					if (sirenActive) {
+						aliveJerichos.add(entity.uuid)
+						if (!jerichos.containsKey(entity.uuid)) {
+							val siren = JerichoSirenSound(entity)
+							jerichos[entity.uuid] = siren
+							client.soundManager.queueTickingSound(siren)
+						}
+					}
+					if (player.distanceToSqr(entity) <= CONTRAIL_RANGE * CONTRAIL_RANGE) {
+						val yaw = Math.toRadians(entity.planeYaw().toDouble())
+						val pitchRad = Math.toRadians(entity.pitchDeg().toDouble())
+						val sinY = sin(yaw)
+						val cosY = cos(yaw)
+						val cosP = cos(pitchRad)
+						val sinP = sin(pitchRad)
+						// Forward vector is (-sinY * cosP, -sinP, cosY * cosP) where pitchDeg > 0 is nose-down.
+						val centre = doubleArrayOf(
+							entity.x - STUKA_WAKE_Z * sinY * cosP,
+							entity.y + StukaModel.ENGINE_Y - STUKA_WAKE_Z * sinP,
+							entity.z + STUKA_WAKE_Z * cosY * cosP,
+						)
+						ContrailRibbonRenderer.record(
+							entity.uuid,
+							arrayOf(centre),
+							cosY,
+							sinY,
+							STUKA_ENGINE_X,
+							STUKA_ENGINE_X,
+							widthScale = 0.35,
+						)
+					}
+				}
 			}
-			if (player.distanceToSqr(entity) > CONTRAIL_RANGE * CONTRAIL_RANGE) continue
-			val yaw = Math.toRadians(entity.planeYaw().toDouble())
-			val sinY = sin(yaw)
-			val cosY = cos(yaw)
-			// Model to world: lateral axis (cos, sin), forward axis (-sin, cos).
-			val centre = doubleArrayOf(entity.x - EXHAUST_Z * sinY, entity.y + CargoPlaneModel.ENGINE_Y, entity.z + EXHAUST_Z * cosY)
-			val points = Array(CargoPlaneModel.ENGINE_X.size) { centre }
-			ContrailRibbonRenderer.record(entity.uuid, points, cosY, sinY)
 		}
-		drones.keys.retainAll(alive)
+		drones.keys.retainAll(aliveDrones)
+		jerichos.keys.retainAll(aliveJerichos)
 	}
 
-	/** The turboprop drone follows its plane and stops on its own once the plane is removed. */
-	private class CargoDrone(private val plane: CargoPlaneEntity) : AbstractTickableSoundInstance(
+	private fun ensureDrone(client: Minecraft, entity: Entity, enginePitch: Float) {
+		if (!drones.containsKey(entity.uuid)) {
+			val drone = AircraftDrone(entity, enginePitch)
+			drones[entity.uuid] = drone
+			client.soundManager.queueTickingSound(drone)
+		}
+	}
+
+	private fun recordLevelContrail(
+		entity: Entity,
+		yawDeg: Float,
+		exhaustZ: Double,
+		engineY: Double,
+		engineX: FloatArray,
+		pairCentre: FloatArray? = null,
+		widthScale: Double = 1.0,
+	) {
+		val yaw = Math.toRadians(yawDeg.toDouble())
+		val sinY = sin(yaw)
+		val cosY = cos(yaw)
+		// Model to world: lateral axis (cos, sin), forward axis (-sin, cos).
+		val centre = doubleArrayOf(
+			entity.x - exhaustZ * sinY,
+			entity.y + engineY,
+			entity.z + exhaustZ * cosY,
+		)
+		val points = Array(engineX.size) { centre }
+		if (pairCentre != null) {
+			ContrailRibbonRenderer.record(entity.uuid, points, cosY, sinY, engineX, pairCentre, widthScale)
+		} else {
+			ContrailRibbonRenderer.record(entity.uuid, points, cosY, sinY)
+		}
+	}
+
+	/** Looping engine drone following its aircraft until the aircraft is removed. */
+	private class AircraftDrone(
+		private val aircraft: Entity,
+		enginePitch: Float,
+	) : AbstractTickableSoundInstance(
 		ModSoundEvents.CARGO_DRONE,
 		SoundSource.AMBIENT,
 		RandomSource.create(),
@@ -73,22 +180,65 @@ object CargoPlaneEffects {
 			looping = true
 			delay = 0
 			volume = 0.9f
-			pitch = 1.0f
+			pitch = enginePitch.coerceIn(0.5f, 2.0f)
 			relative = false
 			attenuation = SoundInstance.Attenuation.LINEAR
-			x = plane.x
-			y = plane.y
-			z = plane.z
+			x = aircraft.x
+			y = aircraft.y
+			z = aircraft.z
 		}
 
 		override fun tick() {
-			if (plane.isRemoved) {
+			if (aircraft.isRemoved) {
 				stop()
 				return
 			}
-			x = plane.x
-			y = plane.y
-			z = plane.z
+			x = aircraft.x
+			y = aircraft.y
+			z = aircraft.z
+		}
+	}
+
+	/**
+	 * Looping Stuka Jericho trumpet siren during [StukaEntity.Phase.ROLL_IN], [StukaEntity.Phase.DIVE],
+	 * and [StukaEntity.Phase.PULL_OUT], modulated smoothly by [DiveBombDelivery.jerichoPitch] and
+	 * [DiveBombDelivery.jerichoVolume].
+	 */
+	private class JerichoSirenSound(private val stuka: StukaEntity) : AbstractTickableSoundInstance(
+		ModSoundEvents.STUKA_JERICHO,
+		SoundSource.HOSTILE,
+		RandomSource.create(),
+	) {
+		init {
+			looping = true
+			delay = 0
+			relative = false
+			attenuation = SoundInstance.Attenuation.LINEAR
+			updateFromStuka()
+		}
+
+		override fun tick() {
+			val phase = stuka.phase()
+			if (stuka.isRemoved ||
+				!stuka.sirenEnabled() ||
+				phase == StukaEntity.Phase.APPROACH ||
+				phase == StukaEntity.Phase.DEPARTING
+			) {
+				stop()
+				return
+			}
+			updateFromStuka()
+		}
+
+		private fun updateFromStuka() {
+			x = stuka.x
+			y = stuka.y
+			z = stuka.z
+			val phase = stuka.phase()
+			val spd = stuka.speed().toDouble()
+			val inDive = phase == StukaEntity.Phase.ROLL_IN || phase == StukaEntity.Phase.DIVE
+			pitch = DiveBombDelivery.jerichoPitch(spd)
+			volume = DiveBombDelivery.jerichoVolume(spd, inDive)
 		}
 	}
 }
