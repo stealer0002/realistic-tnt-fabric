@@ -44,6 +44,16 @@ class OrdnanceSpecTest {
 	}
 
 	@Test
+	fun everyOrdnanceCountryHasAnAnthem() {
+		for (entry in OrdnanceRegistry.ALL) {
+			assertNotNull(CountryAnthems.soundIdFor(entry.country), "no anthem for ${entry.id} (${entry.country})")
+		}
+		assertEquals("US", OrdnanceRegistry.MOAB.country)
+		assertEquals("realistic_tnt:anthem.us", CountryAnthems.soundIdFor("US"))
+		assertNull(CountryAnthems.soundIdFor("XX"))
+	}
+
+	@Test
 	fun effectiveYieldScalesAndClamps() {
 		assertEquals(3200.0f, OrdnanceSpec.effectiveYield(3200.0f, 1.0f))
 		assertEquals(1600.0f, OrdnanceSpec.effectiveYield(3200.0f, 0.1f))

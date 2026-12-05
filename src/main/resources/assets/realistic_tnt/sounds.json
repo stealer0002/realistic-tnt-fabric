@@ -144,5 +144,14 @@
         "attenuation_distance": 300
       }
     ]
+  },
+  "anthem.us": {
+    "subtitle": "subtitles.realistic_tnt.anthem.us",
+    "sounds": [
+      {
+        "name": "realistic_tnt:anthem/us",
+        "stream": true
+      }
+    ]
   }
 }

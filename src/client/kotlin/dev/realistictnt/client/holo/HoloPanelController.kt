@@ -24,7 +24,12 @@ object HoloPanelController {
 	val current: HoloPanel?
 		get() = active
 
+	/**
+	 * Closes the open panel, if any. Every close path goes through here (the [X] button, the K key,
+	 * LAUNCH, a replaced panel, death, leaving the level, disconnect), so the anthem stops here too.
+	 */
 	fun close() {
+		AnthemPlayer.stop()
 		val panel = active ?: return
 		active = null
 		openedLevel = null
@@ -35,6 +40,7 @@ object HoloPanelController {
 		close()
 		active = panel
 		openedLevel = client.level
+		panel.onOpen()
 	}
 
 	/** Shift+Right-click with the remote, sent by the server. */

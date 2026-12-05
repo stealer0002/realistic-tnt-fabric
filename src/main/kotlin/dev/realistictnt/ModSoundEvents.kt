@@ -4,6 +4,7 @@ import net.minecraft.core.Registry
 import net.minecraft.core.registries.BuiltInRegistries
 import net.minecraft.resources.Identifier
 import net.minecraft.sounds.SoundEvent
+import dev.realistictnt.core.CountryAnthems
 
 object ModSoundEvents {
 	private val ALL_EVENTS = listOf(
@@ -51,5 +52,18 @@ object ModSoundEvents {
 		}
 		Registry.register(BuiltInRegistries.SOUND_EVENT, MOAB_SIREN_ID, MOAB_SIREN)
 		Registry.register(BuiltInRegistries.SOUND_EVENT, CARGO_DRONE_ID, CARGO_DRONE)
+		// National anthems (anthem.us, ...): one event per country in CountryAnthems. Non-positional
+		// and streamed, so the variable-range event is used; the client plays it with relative = true.
+		for (soundId in CountryAnthems.BY_COUNTRY.values) {
+			val id = Identifier.fromNamespaceAndPath(RealisticTnt.MOD_ID, soundId.substringAfter(':'))
+			val event = SoundEvent.createVariableRangeEvent(id)
+			Registry.register(BuiltInRegistries.SOUND_EVENT, id, event)
+			anthemEvents[soundId] = event
+		}
 	}
+
+	private val anthemEvents = HashMap<String, SoundEvent>()
+
+	/** Registered anthem event for a sound id from [CountryAnthems] (for example "realistic_tnt:anthem.us"), or null. */
+	fun anthemEvent(soundId: String): SoundEvent? = anthemEvents[soundId]
 }

@@ -11,6 +11,8 @@ data class OrdnanceEntry(
 	val baseYield: Float,
 	val warningBadge: Boolean,
 	val defaultKeyLabel: String,
+	/** ISO 3166-1 alpha-2 code of the country that owns the device. Selects its national anthem (see [CountryAnthems]). */
+	val country: String,
 )
 
 /**
@@ -53,6 +55,7 @@ object OrdnanceRegistry {
 		baseYield = OrdnanceSpec.MOAB_BASE_YIELD,
 		warningBadge = true,
 		defaultKeyLabel = "K",
+		country = "US",
 	)
 
 	val ALL: List<OrdnanceEntry> = listOf(

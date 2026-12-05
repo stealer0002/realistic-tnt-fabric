@@ -181,6 +181,7 @@ Everything lives in `config/realistic_tnt.conf` as `KEY = value` lines.
 | `TSUNAMI_MAX_HEIGHT` | `18` | Wave height cap, in blocks |
 | `TSUNAMI_FLOOD` | `true` | Coastal flooding and basin filling |
 | `TSUNAMI_SHADER` | `true` | Foamy crest shader on the waves |
+| `ANTHEM` | `true` | Plays the bomb's national anthem while the Tactical Remote menu is open |
 | `DEFERRED_CHUNKS` | `true` | Finish craters in chunks that load later |
 | `HOLD_CHUNKS` | `16` | Max radius, in chunks, kept loaded around a lit blast |
 

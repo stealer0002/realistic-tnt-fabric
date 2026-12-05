@@ -27,6 +27,8 @@ data class Tuning(
 	val tsunamiMaxHeight: Int = BlastConstants.TSUNAMI_MAX_HEIGHT,
 	val tsunamiFlood: Boolean = BlastConstants.DEFAULT_TSUNAMI_FLOOD,
 	val tsunamiShader: Boolean = BlastConstants.DEFAULT_TSUNAMI_SHADER,
+	/** Plays the bomb's national anthem while the Tactical Remote menu is open. */
+	val anthem: Boolean = true,
 )
 
 object BlastConfig {
@@ -111,6 +113,7 @@ object BlastConfig {
 		"TSUNAMI_MAX_HEIGHT" -> value.toIntOrNull()?.takeIf { it in 2..64 }?.let { config.copy(tsunamiMaxHeight = it) }
 		"TSUNAMI_FLOOD" -> value.toBooleanStrictOrNull()?.let { config.copy(tsunamiFlood = it) }
 		"TSUNAMI_SHADER" -> value.toBooleanStrictOrNull()?.let { config.copy(tsunamiShader = it) }
+		"ANTHEM" -> value.toBooleanStrictOrNull()?.let { config.copy(anthem = it) }
 		// Claude M18: the volumetric weather clouds were removed; old config files keep loading quietly.
 		"VOLUMETRIC_CLOUDS", "CLOUD_PUSH_MIN_YIELD" -> config
 		else -> null

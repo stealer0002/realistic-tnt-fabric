@@ -2,6 +2,7 @@ package dev.realistictnt.client.holo
 
 import dev.realistictnt.SaveTacticalRemotePayload
 import dev.realistictnt.TacticalRemoteItem
+import dev.realistictnt.core.OrdnanceRegistry
 import dev.realistictnt.core.TacticalRemoteState
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking
 import net.minecraft.client.Minecraft
@@ -78,9 +79,18 @@ class TacticalRemotePanel(
 		private set
 	private var resetDeadline: Long = 0L
 
+	override fun onOpen() {
+		AnthemPlayer.ensure(anthemCountry())
+	}
+
 	override fun onTick() {
 		if (resetArmed && tick > resetDeadline) resetArmed = false
+		// Follows the selected bomb: switches anthems when the country changes, and is a no-op otherwise.
+		AnthemPlayer.ensure(anthemCountry())
 	}
+
+	/** The selected ordnance's country decides the anthem. Unknown ids fall back to the default bomb. */
+	override fun anthemCountry(): String? = OrdnanceRegistry.resolveOrDefault(state.selectedId).country
 
 	override fun build(ui: HoloUi) {
 		ui.frame(title)
