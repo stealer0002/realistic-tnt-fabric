@@ -272,7 +272,10 @@ object ClientBlastManager {
 
 	fun onBlastSpawn(client: Minecraft, payload: BlastSpawnPayload) {
 		val now = currentNanos(client.isPaused)
-		val clampedSize = if (payload.size.isFinite()) min(payload.size, BlastMath.maxVisualSize()) else 0.0f
+		// The server's size drives its shock, so the ring must use the same value. Only reject unusable
+		// sizes and cap at the absolute limit; the client's own visual config must not change it.
+		if (!payload.size.isFinite() || payload.size <= 0.0f) return
+		val clampedSize = min(payload.size, BlastMath.absoluteMaxVisualSize())
 		val existing = blasts.firstOrNull { it.id == payload.blastId && it.dimension == payload.dimension }
 		if (existing != null) {
 			existing.power = payload.power

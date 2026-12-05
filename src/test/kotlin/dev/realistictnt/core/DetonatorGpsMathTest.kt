@@ -8,6 +8,21 @@ import kotlin.test.assertTrue
 
 class DetonatorGpsMathTest {
 	@Test
+	fun staleIvyMikeLinkRefreshesToCurrentYield() {
+		// Links made by older versions stored 11000 for the Ivy Mike; the refresh must store the current yield.
+		assertNull(DetonatorGpsMath.refreshedMoabWorth("minecraft:tnt"))
+		assertNull(DetonatorGpsMath.refreshedMoabWorth("realistic_tnt:tnt_x10"))
+		assertEquals(10_400_000_000L, DetonatorGpsMath.refreshedMoabWorth(DetonatorGpsMath.MOAB_BLOCK_NAME))
+
+		val links = DetonatorLinks()
+		links.toggle("minecraft:overworld", Int3(0, 64, 0), 11_000L)
+		val refreshed = DetonatorGpsMath.refreshedMoabWorth(DetonatorGpsMath.MOAB_BLOCK_NAME)!!
+		assertTrue(links.setWorth("minecraft:overworld", Int3(0, 64, 0), refreshed))
+		assertEquals(10_400_000_000L, links.worthOf("minecraft:overworld", Int3(0, 64, 0)))
+		assertFalse(links.setWorth("minecraft:overworld", Int3(0, 64, 0), refreshed))
+	}
+
+	@Test
 	fun idleAndOtherDimensionStates() {
 		val links = DetonatorLinks()
 		assertEquals(
@@ -240,7 +255,8 @@ class DetonatorGpsMathTest {
 		links.toggle("minecraft:overworld", Int3(0, 64, 0), BlastConstants.COMMAND_MAX_YIELD)
 		val inside = DetonatorGpsMath.assessDanger(links, "minecraft:overworld", 400.5, 64.5, 0.5)
 		assertEquals(DetonatorGpsMath.DANGER_LETHAL, inside.tier)
-		assertEquals(BlastConstants.COMMAND_MAX_YIELD, inside.combinedYield)
+		// Float yields carry MAX_YIELD (5.0e10f) as 49,999,998,976 kg, so allow 1 Mt of slack here.
+		assertTrue(kotlin.math.abs(BlastConstants.COMMAND_MAX_YIELD - inside.combinedYield) <= 1_000_000L)
 		assertTrue(inside.estimatedDamage.isFinite() && inside.extraDistForSafe.isFinite())
 		assertTrue(inside.extraDistForSafe > 100.0)
 

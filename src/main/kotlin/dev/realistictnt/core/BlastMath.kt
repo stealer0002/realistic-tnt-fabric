@@ -206,6 +206,10 @@ object BlastMath {
 	fun maxVisualSize(tuning: Tuning = BlastConfig.get()): Float =
 		tuning.visualMaxRadius.toFloat() / SHOCK_RANGE_FACTOR
 
+	/** Upper bound for any visual size the client accepts from the server, whatever its own config. */
+	fun absoluteMaxVisualSize(): Float =
+		BlastConstants.ABSOLUTE_VISUAL_MAX_RADIUS.toFloat() / SHOCK_RANGE_FACTOR
+
 	fun visualSize(yieldTnt: Float, tuning: Tuning = BlastConfig.get()): Float =
 		min(rawVisualSize(yieldTnt), maxVisualSize(tuning))
 
@@ -290,6 +294,16 @@ object BlastMath {
 		val raw = BlastConstants.CRATER * cbrt(yieldTnt.toDouble())
 		val floored = if (yieldTnt >= 1.0f) max(raw, BlastConstants.MIN_CRATER_RADIUS) else raw
 		return min(floored, tuning.craterMaxRadius.toDouble())
+	}
+
+	/**
+	 * Crater scale the tsunami used in 0.1.3 (4.5 * cbrt(Y), no floor or cap). The tsunami keeps this
+	 * so its water sampling ring and wave start radius match the 0.1.3 wave geometry, unlike the
+	 * 0.1.4 crater above, which is rescaled for the realistic crater.
+	 */
+	fun legacyTsunamiCraterRadius(yieldTnt: Float): Double {
+		if (yieldTnt <= 0.0f) return 0.0
+		return BlastConstants.LEGACY_TSUNAMI_CRATER * cbrt(yieldTnt.toDouble())
 	}
 
 	fun rimReach(yieldTnt: Float, tuning: Tuning = BlastConfig.get()): Double =
@@ -1223,22 +1237,22 @@ object BlastMath {
 		val yieldTnt = min(mass.toFloat(), BlastConstants.MAX_YIELD)
 		val size = visualSize(yieldTnt, tuning)
 		val reach = destructionShockRange(yieldTnt, size, ShockProfile.STANDARD, tuning).roundToLong()
-		return "${grouped(mass)} TNT: explodes in $secs s, reach ${grouped(reach)} blocks"
+		return "${formatYield(mass)}: explodes in $secs s, reach ${grouped(reach)} blocks"
 	}
 
 	fun wentOffText(mass: Long, dist: Double, tuning: Tuning = BlastConfig.get()): String {
 		val yieldTnt = min(mass.toFloat(), BlastConstants.MAX_YIELD)
 		val size = visualSize(yieldTnt, tuning)
 		val reach = destructionShockRange(yieldTnt, size, ShockProfile.STANDARD, tuning)
-		val massStr = grouped(mass)
+		val massStr = formatYield(mass)
 		if (dist > reach) {
-			return "$massStr TNT went off! You are out of its reach (${grouped(reach.roundToLong())} blocks)"
+			return "$massStr went off! You are out of its reach (${grouped(reach.roundToLong())} blocks)"
 		}
 		val secs = ceil(dist / shockSpeed(size).toDouble()).toLong()
 		return if (secs <= 0L) {
-			"$massStr TNT went off!"
+			"$massStr went off!"
 		} else {
-			"$massStr TNT went off! The shockwave reaches you in $secs s"
+			"$massStr went off! The shockwave reaches you in $secs s"
 		}
 	}
 }

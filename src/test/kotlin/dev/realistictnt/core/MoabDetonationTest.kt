@@ -26,7 +26,9 @@ class MoabDetonationTest {
 		assertTrue(strong.airburst)
 
 		val ivyOverdrive = OrdnanceSpec.detonationPlan(OrdnanceSpec.MOAB_BASE_YIELD, 4.0f)
-		assertEquals(BlastConstants.MAX_YIELD, ivyOverdrive.yieldTnt)
+		// x4.0 is 41.6 Mt, below MAX_YIELD (5e10), so the overdrive is not capped.
+		assertEquals(OrdnanceSpec.MOAB_BASE_YIELD * 4.0f, ivyOverdrive.yieldTnt)
+		assertEquals(4.16e10f, ivyOverdrive.yieldTnt, 1f)
 		assertEquals(250.0f, ivyOverdrive.radius)
 		assertTrue(ivyOverdrive.airburst)
 	}

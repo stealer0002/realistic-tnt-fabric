@@ -17,6 +17,9 @@ import kotlin.math.max
  * antenna LED's real-time lethality calculation and showing distance, estimated damage, and retreat meters.
  */
 object DetonatorHud : HudElement {
+	// Client-side estimate: no server blast size is sent for a linked detonator, so the lethality numbers use
+	// this client's own BlastConfig. If the server's config differs, the HUD can disagree with the real blast.
+
 	val ID: Identifier = Identifier.fromNamespaceAndPath(RealisticTnt.MOD_ID, "detonator_hud")
 
 	override fun extractRenderState(gui: GuiGraphicsExtractor, deltaTracker: DeltaTracker) {

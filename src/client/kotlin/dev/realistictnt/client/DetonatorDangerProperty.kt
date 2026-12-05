@@ -17,6 +17,9 @@ import net.minecraft.world.item.ItemStack
 /**
  * Item model property driving the remote detonator's safety-distance antenna LED color
  * (`red` = lethal, `yellow` = damage+impact, `green` = safe seismic shake).
+ *
+ * Client-side estimate: no server blast size is sent for a linked detonator, so the distances use this
+ * client's own BlastConfig. If the server's config differs, the LED can disagree with the real blast.
  */
 class DetonatorDangerProperty : RangeSelectItemModelProperty {
 	override fun get(

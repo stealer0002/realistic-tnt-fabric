@@ -124,7 +124,7 @@ object TsunamiEngine {
 		val depthHits = IntArray(sectors)
 		val sectorWaterStartR = DoubleArray(sectors) { Double.POSITIVE_INFINITY }
 		val seaHistogram = HashMap<Int, Int>()
-		val craterR = BlastMath.craterRadius(blast.yieldTnt)
+		val craterR = BlastMath.legacyTsunamiCraterRadius(blast.yieldTnt)
 		val minSampleR = max(3.0, craterR * 0.6)
 		val maxSampleR = max(20.0, craterR * 1.35).coerceAtMost(56.0)
 		val sampleSteps = 7
@@ -280,7 +280,7 @@ object TsunamiEngine {
 		wave.speedPerTick = TsunamiMath.waveSpeed(blast.yieldTnt) / 20.0
 		wave.travelDist = TsunamiMath.travelDistance(blast.yieldTnt)
 		wave.thickness = TsunamiMath.waveThickness(wave.peakHeight)
-		wave.startRadius = max(5.0, BlastMath.craterRadius(blast.yieldTnt) * 1.05)
+		wave.startRadius = max(5.0, BlastMath.legacyTsunamiCraterRadius(blast.yieldTnt) * 1.05)
 		// Receding columns are timed on wave.ticks, which restarts from 0.
 		for (r in wave.receding.values) r.nextTick -= wave.ticks
 		wave.ticks = 0

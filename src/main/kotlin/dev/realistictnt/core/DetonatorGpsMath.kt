@@ -11,6 +11,18 @@ import kotlin.math.sqrt
 
 /** Pure math for the remote detonator's GPS target selection and tactical blast risk assessment. */
 object DetonatorGpsMath {
+	/** Block id of the Ivy Mike; its links store the bomb's yield rather than a valued-TNT worth. */
+	const val MOAB_BLOCK_NAME: String = "realistic_tnt:moab"
+
+	/**
+	 * Worth a linked Ivy Mike should store now, or null when [blockName] is not the Ivy Mike block.
+	 * Used only by the detonator's link refresh, so [BlastMath.tntWorth] (and cluster folding) stay unchanged.
+	 */
+	fun refreshedMoabWorth(blockName: String, moabBaseYield: Float = OrdnanceRegistry.MOAB.baseYield): Long? {
+		if (blockName != MOAB_BLOCK_NAME) return null
+		return moabBaseYield.toLong().coerceIn(1L, BlastConstants.MAX_YIELD_LONG)
+	}
+
 	const val STATE_IDLE: Float = 0.0f
 	const val STATE_NO_SIGNAL: Float = 1.0f
 	const val STATE_HERE: Float = 2.0f
@@ -176,7 +188,7 @@ object DetonatorGpsMath {
 		val list = links.positionsIn(dimension)
 		if (list.isEmpty()) return emptyList()
 		val merged = list.map { pos ->
-			val w = links.worthOf(dimension, pos).coerceIn(1L, BlastConstants.MAX_YIELD.toLong()).toFloat()
+			val w = links.worthOf(dimension, pos).coerceIn(1L, BlastConstants.MAX_YIELD_LONG).toFloat()
 			EffectiveBlast(pos.x.toDouble() + 0.5, pos.y.toDouble() + 0.5, pos.z.toDouble() + 0.5, w)
 		}.toMutableList()
 		var changed = true
@@ -314,7 +326,7 @@ object DetonatorGpsMath {
 			val dz = viewerZ - b.cz
 			val dist3d = sqrt(dx * dx + dy * dy + dz * dz)
 			if (dist3d < nearestDist) nearestDist = dist3d
-			combinedYield = (combinedYield + b.yieldTnt.toLong()).coerceAtMost(BlastConstants.MAX_YIELD.toLong())
+			combinedYield = (combinedYield + b.yieldTnt.toLong()).coerceAtMost(BlastConstants.MAX_YIELD_LONG)
 
 			val size = BlastMath.visualSize(b.yieldTnt, tuning)
 			val rimReach = if (b.yieldTnt > BlastConstants.BIG_YIELD) {

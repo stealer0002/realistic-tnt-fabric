@@ -3,6 +3,7 @@ package dev.realistictnt
 import dev.realistictnt.core.BlastConfig
 import dev.realistictnt.core.BlastConstants
 import dev.realistictnt.core.BlastMath
+import dev.realistictnt.core.DetonatorGpsMath
 import dev.realistictnt.core.DetonatorLinks
 import dev.realistictnt.core.Int2
 import dev.realistictnt.core.Int3
@@ -123,7 +124,7 @@ class DetonatorItem(properties: Properties) : Item(properties) {
 			WorldOps.blockName(level, p.x, p.y, p.z)
 		}
 		val effectiveYield = BlastMath.massOf(cluster, clusterWorth, cell, blockWorth)
-			.coerceAtMost(BlastConstants.MAX_YIELD.toLong())
+			.coerceAtMost(BlastConstants.MAX_YIELD_LONG)
 
 		return when (val result = links.toggle(dimension, cell, effectiveYield)) {
 			is ToggleResult.Linked -> {
@@ -260,12 +261,20 @@ class DetonatorItem(properties: Properties) : Item(properties) {
 		for (pos in positions) {
 			if (level.chunkSource.getChunkNow(pos.x shr 4, pos.z shr 4) == null) continue
 			val name = WorldOps.blockName(level, pos.x, pos.y, pos.z)
-			val blockWorth = BlastMath.tntWorth(name) ?: continue
+			val blockWorth = BlastMath.tntWorth(name)
+			if (blockWorth == null) {
+				// Ivy Mike links store its yield, not a TNT worth. Refresh them so links made by older versions pick up the current yield.
+				val moabWorth = DetonatorGpsMath.refreshedMoabWorth(name) ?: continue
+				if (links.setWorth(dim, pos, moabWorth)) {
+					anyChanged = true
+				}
+				continue
+			}
 			val (cluster, clusterWorth) = BlastMath.tntCluster(pos, passiveCap) { p ->
 				WorldOps.blockName(level, p.x, p.y, p.z)
 			}
 			val newWorth = BlastMath.massOf(cluster, clusterWorth, pos, blockWorth)
-				.coerceAtMost(BlastConstants.MAX_YIELD.toLong())
+				.coerceAtMost(BlastConstants.MAX_YIELD_LONG)
 			val oldWorth = links.worthOf(dim, pos)
 			if (newWorth != oldWorth && (cluster.size < passiveCap || newWorth > oldWorth)) {
 				if (links.setWorth(dim, pos, newWorth)) {

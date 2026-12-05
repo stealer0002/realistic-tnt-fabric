@@ -7,7 +7,10 @@ object BlastConstants {
 	const val SHOCK_SPEED: Float = 42.0f
 	const val BASE_SIZE: Float = 4.8f
 	const val CRATER: Double = 0.45
-	const val MIN_CRATER_RADIUS: Double = 1.0
+	/** Crater scale of 0.1.3 (4.5 * cbrt(Y)), kept only for the tsunami wave geometry. */
+	const val LEGACY_TSUNAMI_CRATER: Double = 4.5
+	/** Floor for the crater of any blast with yield >= 1 kg: about the hole one vanilla TNT digs (2-3 blocks). */
+	const val MIN_CRATER_RADIUS: Double = 2.5
 	const val BIG_YIELD: Float = 1.5f
 	const val MAX_FOLD: Int = 200_000
 	const val SHOCK_DAMAGE_LETHAL_HP: Double = 20.0
@@ -74,10 +77,14 @@ object BlastConstants {
 	const val HOLD_MAX_TICKS: Int = 1200
 	const val COUNTDOWN_MARGIN: Double = 256.0
 	const val COUNTDOWN_RESEND: Long = 40L
-	const val MAX_YIELD: Float = 2.0e10f
+	const val MAX_YIELD: Float = 5.0e10f
+	/** MAX_YIELD as an exact Long (5.0e10f is not exact as a Float, so MAX_YIELD.toLong() is 1 kg short). */
+	const val MAX_YIELD_LONG: Long = 50_000_000_000L
 	const val DEFAULT_CRATER_MAX_RADIUS: Int = 250
 	const val DEFAULT_DESTRUCTION_MAX_RADIUS: Int = 512
 	const val DEFAULT_VISUAL_MAX_RADIUS: Int = 1500
+	/** Largest visual radius a config may set; clients clamp server-sent blast sizes to this. */
+	const val ABSOLUTE_VISUAL_MAX_RADIUS: Int = 4000
 	const val MAX_FALLING_DEFAULT: Int = 1024
 	const val DEFAULT_TNT_FLASH: Float = 1.0f
 	const val DEFAULT_TNT_DISTORTION: Float = 1.0f
@@ -122,7 +129,7 @@ object BlastConstants {
 	const val IMPACT_ENTITY_MAX_AGE_TICKS: Long = 300L
 
 	const val COMMAND_REACH: Double = 128.0
-	const val COMMAND_MAX_YIELD: Long = 20_000_000_000L
+	const val COMMAND_MAX_YIELD: Long = MAX_YIELD_LONG
 
 	const val DETONATOR_ID: String = "realistic_tnt:detonator"
 	const val MAX_LINKS: Int = 64
