@@ -11,7 +11,7 @@ class MoabDetonationTest {
 		val placed = OrdnanceSpec.detonationPlan(OrdnanceRegistry.MOAB.baseYield, 1.0f)
 		val aerial = OrdnanceSpec.detonationPlan(OrdnanceRegistry.MOAB.baseYield, 1.0f)
 		assertEquals(placed, aerial)
-		assertEquals(11_000.0f, placed.yieldTnt)
+		assertEquals(1.04e10f, placed.yieldTnt)
 		assertTrue(placed.airburst)
 	}
 
@@ -24,6 +24,11 @@ class MoabDetonationTest {
 		assertTrue(strong.radius > weak.radius)
 		assertTrue(weak.airburst)
 		assertTrue(strong.airburst)
+
+		val ivyOverdrive = OrdnanceSpec.detonationPlan(OrdnanceSpec.MOAB_BASE_YIELD, 4.0f)
+		assertEquals(BlastConstants.MAX_YIELD, ivyOverdrive.yieldTnt)
+		assertEquals(250.0f, ivyOverdrive.radius)
+		assertTrue(ivyOverdrive.airburst)
 	}
 
 	@Test

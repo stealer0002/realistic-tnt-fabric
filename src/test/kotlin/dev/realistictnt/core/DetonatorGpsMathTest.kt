@@ -96,34 +96,30 @@ class DetonatorGpsMathTest {
 			DetonatorGpsMath.dangerStateValue(links, "minecraft:overworld", 0.5, 64.5, 0.5)
 		)
 
-		// 1,000,000 TNT: size = 480.0, shockRange = 1800.0, crater*1.1 = 495.0, shockDamage >= 20 up to ~1646m
+		// 1,000,000 TNT: crater=45.0, rimReach=69.75, destructionShockRange capped at 512.0
 		links.toggle("minecraft:overworld", Int3(0, 64, 0), 1_000_000L)
 		assertEquals(
 			DetonatorGpsMath.DANGER_LETHAL,
-			DetonatorGpsMath.dangerStateValue(links, "minecraft:overworld", 1000.5, 64.5, 0.5)
-		)
-		assertEquals(
-			DetonatorGpsMath.DANGER_CAUTION,
-			DetonatorGpsMath.dangerStateValue(links, "minecraft:overworld", 1700.5, 64.5, 0.5)
+			DetonatorGpsMath.dangerStateValue(links, "minecraft:overworld", 200.5, 64.5, 0.5)
 		)
 		assertEquals(
 			DetonatorGpsMath.DANGER_SAFE_SEISMIC,
-			DetonatorGpsMath.dangerStateValue(links, "minecraft:overworld", 1850.5, 64.5, 0.5)
+			DetonatorGpsMath.dangerStateValue(links, "minecraft:overworld", 520.5, 64.5, 0.5)
 		)
-		// 3D vertical distance also shifts into safe seismic zone
+		// 3D vertical distance also shifts into safe seismic zone beyond destruction cap (512 m)
 		assertEquals(
 			DetonatorGpsMath.DANGER_SAFE_SEISMIC,
-			DetonatorGpsMath.dangerStateValue(links, "minecraft:overworld", 0.5, 1950.5, 0.5)
+			DetonatorGpsMath.dangerStateValue(links, "minecraft:overworld", 0.5, 590.5, 0.5)
 		)
 
-		// 1,000 TNT (size = 48.0, shockRange = 180.0): crater/lethal -> caution -> safe
-		assertEquals(DetonatorGpsMath.DANGER_LETHAL, DetonatorGpsMath.dangerForTarget(80.0, 1_000L))
+		// 1,000 TNT (size = 48.0, shockRange = 180.0): lethal -> caution -> safe
+		assertEquals(DetonatorGpsMath.DANGER_LETHAL, DetonatorGpsMath.dangerForTarget(25.0, 1_000L))
 		assertEquals(DetonatorGpsMath.DANGER_CAUTION, DetonatorGpsMath.dangerForTarget(155.0, 1_000L))
 		assertEquals(DetonatorGpsMath.DANGER_SAFE_SEISMIC, DetonatorGpsMath.dangerForTarget(185.0, 1_000L))
 
-		// Vanilla TNT (yield = 1)
-		assertEquals(DetonatorGpsMath.DANGER_LETHAL, DetonatorGpsMath.dangerForTarget(3.0, 1L))
-		assertEquals(DetonatorGpsMath.DANGER_CAUTION, DetonatorGpsMath.dangerForTarget(7.0, 1L))
+		// Vanilla TNT (yield = 1, crater = 1.0, shockRange = 18.0)
+		assertEquals(DetonatorGpsMath.DANGER_LETHAL, DetonatorGpsMath.dangerForTarget(2.5, 1L))
+		assertEquals(DetonatorGpsMath.DANGER_CAUTION, DetonatorGpsMath.dangerForTarget(5.0, 1L))
 		assertEquals(DetonatorGpsMath.DANGER_SAFE_SEISMIC, DetonatorGpsMath.dangerForTarget(20.0, 1L))
 	}
 
@@ -131,44 +127,44 @@ class DetonatorGpsMathTest {
 	fun dangerPicksWorstTierAcrossMultipleLinkedTntsAndRoundTripsWorth() {
 		val links = DetonatorLinks()
 		links.toggle("minecraft:overworld", Int3(0, 64, 0), 10L)
-		links.toggle("minecraft:overworld", Int3(1680, 64, 0), 1_000_000L)
+		links.toggle("minecraft:overworld", Int3(450, 64, 0), 1_000_000L)
 
-		// At (0, 64, 0): 10 TNT is near -> LETHAL even though 1M TNT is 1680m away -> CAUTION
+		// At (0, 64, 0): 10 TNT is near -> LETHAL even though 1M TNT is 450m away
 		assertEquals(
 			DetonatorGpsMath.DANGER_LETHAL,
 			DetonatorGpsMath.dangerStateValue(links, "minecraft:overworld", 0.5, 64.5, 0.5)
 		)
-		// At (500, 64, 0): 10 TNT is 500m away (SAFE), 1M TNT is 1180m away -> LETHAL
+		// At (200, 64, 0): 10 TNT is 200m away (SAFE), 1M TNT is 250m away -> LETHAL
 		assertEquals(
 			DetonatorGpsMath.DANGER_LETHAL,
-			DetonatorGpsMath.dangerStateValue(links, "minecraft:overworld", 500.5, 64.5, 0.5)
+			DetonatorGpsMath.dangerStateValue(links, "minecraft:overworld", 200.5, 64.5, 0.5)
 		)
 		// Round-trip via raw maps preserves yields
 		val decoded = DetonatorLinks.fromRawMap(links.byDimension(), links.worthsByDimension())
 		assertEquals(10L, decoded.worthOf("minecraft:overworld", Int3(0, 64, 0)))
-		assertEquals(1_000_000L, decoded.worthOf("minecraft:overworld", Int3(1680, 64, 0)))
+		assertEquals(1_000_000L, decoded.worthOf("minecraft:overworld", Int3(450, 64, 0)))
 		// Missing worths defaults cleanly to 1L
 		val fallbackDecoded = DetonatorLinks.fromRawMap(links.byDimension(), null)
-		assertEquals(1L, fallbackDecoded.worthOf("minecraft:overworld", Int3(1680, 64, 0)))
+		assertEquals(1L, fallbackDecoded.worthOf("minecraft:overworld", Int3(450, 64, 0)))
 	}
 
 	@Test
 	fun hardDifficultyAndLowHealthEscalateYellowToLethal() {
 		val links = DetonatorLinks()
 		links.toggle("minecraft:overworld", Int3(0, 64, 0), 1_000L)
-		// At 135m from 1,000 TNT (shockRange = 180): rawDmg ~ 12.6, Normal 20 HP -> CAUTION; Hard -> ~19.0 >= 16 -> LETHAL
+		// At 47m from 1,000 TNT: Normal 20 HP -> CAUTION (~14 < 16); Hard -> LETHAL (~17.6 >= 16); 10 HP -> LETHAL
 		val normal = DetonatorGpsMath.assessDanger(
-			links, "minecraft:overworld", 135.5, 64.5, 0.5,
+			links, "minecraft:overworld", 47.5, 64.5, 0.5,
 			effectiveHealth = 20.0f,
 			difficulty = DetonatorGpsMath.DifficultyScale.NORMAL,
 		)
 		val hard = DetonatorGpsMath.assessDanger(
-			links, "minecraft:overworld", 135.5, 64.5, 0.5,
+			links, "minecraft:overworld", 47.5, 64.5, 0.5,
 			effectiveHealth = 20.0f,
 			difficulty = DetonatorGpsMath.DifficultyScale.HARD,
 		)
 		val injured = DetonatorGpsMath.assessDanger(
-			links, "minecraft:overworld", 135.5, 64.5, 0.5,
+			links, "minecraft:overworld", 47.5, 64.5, 0.5,
 			effectiveHealth = 10.0f,
 			difficulty = DetonatorGpsMath.DifficultyScale.NORMAL,
 		)
@@ -183,9 +179,9 @@ class DetonatorGpsMathTest {
 		val fallDmg = DetonatorGpsMath.estimateFallDamageFromVy(2.6)
 		assertTrue(fallDmg >= 16.0f, "Expected high vertical launch fall damage >= 16, got $fallDmg")
 
-		// Standing inside crater/rim reach (1.000 TNT -> crater=45, rim=69.75) forces LETHAL even with high HP
+		// Standing inside crater/rim reach (1,000,000 TNT -> crater=45, rim=69.75) forces LETHAL even with high HP
 		val rimLinks = DetonatorLinks()
-		rimLinks.toggle("minecraft:overworld", Int3(0, 64, 0), 1_000L)
+		rimLinks.toggle("minecraft:overworld", Int3(0, 64, 0), 1_000_000L)
 		val rimAssessment = DetonatorGpsMath.assessDanger(
 			rimLinks, "minecraft:overworld", 60.5, 64.5, 0.5,
 			effectiveHealth = 40.0f,
@@ -199,11 +195,11 @@ class DetonatorGpsMathTest {
 
 	@Test
 	fun multiTntMergesAndAccumulatesAndRetreatDistancesReachExpectedZones() {
-		// Two 1,000-TNT piles 250m apart both hit a player at x=125 with ~12.6 dmg each -> combined > 16 -> LETHAL
+		// Two 1,000-TNT piles 94m apart both hit a player at x=0 with ~14 dmg each -> combined > 16 -> LETHAL
 		val links = DetonatorLinks()
-		links.toggle("minecraft:overworld", Int3(-10, 64, 0), 1_000L)
-		links.toggle("minecraft:overworld", Int3(260, 64, 0), 1_000L)
-		val multi = DetonatorGpsMath.assessDanger(links, "minecraft:overworld", 125.5, 64.5, 0.5)
+		links.toggle("minecraft:overworld", Int3(-47, 64, 0), 1_000L)
+		links.toggle("minecraft:overworld", Int3(47, 64, 0), 1_000L)
+		val multi = DetonatorGpsMath.assessDanger(links, "minecraft:overworld", 0.5, 64.5, 0.5)
 		assertTrue(multi.estimatedDamage >= 20.0f, "Expected summed damage >= 20, got ${multi.estimatedDamage}")
 		assertEquals(DetonatorGpsMath.DANGER_LETHAL, multi.tier)
 
@@ -218,12 +214,12 @@ class DetonatorGpsMathTest {
 		// Retreat distance drops tier out of LETHAL -> CAUTION -> SAFE
 		val single = DetonatorLinks()
 		single.toggle("minecraft:overworld", Int3(0, 64, 0), 1_000L)
-		val inside = DetonatorGpsMath.assessDanger(single, "minecraft:overworld", 130.5, 64.5, 0.5)
+		val inside = DetonatorGpsMath.assessDanger(single, "minecraft:overworld", 25.5, 64.5, 0.5)
 		assertEquals(DetonatorGpsMath.DANGER_LETHAL, inside.tier)
 		val afterYellowStep = DetonatorGpsMath.assessDanger(
 			single,
 			"minecraft:overworld",
-			130.5 + inside.extraDistForCaution,
+			25.5 + inside.extraDistForCaution,
 			64.5,
 			0.5,
 		)
@@ -231,10 +227,24 @@ class DetonatorGpsMathTest {
 		val afterSafeStep = DetonatorGpsMath.assessDanger(
 			single,
 			"minecraft:overworld",
-			130.5 + inside.extraDistForSafe,
+			25.5 + inside.extraDistForSafe,
 			64.5,
 			0.5,
 		)
 		assertEquals(DetonatorGpsMath.DANGER_SAFE_SEISMIC, afterSafeStep.tier)
+	}
+
+	@Test
+	fun maxYieldDangerAssessmentHasNoOverflow() {
+		val links = DetonatorLinks()
+		links.toggle("minecraft:overworld", Int3(0, 64, 0), BlastConstants.COMMAND_MAX_YIELD)
+		val inside = DetonatorGpsMath.assessDanger(links, "minecraft:overworld", 400.5, 64.5, 0.5)
+		assertEquals(DetonatorGpsMath.DANGER_LETHAL, inside.tier)
+		assertEquals(BlastConstants.COMMAND_MAX_YIELD, inside.combinedYield)
+		assertTrue(inside.estimatedDamage.isFinite() && inside.extraDistForSafe.isFinite())
+		assertTrue(inside.extraDistForSafe > 100.0)
+
+		val outside = DetonatorGpsMath.assessDanger(links, "minecraft:overworld", 520.5, 64.5, 0.5)
+		assertEquals(DetonatorGpsMath.DANGER_SAFE_SEISMIC, outside.tier)
 	}
 }

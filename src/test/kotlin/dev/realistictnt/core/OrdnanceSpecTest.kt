@@ -16,7 +16,7 @@ class OrdnanceSpecTest {
 		assertEquals("IVY MIKE", moab.code)
 		assertEquals("Ivy Mike", moab.displayName)
 		assertEquals("Atomic device · Airburst 1.8 m", moab.subtitle)
-		assertEquals(11_000.0f, moab.baseYield)
+		assertEquals(1.04e10f, moab.baseYield)
 		assertTrue(moab.warningBadge)
 		assertEquals("K", moab.defaultKeyLabel)
 
@@ -27,6 +27,7 @@ class OrdnanceSpecTest {
 		val moabRecipe = OrdnanceRegistry.recipeById("moab")
 		assertNotNull(moabRecipe)
 		assertEquals("realistic_tnt:moab", moabRecipe.outputItemId)
+		assertTrue("10.4 Mt" in moabRecipe.summary, moabRecipe.summary)
 		assertEquals(4, moabRecipe.ingredients.size)
 		assertEquals(IngredientSpec("minecraft:iron_block", 4), moabRecipe.ingredients[0])
 		assertEquals(IngredientSpec("realistic_tnt:tnt_x1000", 2), moabRecipe.ingredients[1])

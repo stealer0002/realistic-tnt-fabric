@@ -100,4 +100,20 @@ class DeferredBlastMathTest {
 		val mask = DeferredBlastMath.applicableMask(radius * 1.1, radius * 1.3, radius, yieldTnt, true, true, tuning.liftYield, liftTo, fireTo)
 		assertTrue((mask and DeferredBlastMath.PASS_LIFT) != 0)
 	}
+
+	@Test
+	fun deferredReachRespectsRadiusCapsAtIvyMikeYield() {
+		val yieldTnt = OrdnanceSpec.MOAB_BASE_YIELD
+		val tuning = Tuning()
+		val radius = BlastMath.craterRadius(yieldTnt, tuning)
+		val size = BlastMath.visualSize(yieldTnt, tuning)
+		val liftTo = BlastMath.liftsTo(yieldTnt, size, tuning)
+		val fireTo = BlastMath.firesTo(yieldTnt, size, tuning)
+		assertEquals(250.0, radius)
+		assertEquals(512.0, DeferredBlastMath.maxReach(radius, yieldTnt, true, true, tuning.liftYield, liftTo, fireTo, tuning))
+		assertEquals(
+			0,
+			DeferredBlastMath.applicableMask(520.0, 540.0, radius, yieldTnt, true, true, tuning.liftYield, liftTo, fireTo, tuning)
+		)
+	}
 }

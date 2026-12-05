@@ -73,5 +73,9 @@ class CloudPushMathTest {
 		val far = sqrt(800.0 * 800.0 + deckGap * deckGap)
 		assertTrue(CloudPushMath.push(s10k, CloudPushMath.reach(s10k), far) > 10.0, "10k must still carry clouds 800 blocks out")
 		assertTrue(CloudPushMath.pushPeak(size(100_000f)) > 200.0, "no fixed cap on the push of the largest blasts")
+
+		val sIvy = size(OrdnanceSpec.MOAB_BASE_YIELD)
+		assertEquals(400.0, sIvy, 1e-3)
+		assertTrue(CloudPushMath.reach(sIvy).isFinite() && clearedDeckRadius(sIvy) > 1000.0)
 	}
 }
