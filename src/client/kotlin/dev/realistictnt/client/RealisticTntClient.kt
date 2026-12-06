@@ -3,6 +3,9 @@ package dev.realistictnt.client
 import com.mojang.blaze3d.platform.InputConstants
 import dev.realistictnt.BlastPuffPayload
 import dev.realistictnt.CargoPlaneEntity
+import dev.realistictnt.CinematicStartPayload
+import dev.realistictnt.CinematicStopPayload
+import dev.realistictnt.CinematicSyncPayload
 import dev.realistictnt.BlastSpawnPayload
 import dev.realistictnt.BlastSyncPayload
 import dev.realistictnt.BlastTrailsPayload
@@ -47,6 +50,7 @@ object RealisticTntClient : ClientModInitializer {
 		RangeSelectItemModelProperties.ID_MAPPER.put(DetonatorGpsProperty.ID, DetonatorGpsProperty.MAP_CODEC)
 		RangeSelectItemModelProperties.ID_MAPPER.put(DetonatorDangerProperty.ID, DetonatorDangerProperty.MAP_CODEC)
 		HudElementRegistry.attachElementAfter(VanillaHudElements.HOTBAR, DetonatorHud.ID, DetonatorHud)
+		HudElementRegistry.addLast(CinematicOverlayHud.ID, CinematicOverlayHud)
 		EntityRendererRegistry.register(ModContent.MOAB_ENTITY, ::MoabRenderer)
 		EntityRendererRegistry.register(ModContent.MOAB_CRADLE_ENTITY, ::MoabCradleRenderer)
 		EntityRendererRegistry.register(ModContent.CARGO_PLANE_ENTITY, ::CargoPlaneRenderer)
@@ -114,12 +118,27 @@ object RealisticTntClient : ClientModInitializer {
 				HoloPanelController.openTacticalRemote(context.client(), payload.offHand)
 			}
 		}
+		ClientPlayNetworking.registerGlobalReceiver(CinematicStartPayload.TYPE) { payload, context ->
+			context.client().execute { CinematicClient.start(payload.plan) }
+		}
+		ClientPlayNetworking.registerGlobalReceiver(CinematicSyncPayload.TYPE) { payload, context ->
+			context.client().execute { CinematicClient.onSync(payload.sample) }
+		}
+		ClientPlayNetworking.registerGlobalReceiver(CinematicStopPayload.TYPE) { _, context ->
+			context.client().execute { CinematicClient.onServerStop() }
+		}
 		LevelRenderEvents.COLLECT_SUBMITS.register { ctx ->
 			HoloPanelRenderer.onCollectSubmits(ctx)
 		}
 		ClientTickEvents.START_CLIENT_TICK.register { client ->
 			HoloPanelController.onStartTick(client)
-			while (tacticalMenuKey.consumeClick()) {
+			// While the cinematic camera runs, K (like sneak or a screen) leaves it instead of opening the notebook.
+			val keyLeftCinematic = CinematicClient.onStartTick(client) {
+				var clicked = false
+				while (tacticalMenuKey.consumeClick()) clicked = true
+				clicked
+			}
+			while (!keyLeftCinematic && tacticalMenuKey.consumeClick()) {
 				if (client.gui.screen() == null) {
 					HoloPanelController.toggleFromKey(client)
 				}
@@ -138,8 +157,10 @@ object RealisticTntClient : ClientModInitializer {
 			TacticalRemotePanel.clearTargets()
 			HoloPanelController.close()
 			ClientBlastManager.clear()
+			CinematicClient.end(false)
 		}
 		ClientLevelEvents.AFTER_CLIENT_LEVEL_CHANGE.register { _, _ ->
+			CinematicClient.end(false)
 			HoloPanelController.close()
 			ClientBlastManager.clear()
 		}

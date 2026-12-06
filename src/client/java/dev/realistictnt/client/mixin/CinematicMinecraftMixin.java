@@ -1,0 +1,33 @@
+package dev.realistictnt.client.mixin;
+
+import dev.realistictnt.client.CinematicClient;
+import net.minecraft.client.Minecraft;
+import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
+
+/** Clicks must not hit blocks or entities in front of the body while the camera is elsewhere. */
+@Mixin(Minecraft.class)
+public abstract class CinematicMinecraftMixin {
+	@Inject(method = "startAttack", at = @At("HEAD"), cancellable = true)
+	private void realisticTnt$noAttack(CallbackInfoReturnable<Boolean> cir) {
+		if (CinematicClient.isActive()) cir.setReturnValue(false);
+	}
+
+	@Inject(method = "continueAttack", at = @At("HEAD"), cancellable = true)
+	private void realisticTnt$noContinueAttack(boolean down, CallbackInfo ci) {
+		if (CinematicClient.isActive()) ci.cancel();
+	}
+
+	@Inject(method = "startUseItem", at = @At("HEAD"), cancellable = true)
+	private void realisticTnt$noUse(CallbackInfo ci) {
+		if (CinematicClient.isActive()) ci.cancel();
+	}
+
+	@Inject(method = "pickBlockOrEntity", at = @At("HEAD"), cancellable = true)
+	private void realisticTnt$noPick(CallbackInfo ci) {
+		if (CinematicClient.isActive()) ci.cancel();
+	}
+}

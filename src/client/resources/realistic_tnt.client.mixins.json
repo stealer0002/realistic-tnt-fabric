@@ -4,6 +4,11 @@
 	"compatibilityLevel": "JAVA_25",
 	"plugin": "dev.realistictnt.client.mixin.IrisMixinPlugin",
 	"client": [
+		"CinematicCameraMixin",
+		"CinematicInputMixin",
+		"ClientInputAccessor",
+		"CinematicFreezeMixin",
+		"CinematicMinecraftMixin",
 		"CameraShakeMixin",
 		"GameRendererMixin",
 		"OpaqueDepthMixin",

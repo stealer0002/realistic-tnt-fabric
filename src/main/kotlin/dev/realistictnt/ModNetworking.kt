@@ -1,6 +1,10 @@
 package dev.realistictnt
 
+import dev.realistictnt.core.CineEndReason
+import dev.realistictnt.core.CinePlan
 import dev.realistictnt.core.OrdnanceRegistry
+import dev.realistictnt.core.SceneSample
+import dev.realistictnt.core.V3
 import dev.realistictnt.core.TacticalRemoteState
 import dev.realistictnt.core.StrikeTargeting
 import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry
@@ -417,6 +421,7 @@ data class SaveTacticalRemotePayload(
 				buf.writeVarInt(clean.strikeRange)
 				buf.writeVarInt(clean.cooldownTicks)
 				buf.writeVarInt(clean.formation)
+				buf.writeBoolean(clean.cinematic)
 			},
 			{ buf ->
 				val offHand = buf.readBoolean()
@@ -432,6 +437,7 @@ data class SaveTacticalRemotePayload(
 					strikeRange = buf.readVarInt(),
 					cooldownTicks = buf.readVarInt(),
 					formation = buf.readVarInt(),
+					cinematic = buf.readBoolean(),
 				).sanitized()
 				SaveTacticalRemotePayload(offHand, state)
 			},
@@ -484,6 +490,139 @@ data class AssembleOrdnancePayload(
 	}
 }
 
+private fun writeV3(buf: RegistryFriendlyByteBuf, v: V3) {
+	buf.writeDouble(v.x)
+	buf.writeDouble(v.y)
+	buf.writeDouble(v.z)
+}
+
+private fun readV3(buf: RegistryFriendlyByteBuf): V3 {
+	val v = V3(buf.readDouble(), buf.readDouble(), buf.readDouble())
+	// A NaN or huge value from the wire must not reach the camera.
+	return if (v.x.isFinite() && v.y.isFinite() && v.z.isFinite()) v else V3(0.0, 0.0, 0.0)
+}
+
+private fun writeOptV3(buf: RegistryFriendlyByteBuf, v: V3?) {
+	buf.writeBoolean(v != null)
+	if (v != null) writeV3(buf, v)
+}
+
+private fun readOptV3(buf: RegistryFriendlyByteBuf): V3? = if (buf.readBoolean()) readV3(buf) else null
+
+/** Server to client: a cinematic camera starts for this strike. The plan is the server's own. */
+data class CinematicStartPayload(val plan: CinePlan) : CustomPacketPayload {
+	override fun type(): CustomPacketPayload.Type<CinematicStartPayload> = TYPE
+
+	companion object {
+		val TYPE: CustomPacketPayload.Type<CinematicStartPayload> =
+			CustomPacketPayload.Type(Identifier.fromNamespaceAndPath(RealisticTnt.MOD_ID, "cinematic_start"))
+
+		val CODEC: StreamCodec<RegistryFriendlyByteBuf, CinematicStartPayload> = StreamCodec.of(
+			{ buf, p ->
+				val plan = p.plan
+				buf.writeUtf(plan.id, 32)
+				writeV3(buf, plan.target)
+				writeV3(buf, plan.base)
+				buf.writeDouble(plan.fwdX)
+				buf.writeDouble(plan.fwdZ)
+				buf.writeDouble(plan.size)
+				buf.writeDouble(plan.effectHeight)
+				buf.writeVarInt(plan.formation)
+				buf.writeDouble(plan.viewSpan)
+			},
+			{ buf ->
+				CinematicStartPayload(
+					CinePlan(
+						id = buf.readUtf(32),
+						target = readV3(buf),
+						base = readV3(buf),
+						fwdX = buf.readDouble(),
+						fwdZ = buf.readDouble(),
+						size = buf.readDouble().coerceIn(1.0, 4000.0),
+						effectHeight = buf.readDouble().coerceIn(0.0, 2000.0),
+						formation = buf.readVarInt().coerceIn(1, 90),
+						viewSpan = buf.readDouble().coerceIn(64.0, 2000.0),
+					)
+				)
+			},
+		)
+	}
+}
+
+/** Server to client, every tick of a cinematic: where the aircraft, the payload and the blast are. */
+data class CinematicSyncPayload(val sample: SceneSample) : CustomPacketPayload {
+	override fun type(): CustomPacketPayload.Type<CinematicSyncPayload> = TYPE
+
+	companion object {
+		val TYPE: CustomPacketPayload.Type<CinematicSyncPayload> =
+			CustomPacketPayload.Type(Identifier.fromNamespaceAndPath(RealisticTnt.MOD_ID, "cinematic_sync"))
+
+		val CODEC: StreamCodec<RegistryFriendlyByteBuf, CinematicSyncPayload> = StreamCodec.of(
+			{ buf, p ->
+				val s = p.sample
+				writeOptV3(buf, s.lead)
+				writeOptV3(buf, s.payload)
+				writeOptV3(buf, s.effect)
+				buf.writeBoolean(s.released)
+				buf.writeBoolean(s.detonated)
+				buf.writeVarInt(s.effectAge.coerceAtLeast(0))
+				buf.writeVarInt(s.pending.coerceAtLeast(0))
+				buf.writeInt(s.leadId)
+				buf.writeInt(s.payloadId)
+				buf.writeLong(s.blastId)
+				writeOptV3(buf, s.formationCenter)
+			},
+			{ buf ->
+				CinematicSyncPayload(
+					SceneSample(
+						lead = readOptV3(buf),
+						payload = readOptV3(buf),
+						effect = readOptV3(buf),
+						released = buf.readBoolean(),
+						detonated = buf.readBoolean(),
+						effectAge = buf.readVarInt().coerceIn(0, 20 * 60 * 10),
+						pending = buf.readVarInt().coerceIn(0, 128),
+						leadId = buf.readInt(),
+						payloadId = buf.readInt(),
+						blastId = buf.readLong(),
+						formationCenter = readOptV3(buf),
+					)
+				)
+			},
+		)
+	}
+}
+
+/** Server to client: the cinematic is over (finished, hurt, died, changed dimension); give the camera back. */
+class CinematicStopPayload : CustomPacketPayload {
+	override fun type(): CustomPacketPayload.Type<CinematicStopPayload> = TYPE
+
+	companion object {
+		val TYPE: CustomPacketPayload.Type<CinematicStopPayload> =
+			CustomPacketPayload.Type(Identifier.fromNamespaceAndPath(RealisticTnt.MOD_ID, "cinematic_stop"))
+
+		val CODEC: StreamCodec<RegistryFriendlyByteBuf, CinematicStopPayload> = StreamCodec.of(
+			{ _, _ -> },
+			{ _ -> CinematicStopPayload() },
+		)
+	}
+}
+
+/** Client to server: the player pressed a key to leave the cinematic. Carries nothing the server trusts. */
+class CinematicEndPayload : CustomPacketPayload {
+	override fun type(): CustomPacketPayload.Type<CinematicEndPayload> = TYPE
+
+	companion object {
+		val TYPE: CustomPacketPayload.Type<CinematicEndPayload> =
+			CustomPacketPayload.Type(Identifier.fromNamespaceAndPath(RealisticTnt.MOD_ID, "cinematic_end"))
+
+		val CODEC: StreamCodec<RegistryFriendlyByteBuf, CinematicEndPayload> = StreamCodec.of(
+			{ _, _ -> },
+			{ _ -> CinematicEndPayload() },
+		)
+	}
+}
+
 object ModNetworking {
 	fun init() {
 		PayloadTypeRegistry.clientboundPlay().register(ShockImpactPayload.TYPE, ShockImpactPayload.CODEC)
@@ -495,6 +634,10 @@ object ModNetworking {
 		PayloadTypeRegistry.clientboundPlay().register(TsunamiSyncPayload.TYPE, TsunamiSyncPayload.CODEC)
 		PayloadTypeRegistry.clientboundPlay().register(OpenAssemblyScreenPayload.TYPE, OpenAssemblyScreenPayload.CODEC)
 		PayloadTypeRegistry.clientboundPlay().register(OpenTacticalRemotePayload.TYPE, OpenTacticalRemotePayload.CODEC)
+		PayloadTypeRegistry.clientboundPlay().register(CinematicStartPayload.TYPE, CinematicStartPayload.CODEC)
+		PayloadTypeRegistry.clientboundPlay().register(CinematicSyncPayload.TYPE, CinematicSyncPayload.CODEC)
+		PayloadTypeRegistry.clientboundPlay().register(CinematicStopPayload.TYPE, CinematicStopPayload.CODEC)
+		PayloadTypeRegistry.serverboundPlay().register(CinematicEndPayload.TYPE, CinematicEndPayload.CODEC)
 
 		PayloadTypeRegistry.serverboundPlay().register(SaveTacticalRemotePayload.TYPE, SaveTacticalRemotePayload.CODEC)
 		PayloadTypeRegistry.serverboundPlay().register(FireTacticalStrikePayload.TYPE, FireTacticalStrikePayload.CODEC)
@@ -519,6 +662,10 @@ object ModNetworking {
 				val stack = resolveRemoteStack(player, payload.offHand) ?: return@execute
 				TacticalRemoteItem.fireStrike(player, stack, payload.x, payload.z)
 			}
+		}
+
+		ServerPlayNetworking.registerGlobalReceiver(CinematicEndPayload.TYPE) { _, context ->
+			context.server().execute { CinematicSessions.end(context.player(), CineEndReason.PLAYER_KEY) }
 		}
 
 		ServerPlayNetworking.registerGlobalReceiver(AssembleOrdnancePayload.TYPE) { payload, context ->
@@ -620,9 +767,11 @@ object ModNetworking {
 	fun sendToNearby(level: ServerLevel, x: Double, y: Double, z: Double, maxDist: Double, payload: CustomPacketPayload) {
 		val maxDistSq = maxDist * maxDist
 		for (player in level.players()) {
-			val dx = player.x - x
-			val dy = player.y - y
-			val dz = player.z - z
+			// A player in a cinematic watches from the anchor, not from the body.
+			val view = CinematicSessions.viewPos(player)
+			val dx = view.x - x
+			val dy = view.y - y
+			val dz = view.z - z
 			if (dx * dx + dy * dy + dz * dz <= maxDistSq) {
 				ServerPlayNetworking.send(player, payload)
 			}

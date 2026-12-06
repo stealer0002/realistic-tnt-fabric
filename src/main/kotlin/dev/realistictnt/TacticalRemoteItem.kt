@@ -1,6 +1,8 @@
 package dev.realistictnt
 
 import dev.realistictnt.core.BlastMath
+import dev.realistictnt.core.CinematicPlanner
+import dev.realistictnt.core.V3
 import dev.realistictnt.core.DeliveryType
 import dev.realistictnt.core.DetonationMode
 import dev.realistictnt.core.DiveBombDelivery
@@ -110,6 +112,7 @@ class TacticalRemoteItem(properties: Properties) : Item(properties) {
 		private const val KEY_STRIKE_RANGE = "strike_range"
 		private const val KEY_COOLDOWN_TICKS = "cooldown_ticks"
 		private const val KEY_FORMATION = "formation"
+		private const val KEY_CINEMATIC = "cinematic"
 
 		fun readState(stack: ItemStack): TacticalRemoteState {
 			val customData = stack.get(DataComponents.CUSTOM_DATA) ?: return TacticalRemoteState()
@@ -127,6 +130,7 @@ class TacticalRemoteItem(properties: Properties) : Item(properties) {
 				strikeRange = tag.getIntOr(KEY_STRIKE_RANGE, OrdnanceSpec.DEFAULT_STRIKE_RANGE),
 				cooldownTicks = tag.getIntOr(KEY_COOLDOWN_TICKS, OrdnanceSpec.DEFAULT_COOLDOWN_TICKS),
 				formation = tag.getIntOr(KEY_FORMATION, StrikeFormation.DEFAULT_SIZE),
+				cinematic = tag.getBooleanOr(KEY_CINEMATIC, true),
 			).sanitized()
 		}
 
@@ -145,6 +149,7 @@ class TacticalRemoteItem(properties: Properties) : Item(properties) {
 				putInt(KEY_STRIKE_RANGE, clean.strikeRange)
 				putInt(KEY_COOLDOWN_TICKS, clean.cooldownTicks)
 				putInt(KEY_FORMATION, clean.formation)
+				putBoolean(KEY_CINEMATIC, clean.cinematic)
 			}
 			root.put(REMOTE_TAG_KEY, tag)
 			stack.set(DataComponents.CUSTOM_DATA, CustomData.of(root))
@@ -295,7 +300,25 @@ class TacticalRemoteItem(properties: Properties) : Item(properties) {
 			// Keep the bomb's path and the blast area ticking until the blast is over (HOLD_CHUNKS sized).
 			val holdChunks = LinkedHashSet(StrikeTargeting.chunkPath(pathX, pathZ, target.x, target.z))
 			holdChunks.addAll(BlastMath.holdArea(Int3(bx, target.y.toInt(), bz), emptyList(), state.effectiveYield().toLong()))
-			StrikeChunkHolds.hold(level, holdChunks.toList(), player.uuid, flying)
+			val hold = StrikeChunkHolds.hold(level, holdChunks.toList(), player.uuid, flying)
+			if (state.cinematic) {
+				val burst = if (entry.detonationMode == DetonationMode.AIRBURST) {
+					entry.effectiveBurstHeight(target.y, level.maxY.toDouble())
+				} else {
+					0.0
+				}
+				val plan = CinematicPlanner.plan(
+					id = entry.id,
+					target = V3(target.x, target.y, target.z),
+					hx = hx,
+					hz = hz,
+					size = BlastMath.visualSize(state.effectiveYield()).toDouble(),
+					burstHeight = burst,
+					formation = state.formation,
+					viewChunks = CinematicSessions.viewChunks(player),
+				)
+				CinematicSessions.start(player, level, plan, hold)
+			}
 			// Warning siren at the target ground point when configured for this ordnance (MOAB/RDS-37/Trocano).
 			if (state.siren && entry.sounds.warningSirenSoundId != null) {
 				level.playSound(null, target.x, target.y, target.z, ModSoundEvents.MOAB_SIREN, SoundSource.HOSTILE, 1.0f, 1.0f)

@@ -8,8 +8,10 @@ import java.util.UUID
 
 /** One reservation follows each of its aircraft, then its payload, then its actual (possibly merged) blast. */
 object StrikeChunkHolds {
-	private class Hold(val level: ServerLevel, val chunks: List<Int2>, val player: UUID, val carriers: MutableList<Entity>) {
+	/** [aircraft] stays as launched; [carriers] swaps each aircraft for its bomb on release (the cinematic camera reads both). */
+	class Hold(val level: ServerLevel, val chunks: List<Int2>, val player: UUID, val carriers: MutableList<Entity>) {
 		val blastIds = mutableListOf<Long>()
+		val aircraft: List<Entity> = carriers.toList()
 	}
 
 	private val holds = mutableListOf<Hold>()
@@ -41,10 +43,13 @@ object StrikeChunkHolds {
 	// Bound outstanding ticket work even when an item has zero cooldown.
 	fun canLaunch(player: UUID): Boolean = holds.size < 16 && holds.count { it.player == player } < 4
 
-	fun hold(level: ServerLevel, chunks: List<Int2>, player: UUID, planes: List<Entity>) {
+	fun hold(level: ServerLevel, chunks: List<Int2>, player: UUID, planes: List<Entity>): Hold {
 		FuseController.holdChunks(level, chunks, true)
-		holds.add(Hold(level, chunks, player, planes.toMutableList()))
+		return Hold(level, chunks, player, planes.toMutableList()).also { holds.add(it) }
 	}
+
+	/** False once the hold is released (event over, level unloaded). */
+	fun isHeld(hold: Hold): Boolean = holds.any { it === hold }
 
 	fun onDrop(plane: Entity, bomb: Entity) {
 		for (hold in holds) {

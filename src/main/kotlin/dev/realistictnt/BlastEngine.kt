@@ -446,7 +446,7 @@ object BlastEngine {
 		}
 		if (active.isEmpty()) return
 
-		val viewers = level.players().map { doubleArrayOf(it.x, it.y, it.z) }
+		val viewers = level.players().map { CinematicSessions.viewPos(it).let { v -> doubleArrayOf(v.x, v.y, v.z) } }
 		val followedTnt = followedTntIds()
 		val busyBig = active.count { it.big && !it.passesDone }.coerceAtLeast(1)
 		val budgetMs = BlastConstants.BLAST_TICK_BUDGET_MS / busyBig

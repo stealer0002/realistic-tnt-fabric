@@ -1,5 +1,6 @@
 package dev.realistictnt.client.mixin;
 
+import dev.realistictnt.client.CinematicClient;
 import dev.realistictnt.client.ShockwaveRenderer;
 import net.minecraft.client.renderer.GameRenderer;
 import net.minecraft.client.renderer.state.GameRenderState;
@@ -31,6 +32,7 @@ public class GameRendererMixin {
 	private Matrix4f realisticTnt$captureProjMatrix(Matrix4f proj) {
 		ShockwaveRenderer.beginFrame();
 		this.realisticTnt$lastLevelProj.set(proj);
+		CinematicClient.onLevelProjection(this.realisticTnt$lastLevelProj);
 		return proj;
 	}
 
@@ -43,7 +45,22 @@ public class GameRendererMixin {
 		)
 	)
 	private void realisticTnt$renderShockwave(CallbackInfo ci) {
+		CinematicClient.onFrameRendered(
+			this.realisticTnt$lastLevelProj,
+			this.gameRenderState.levelRenderState.cameraRenderState.viewRotationMatrix
+		);
 		ShockwaveRenderer.render((GameRenderer) (Object) this, this.gameRenderState.levelRenderState, this.realisticTnt$lastLevelProj);
+	}
+
+	/** No first-person hand while the cinematic camera is away from the body. */
+	@Inject(method = "renderItemInHand", at = @At("HEAD"), cancellable = true)
+	private void realisticTnt$noHandInCinematic(
+		net.minecraft.client.renderer.state.level.CameraRenderState camera,
+		net.minecraft.client.renderer.state.level.PlayerRenderState player,
+		com.mojang.renderpearl.api.textures.GpuTextureView target,
+		CallbackInfo ci
+	) {
+		if (dev.realistictnt.client.CinematicClient.isActive()) ci.cancel();
 	}
 
 	@Inject(method = "close", at = @At("HEAD"))

@@ -1,5 +1,6 @@
 package dev.realistictnt.client.mixin;
 
+import dev.realistictnt.client.CinematicClient;
 import dev.realistictnt.client.ClientBlastManager;
 import net.minecraft.client.Camera;
 import net.minecraft.client.DeltaTracker;
@@ -33,6 +34,7 @@ public abstract class CameraShakeMixin {
 
 	@Inject(method = "update", at = @At("TAIL"))
 	private void realisticTnt$applyShake(DeltaTracker deltaTracker, CallbackInfo ci) {
+		if (CinematicClient.isActive()) return;
 		float[] shake = ClientBlastManager.computeCameraShake((Camera) (Object) this);
 		if (shake == null) return;
 

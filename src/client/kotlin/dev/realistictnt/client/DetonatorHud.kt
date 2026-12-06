@@ -23,6 +23,7 @@ object DetonatorHud : HudElement {
 	val ID: Identifier = Identifier.fromNamespaceAndPath(RealisticTnt.MOD_ID, "detonator_hud")
 
 	override fun extractRenderState(gui: GuiGraphicsExtractor, deltaTracker: DeltaTracker) {
+		if (CinematicClient.isActive()) return
 		val client = Minecraft.getInstance()
 		val level = client.level ?: return
 		val player = client.player ?: return

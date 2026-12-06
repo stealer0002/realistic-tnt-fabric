@@ -22,6 +22,7 @@ import dev.realistictnt.core.SoundCue
 import dev.realistictnt.core.SoundPhase
 import dev.realistictnt.core.SyncClock
 import dev.realistictnt.core.Trail
+import dev.realistictnt.core.V3
 import net.minecraft.client.Camera
 import net.minecraft.client.Minecraft
 import net.minecraft.client.multiplayer.ClientLevel
@@ -459,7 +460,8 @@ object ClientBlastManager {
 		val level = client.level ?: return
 		val player = client.player ?: return
 		val dimension = level.dimension().identifier().toString()
-		val playerPos = doubleArrayOf(player.x, player.y, player.z)
+		// During a cinematic the viewer is the camera, not the body.
+		val playerPos = CinematicClient.viewerPos()?.let { doubleArrayOf(it.x, it.y, it.z) } ?: doubleArrayOf(player.x, player.y, player.z)
 
 		val toRemove = mutableListOf<ClientBlast>()
 		for (b in blasts) {
@@ -546,7 +548,7 @@ object ClientBlastManager {
 		if (cues.isEmpty()) return
 		val player = client.player ?: return
 		val level = client.level ?: return
-		val ear = player.eyePosition
+		val ear = CinematicClient.viewerPos()?.let { Vec3(it.x, it.y, it.z) } ?: player.eyePosition
 		val source = Vec3(blast.center[0], blast.center[1], blast.center[2])
 		val delta = source.subtract(ear)
 		val direction = delta.normalize()
@@ -834,6 +836,52 @@ object ClientBlastManager {
 		if (blasts.isEmpty()) return false
 		val now = currentNanos(Minecraft.getInstance().isPaused)
 		return blasts.any { b -> b.dimension == dimension && b.isStillActive(now) }
+	}
+
+	/** Snapshot of a live client-side blast for cinematic camera tracking and shockwave timing. */
+	data class LiveBlastInfo(
+		val id: Long,
+		val center: V3,
+		val shockCenter: V3,
+		val groundY: Double?,
+		val size: Double,
+		val ageSecs: Double,
+		val visibleFront: Double,
+		val shockSpeed: Double,
+	)
+
+	fun liveBlast(blastId: Long, dimension: String): LiveBlastInfo? {
+		if (blasts.isEmpty()) return null
+		val now = currentNanos(Minecraft.getInstance().isPaused)
+		val b = if (blastId >= 0L) {
+			blasts.firstOrNull { it.id == blastId && it.dimension == dimension }
+		} else {
+			null
+		} ?: return null
+		return toLiveBlastInfo(b, now)
+	}
+
+	fun latestBlast(dimension: String): LiveBlastInfo? {
+		if (blasts.isEmpty()) return null
+		val now = currentNanos(Minecraft.getInstance().isPaused)
+		val b = blasts.lastOrNull { it.dimension == dimension && it.isStillActive(now) }
+			?: blasts.lastOrNull { it.dimension == dimension }
+			?: return null
+		return toLiveBlastInfo(b, now)
+	}
+
+	private fun toLiveBlastInfo(b: ClientBlast, nowNanos: Long): LiveBlastInfo {
+		val sc = b.shockCenter()
+		return LiveBlastInfo(
+			id = b.id,
+			center = V3(b.center[0], b.center[1], b.center[2]),
+			shockCenter = V3(sc[0], sc[1], sc[2]),
+			groundY = b.ground,
+			size = b.size.toDouble(),
+			ageSecs = b.ageSecs(nowNanos).toDouble(),
+			visibleFront = b.visibleFront(nowNanos),
+			shockSpeed = BlastMath.shockSpeed(b.size).toDouble(),
+		)
 	}
 
 	fun activeSlots(dimension: String, camX: Double = 0.0, camY: Double = 0.0, camZ: Double = 0.0): Array<FloatArray> {

@@ -125,6 +125,13 @@ object ModContent {
 		)
 	)
 
+	/** Loads (without ticking) the chunks around a cinematic camera's anchor so they can be sent to the viewer. */
+	val CINEMATIC_TICKET: TicketType = Registry.register(
+		BuiltInRegistries.TICKET_TYPE,
+		id("cinematic"),
+		TicketType(0L, TicketType.FLAG_LOADING)
+	)
+
 	private val CARGO_PLANE_ENTITY_KEY: ResourceKey<EntityType<*>> = ResourceKey.create(
 		Registries.ENTITY_TYPE,
 		id("mc130")

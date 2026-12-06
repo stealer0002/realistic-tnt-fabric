@@ -205,13 +205,16 @@ class TacticalRemotePanel(
 			}
 		}
 		// A dive-bomber strike also picks its Luftwaffe formation; the rows below make room for it.
-		var below = 0
+		toggleRow(ui, 116, Component.translatable("realistic_tnt.cinematic").string, state.cinematic) {
+			applyState(state.copy(cinematic = !state.cinematic))
+		}
+		var below = 18
 		if (dive) {
 			stepRow(
-				ui, 116, Component.translatable("realistic_tnt.formation").string, info = null,
+				ui, 134, Component.translatable("realistic_tnt.formation").string, info = null,
 				value = Component.translatable("realistic_tnt.formation.${state.formation}").string.substringBefore(" (") + " (${state.formation})",
 			) { dir -> applyState(state.copy(formation = StrikeFormation.step(state.formation, dir))) }
-			below = 18
+			below = 36
 		}
 		// The strike range row is gone: the target comes from the map, at any distance.
 		ui.text(RX + 8, 120 + below, "Target", HoloColors.TEXT)
@@ -460,6 +463,7 @@ class TacticalRemotePanel(
 			strikeRange = d.strikeRange,
 			cooldownTicks = d.cooldownTicks,
 			formation = d.formation,
+			cinematic = d.cinematic,
 		)
 	}
 

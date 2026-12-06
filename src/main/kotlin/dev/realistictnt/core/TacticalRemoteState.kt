@@ -17,6 +17,8 @@ data class TacticalRemoteState @JvmOverloads constructor(
 	val cooldownTicks: Int = OrdnanceSpec.DEFAULT_COOLDOWN_TICKS,
 	/** Aircraft in a dive-bomber strike: one of [StrikeFormation.SIZES]. */
 	val formation: Int = StrikeFormation.DEFAULT_SIZE,
+	/** Watch the strike from a detached cinematic camera (the body stays where it is). */
+	val cinematic: Boolean = true,
 ) {
 	fun sanitized(): TacticalRemoteState {
 		val entry = OrdnanceRegistry.resolveOrDefault(selectedId)

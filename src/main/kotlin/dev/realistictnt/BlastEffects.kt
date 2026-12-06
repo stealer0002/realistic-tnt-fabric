@@ -290,9 +290,10 @@ object BlastEffects {
 			var entries: MutableList<BlastSyncEntry>? = null
 			for (b in live) {
 				val reach = max(512.0, BlastMath.shockRange(b.size).toDouble() * 6.5)
-				val dx = player.x - b.center[0]
-				val dy = player.y - b.center[1]
-				val dz = player.z - b.center[2]
+				val view = CinematicSessions.viewPos(player)
+				val dx = view.x - b.center[0]
+				val dy = view.y - b.center[1]
+				val dz = view.z - b.center[2]
 				if (dx * dx + dy * dy + dz * dz > reach * reach) continue
 				val list = entries ?: ArrayList<BlastSyncEntry>(live.size).also { entries = it }
 				if (list.size < BlastSyncPayload.MAX_ENTRIES) {

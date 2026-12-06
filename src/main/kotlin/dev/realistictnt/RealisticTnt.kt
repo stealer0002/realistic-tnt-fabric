@@ -55,6 +55,7 @@ object RealisticTnt : ModInitializer {
 			FuseController.onLevelTick(level)
 			StrikeChunkHolds.onLevelTick(level)
 			BlastEngine.onLevelTick(level, deadlineNs)
+			CinematicSessions.onLevelTick(level)
 			TsunamiEngine.onLevelTick(level, kotlin.math.max(deadlineNs, System.nanoTime() + 3_000_000L))
 			val relightRem = (deadlineNs - System.nanoTime()).coerceIn(1_000_000L, 3_000_000L)
 			ChunkRelightQueue.tick(level, relightRem)
@@ -64,6 +65,7 @@ object RealisticTnt : ModInitializer {
 			}
 		}
 		ServerLevelEvents.UNLOAD.register { _, level ->
+			CinematicSessions.onLevelUnload(level)
 			StrikeChunkHolds.onLevelUnload(level)
 			FuseController.onLevelUnload(level)
 			BlastEngine.onLevelUnload(level)
@@ -72,6 +74,7 @@ object RealisticTnt : ModInitializer {
 			ChunkRelightQueue.onLevelUnload(level)
 		}
 		ServerLifecycleEvents.SERVER_STOPPING.register { server ->
+			CinematicSessions.onServerStopping()
 			StrikeChunkHolds.onServerStopping()
 			FuseController.onServerStopping()
 			BlastEngine.onServerStopping()
@@ -80,6 +83,7 @@ object RealisticTnt : ModInitializer {
 			ChunkRelightQueue.onServerStopping()
 		}
 		ServerPlayConnectionEvents.DISCONNECT.register { handler, _ ->
+			CinematicSessions.onDisconnect(handler.player)
 			FuseController.onPlayerDisconnect(handler.player)
 		}
 		LOGGER.info("Realistic TNT initialized")

@@ -3,6 +3,8 @@
 	"package": "dev.realistictnt.mixin",
 	"compatibilityLevel": "JAVA_25",
 	"mixins": [
+		"ChunkMapCinematicMixin",
+		"TrackedEntityCinematicMixin",
 		"FallingBlockEntityInvoker",
 		"FallingBlockImpactMixin",
 		"FireBlockMixin",
