@@ -49,6 +49,7 @@ object RealisticTnt : ModInitializer {
 			BlastEngine.allowDamage(entity, source)
 		}
 		ServerTickEvents.END_LEVEL_TICK.register { level ->
+			if (level === level.server.overworld()) TargetPreload.onServerTick(level.server)
 			BlastPerfProfiler.beginLevelTick()
 			val tickStartNs = System.nanoTime()
 			try {
@@ -102,6 +103,7 @@ object RealisticTnt : ModInitializer {
 		}
 		ServerPlayConnectionEvents.DISCONNECT.register { handler, _ ->
 			CinematicSessions.onDisconnect(handler.player)
+			TargetPreload.release(handler.player.uuid)
 			FuseController.onPlayerDisconnect(handler.player)
 		}
 		LOGGER.info("Realistic TNT initialized")

@@ -190,6 +190,8 @@ object CinematicClient {
 		cur = SceneSample()
 		ticks = 0
 		shiftHeldAtStart = Minecraft.getInstance().options.keyShift.isDown
+		// A press from before the cinematic must not skip it.
+		while (RealisticTntClient.skipCinematicKey.consumeClick()) { /* drain */ }
 		detonatedSeen = false
 		detonationElapsedSecs = 0.0
 		lift = 0.0
@@ -252,7 +254,9 @@ object CinematicClient {
 		}
 		val player = mc.player
 		val menuKey = menuKeyClicked()
-		val leave = menuKey ||
+		var skipKey = false
+		while (RealisticTntClient.skipCinematicKey.consumeClick()) skipKey = true
+		val leave = menuKey || skipKey ||
 			mc.gui.screen() != null ||
 			player == null || !player.isAlive ||
 			(player.hurtTime > 0 && player.hurtTime > lastHurtTime) ||

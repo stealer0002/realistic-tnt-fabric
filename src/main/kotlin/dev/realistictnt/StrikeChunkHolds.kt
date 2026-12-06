@@ -66,6 +66,8 @@ object StrikeChunkHolds {
 
 	fun hold(level: ServerLevel, chunks: List<Int2>, player: UUID, planes: List<Entity>): Hold {
 		FuseController.holdChunks(level, chunks, true)
+		// The strike's own hold is in place: the notebook preload is no longer needed.
+		TargetPreload.release(player)
 		return Hold(level, chunks, player, planes.toMutableList()).also { holds.add(it) }
 	}
 
@@ -107,6 +109,7 @@ object StrikeChunkHolds {
 	}
 
 	fun onLevelUnload(level: ServerLevel) {
+		TargetPreload.onLevelUnload(level)
 		aircraft.keys.filter { it.level() === level }.forEach(::forgetAircraft)
 		val it = ticketCounts.entries.iterator()
 		while (it.hasNext()) {

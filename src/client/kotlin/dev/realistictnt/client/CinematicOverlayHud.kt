@@ -39,12 +39,34 @@ object CinematicOverlayHud : HudElement {
 		gui.fill(0, 0, w, barH, black)
 		gui.fill(0, h - barH, w, h, black)
 
+		// Big, bright pill centred in the bottom bar so nobody misses how to leave.
 		val mc = Minecraft.getInstance()
 		val font = mc.font
-		val hint = Component.translatable("realistic_tnt.cinematic.skip", mc.options.keyShift.translatedKeyMessage)
+		val hint = Component.translatable("realistic_tnt.cinematic.skip", RealisticTntClient.skipCinematicKey.translatedKeyMessage)
+		lastHint = hint.string
+		val scale = (barH * 0.5f / font.lineHeight).coerceIn(1f, 3f)
 		val textW = font.width(hint)
-		val textX = max(8, w - textW - 14)
-		val textY = h - barH + max(2, (barH - font.lineHeight) / 2)
-		gui.text(font, hint, textX, textY, 0xFFB8C0CC.toInt(), true)
+		val padX = 6
+		val padY = 3
+		val boxW = ((textW + padX * 2) * scale).toInt()
+		val boxH = ((font.lineHeight + padY * 2) * scale).toInt()
+		val boxX = (w - boxW) / 2
+		val boxY = h - barH + (barH - boxH) / 2
+		gui.fill(boxX, boxY, boxX + boxW, boxY + boxH, 0xAA2A3140.toInt())
+		gui.fill(boxX, boxY, boxX + boxW, boxY + 1, 0xFFE6ECF5.toInt())
+		gui.fill(boxX, boxY + boxH - 1, boxX + boxW, boxY + boxH, 0xFFE6ECF5.toInt())
+		gui.fill(boxX, boxY, boxX + 1, boxY + boxH, 0xFFE6ECF5.toInt())
+		gui.fill(boxX + boxW - 1, boxY, boxX + boxW, boxY + boxH, 0xFFE6ECF5.toInt())
+		val pose = gui.pose()
+		pose.pushMatrix()
+		pose.translate((boxX + padX * scale), (boxY + padY * scale))
+		pose.scale(scale, scale)
+		gui.text(font, hint, 0, 0, 0xFFFFFFFF.toInt(), true)
+		pose.popMatrix()
 	}
+
+	/** Last hint text drawn (for QA). */
+	@Volatile
+	var lastHint: String = ""
+		private set
 }

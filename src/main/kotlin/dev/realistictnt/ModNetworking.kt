@@ -608,6 +608,25 @@ class CinematicStopPayload : CustomPacketPayload {
 	}
 }
 
+/** The notebook target was picked or reopened: start loading its chunks now. Validated like a launch. */
+data class PreloadTacticalTargetPayload(val dimension: String, val x: Double, val z: Double) : CustomPacketPayload {
+	override fun type(): CustomPacketPayload.Type<PreloadTacticalTargetPayload> = TYPE
+
+	companion object {
+		val TYPE: CustomPacketPayload.Type<PreloadTacticalTargetPayload> =
+			CustomPacketPayload.Type(Identifier.fromNamespaceAndPath(RealisticTnt.MOD_ID, "preload_tactical_target"))
+
+		val CODEC: StreamCodec<RegistryFriendlyByteBuf, PreloadTacticalTargetPayload> = StreamCodec.of(
+			{ buf, p ->
+				buf.writeUtf(p.dimension, 128)
+				buf.writeDouble(p.x)
+				buf.writeDouble(p.z)
+			},
+			{ buf -> PreloadTacticalTargetPayload(buf.readUtf(128), buf.readDouble(), buf.readDouble()) },
+		)
+	}
+}
+
 /** Client to server: the player pressed a key to leave the cinematic. Carries nothing the server trusts. */
 class CinematicEndPayload : CustomPacketPayload {
 	override fun type(): CustomPacketPayload.Type<CinematicEndPayload> = TYPE
@@ -641,6 +660,7 @@ object ModNetworking {
 
 		PayloadTypeRegistry.serverboundPlay().register(SaveTacticalRemotePayload.TYPE, SaveTacticalRemotePayload.CODEC)
 		PayloadTypeRegistry.serverboundPlay().register(FireTacticalStrikePayload.TYPE, FireTacticalStrikePayload.CODEC)
+		PayloadTypeRegistry.serverboundPlay().register(PreloadTacticalTargetPayload.TYPE, PreloadTacticalTargetPayload.CODEC)
 		PayloadTypeRegistry.serverboundPlay().register(AssembleOrdnancePayload.TYPE, AssembleOrdnancePayload.CODEC)
 
 		ServerPlayNetworking.registerGlobalReceiver(SaveTacticalRemotePayload.TYPE) { payload, context ->
@@ -661,6 +681,17 @@ object ModNetworking {
 				if (!StrikeTargeting.coordsValid(payload.x, payload.z)) return@execute
 				val stack = resolveRemoteStack(player, payload.offHand) ?: return@execute
 				TacticalRemoteItem.fireStrike(player, stack, payload.x, payload.z)
+			}
+		}
+
+		ServerPlayNetworking.registerGlobalReceiver(PreloadTacticalTargetPayload.TYPE) { payload, context ->
+			context.server().execute {
+				val player = context.player()
+				val level = player.level()
+				if (payload.dimension != WorldOps.dimensionId(level)) return@execute
+				if (!StrikeTargeting.coordsValid(payload.x, payload.z) || !level.worldBorder.isWithinBounds(payload.x, payload.z)) return@execute
+				resolveRemoteStack(player, false) ?: return@execute
+				TargetPreload.request(player, level, payload.x, payload.z)
 			}
 		}
 

@@ -1,6 +1,7 @@
 package dev.realistictnt.client.holo
 
 import dev.realistictnt.FireTacticalStrikePayload
+import dev.realistictnt.PreloadTacticalTargetPayload
 import dev.realistictnt.SaveTacticalRemotePayload
 import dev.realistictnt.TacticalRemoteItem
 import dev.realistictnt.core.BlastMath
@@ -109,7 +110,16 @@ class TacticalRemotePanel(
 
 	private var target: Pair<Int, Int>? = lastTargets[targetKey]
 
+	/** Tells the server to start loading the chunks around the target, so the strike finds them ready. */
+	private fun preloadTarget() {
+		val t = target ?: return
+		if (ClientPlayNetworking.canSend(PreloadTacticalTargetPayload.TYPE)) {
+			ClientPlayNetworking.send(PreloadTacticalTargetPayload(dimension, t.first + 0.5, t.second + 0.5))
+		}
+	}
+
 	override fun onOpen() {
+		preloadTarget()
 		AnthemPlayer.ensure(anthemCountry())
 		val mc = Minecraft.getInstance()
 		val level = mc.level
@@ -140,6 +150,7 @@ class TacticalRemotePanel(
 		}
 		target = bx to bz
 		lastTargets[targetKey] = bx to bz
+		preloadTarget()
 	}
 
 	override fun onTick() {

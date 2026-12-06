@@ -46,6 +46,10 @@ object RealisticTntClient : ClientModInitializer {
 	lateinit var tacticalMenuKey: KeyMapping
 		private set
 
+	/** Leaves the cinematic camera. Backspace: free in vanilla, so no red conflict in the controls screen. */
+	lateinit var skipCinematicKey: KeyMapping
+		private set
+
 	override fun onInitializeClient() {
 		RangeSelectItemModelProperties.ID_MAPPER.put(DetonatorGpsProperty.ID, DetonatorGpsProperty.MAP_CODEC)
 		RangeSelectItemModelProperties.ID_MAPPER.put(DetonatorDangerProperty.ID, DetonatorDangerProperty.MAP_CODEC)
@@ -70,6 +74,14 @@ object RealisticTntClient : ClientModInitializer {
 				"key.realistic_tnt.tactical_menu",
 				InputConstants.Type.KEYBOARD,
 				InputConstants.KEY_K,
+				TACTICAL_CATEGORY,
+			)
+		)
+		skipCinematicKey = KeyMappingHelper.registerKeyMapping(
+			KeyMapping(
+				"key.realistic_tnt.skip_cinematic",
+				InputConstants.Type.KEYBOARD,
+				InputConstants.KEY_BACKSPACE,
 				TACTICAL_CATEGORY,
 			)
 		)
