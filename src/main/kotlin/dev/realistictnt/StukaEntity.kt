@@ -273,7 +273,7 @@ class StukaEntity(type: EntityType<StukaEntity>, level: Level) : AbstractStrikeA
 	private fun releaseBomb(level: ServerLevel, p: DiveBombDelivery.DivePlan) {
 		val bomb = Sc500Entity(level, p.releaseX, p.releaseY, p.releaseZ).apply {
 			setPowerMult(this@StukaEntity.powerMult)
-			beginDiveRelease(p.releaseVx, p.releaseVy, p.releaseVz, this@StukaEntity.planeYaw(), p.targetY)
+			beginDiveRelease(p.releaseVx, p.releaseVy, p.releaseVz, this@StukaEntity.planeYaw())
 		}
 		if (level.addFreshEntity(bomb)) StrikeChunkHolds.onDrop(this, bomb)
 	}

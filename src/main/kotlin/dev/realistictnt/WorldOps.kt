@@ -67,7 +67,12 @@ object WorldOps {
 	internal const val SILENT_WAVE_FLAGS: Int =
 		NO_NOTIFY_FLAGS or Block.UPDATE_SKIP_ON_PLACE
 
-	private val trackedFalling: MutableMap<String, MutableList<WeakReference<FallingBlockEntity>>> = HashMap()
+	private data class TrackedFallingBlock(
+		val ref: WeakReference<FallingBlockEntity>,
+		val block: Block,
+		val maxSingleRim: Int,
+	)
+	private val trackedFalling: MutableMap<String, MutableList<TrackedFallingBlock>> = HashMap()
 	private data class TrackedDebrisImpact(
 		val dimension: String,
 		val blastId: Long,
@@ -275,8 +280,9 @@ object WorldOps {
 		vz: Double,
 		dropItem: Boolean,
 		hurts: Boolean,
+		maxSingleRim: Int = Int.MAX_VALUE,
 	): Boolean {
-		return spawnFallingBlockInternal(level, state, x, y, z, vx, vy, vz, dropItem, hurts, null)
+		return spawnFallingBlockInternal(level, state, x, y, z, vx, vy, vz, dropItem, hurts, null, maxSingleRim)
 	}
 
 	fun spawnTrackedFallingBlock(
@@ -292,6 +298,7 @@ object WorldOps {
 		hurts: Boolean,
 		blast: BlastState,
 		pendingImpact: Impact,
+		maxSingleRim: Int = Int.MAX_VALUE,
 	): Boolean {
 		if (trackedDebrisImpacts.size >= BlastConstants.MAX_TRACKED_IMPACT_ENTITIES) return false
 		val pending = pendingImpact.takeIf { it.due == Int.MAX_VALUE } ?: return false
@@ -303,7 +310,27 @@ object WorldOps {
 				ticket = DebrisImpactTicket(pending),
 				expiresAt = level.gameTime + BlastConstants.IMPACT_ENTITY_MAX_AGE_TICKS,
 			),
+			maxSingleRim,
 		)
+	}
+
+	private fun pruneTrackedFalling(level: ServerLevel, list: MutableList<TrackedFallingBlock>) {
+		val it = list.iterator()
+		while (it.hasNext()) {
+			val entry = it.next()
+			val entity = entry.ref.get()
+			if (entity == null) {
+				it.remove()
+				continue
+			}
+			if (entity.isRemoved) {
+				if (entry.maxSingleRim != Int.MAX_VALUE) {
+					val bp = entity.blockPosition()
+					BlastDestruction.enforceFallingBlockRimCap(level, bp.x, bp.y, bp.z, entry.block, entry.maxSingleRim)
+				}
+				it.remove()
+			}
+		}
 	}
 
 	private fun spawnFallingBlockInternal(
@@ -318,6 +345,7 @@ object WorldOps {
 		dropItem: Boolean,
 		hurts: Boolean,
 		impact: TrackedDebrisImpact?,
+		maxSingleRim: Int,
 	): Boolean {
 		val cx = kotlin.math.floor(x).toInt() shr 4
 		val cz = kotlin.math.floor(z).toInt() shr 4
@@ -325,10 +353,7 @@ object WorldOps {
 
 		val dim = dimensionId(level)
 		val list = trackedFalling.getOrPut(dim) { mutableListOf() }
-		list.removeIf { ref ->
-			val e = ref.get()
-			e == null || e.isRemoved
-		}
+		pruneTrackedFalling(level, list)
 		if (list.size >= BlastConfig.get().maxFalling) {
 			return false
 		}
@@ -345,7 +370,7 @@ object WorldOps {
 		}
 		entity.setDeltaMovement(vx, vy, vz)
 		if (!level.addFreshEntity(entity)) return false
-		list.add(WeakReference(entity))
+		list.add(TrackedFallingBlock(WeakReference(entity), cleanState.block, maxSingleRim))
 		if (impact != null) trackedDebrisImpacts[entity] = impact
 		return true
 	}
@@ -379,6 +404,7 @@ object WorldOps {
 
 	fun tickTrackedDebrisImpacts(level: ServerLevel) {
 		val dimension = dimensionId(level)
+		trackedFalling[dimension]?.let { pruneTrackedFalling(level, it) }
 		val now = level.gameTime
 		val iterator = trackedDebrisImpacts.entries.iterator()
 		while (iterator.hasNext()) {

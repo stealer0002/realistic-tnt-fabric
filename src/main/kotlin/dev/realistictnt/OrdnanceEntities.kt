@@ -641,11 +641,7 @@ class Sc500Entity(
 		entityData.set(DATA_PITCH_DEG, if (pitchDeg.isFinite()) pitchDeg else 0.0f)
 	}
 
-	/** Dive bombs in a formation fall past the craters of the bombs before them: detonate at the original ground. */
-	private var floorY: Double = Double.NEGATIVE_INFINITY
-
-	fun beginDiveRelease(vx: Double, vy: Double, vz: Double, yaw: Float, floorY: Double = Double.NEGATIVE_INFINITY) {
-		this.floorY = floorY
+	fun beginDiveRelease(vx: Double, vy: Double, vz: Double, yaw: Float) {
 		setAerial(true)
 		setParachute(false)
 		setBombYaw(yaw)
@@ -684,13 +680,6 @@ class Sc500Entity(
 		if (hit.type == HitResult.Type.BLOCK) {
 			setPos(hit.location.x, hit.location.y, hit.location.z)
 			detonate(level, hit.location.y)
-			return
-		}
-
-		if (start.y > floorY && end.y <= floorY) {
-			val f = (start.y - floorY) / (start.y - end.y)
-			setPos(start.x + (end.x - start.x) * f, floorY, start.z + (end.z - start.z) * f)
-			detonate(level, floorY)
 			return
 		}
 

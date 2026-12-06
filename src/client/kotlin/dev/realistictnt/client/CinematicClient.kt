@@ -35,9 +35,6 @@ import kotlin.math.max
  * key press, a screen, damage, a level change, a disconnect or the server's stop.
  */
 object CinematicClient {
-	/** Ticks after the start during which a held key does not count as "leave" (the click that launched). */
-	private const val GRACE_TICKS = 12
-
 	/** Per-rendered-frame telemetry emitted once each world render completes. */
 	data class FrameTelemetry(
 		@JvmField val eye: V3,
@@ -53,6 +50,9 @@ object CinematicClient {
 		@JvmField val detonationFlashAlpha: Double,
 		@JvmField val projMatrix: Matrix4f,
 		@JvmField val viewRotationMatrix: Matrix4f,
+		@JvmField val leadEntityId: Int,
+		@JvmField val activeBlastSize: Double,
+		@JvmField val activeBlastAgeSecs: Double,
 	) {
 		/** Projects a world-space point into clip space using this frame's view rotation and projection. */
 		fun projectWorldPoint(worldPos: V3): Vector4f {
@@ -80,12 +80,18 @@ object CinematicClient {
 		val dt: Double,
 		val cutFadeAlpha: Double,
 		val detonationFlashAlpha: Double,
+		val leadEntityId: Int,
+		val activeBlastSize: Double,
+		val activeBlastAgeSecs: Double,
 	)
 
 	private var director: CinematicDirector? = null
 	private var prev = SceneSample()
 	private var cur = SceneSample()
 	private var ticks = 0
+	private var shiftHeldAtStart = false
+	private var detonatedSeen = false
+	private var detonationElapsedSecs = 0.0
 	private var lift = 0.0
 	private var liftInitialized = false
 	private var lastFrameNanos = 0L
@@ -96,6 +102,7 @@ object CinematicClient {
 	private var currentSubject: V3? = null
 	private var hadPrevFrame = false
 	private var hadLiveSubject = false
+	private var prevChunkLoaded = false
 	private var lastHurtTime = 0
 	private var lastFramePose: DoubleArray? = null
 	private var pendingTelemetry: PendingTelemetry? = null
@@ -167,6 +174,9 @@ object CinematicClient {
 			detonationFlashAlpha = pending.detonationFlashAlpha,
 			projMatrix = Matrix4f(proj),
 			viewRotationMatrix = Matrix4f(viewRotation),
+			leadEntityId = pending.leadEntityId,
+			activeBlastSize = pending.activeBlastSize,
+			activeBlastAgeSecs = pending.activeBlastAgeSecs,
 		)
 		lastTelemetrySnapshot = telemetry
 		for (listener in frameListeners) {
@@ -179,6 +189,9 @@ object CinematicClient {
 		prev = SceneSample()
 		cur = SceneSample()
 		ticks = 0
+		shiftHeldAtStart = Minecraft.getInstance().options.keyShift.isDown
+		detonatedSeen = false
+		detonationElapsedSecs = 0.0
 		lift = 0.0
 		liftInitialized = false
 		lastFrameNanos = 0L
@@ -189,6 +202,7 @@ object CinematicClient {
 		currentSubject = null
 		hadPrevFrame = false
 		hadLiveSubject = false
+		prevChunkLoaded = false
 		lastHurtTime = 0
 		lastFramePose = null
 		pendingTelemetry = null
@@ -202,9 +216,13 @@ object CinematicClient {
 	}
 
 	/** Ends the camera; [notifyServer] true when the player asked to leave (the server then drops its anchor). */
+	@JvmStatic
 	fun end(notifyServer: Boolean) {
 		if (director == null) return
 		director = null
+		shiftHeldAtStart = false
+		detonatedSeen = false
+		detonationElapsedSecs = 0.0
 		lift = 0.0
 		liftInitialized = false
 		lastFrameNanos = 0L
@@ -214,6 +232,7 @@ object CinematicClient {
 		currentSubject = null
 		hadPrevFrame = false
 		hadLiveSubject = false
+		prevChunkLoaded = false
 		lastFramePose = null
 		pendingTelemetry = null
 		if (notifyServer && ClientPlayNetworking.canSend(CinematicEndPayload.TYPE)) {
@@ -228,13 +247,16 @@ object CinematicClient {
 	fun onStartTick(mc: Minecraft, menuKeyClicked: () -> Boolean): Boolean {
 		if (director == null) return false
 		ticks++
+		if (!mc.options.keyShift.isDown) {
+			shiftHeldAtStart = false
+		}
 		val player = mc.player
 		val menuKey = menuKeyClicked()
 		val leave = menuKey ||
 			mc.gui.screen() != null ||
 			player == null || !player.isAlive ||
 			(player.hurtTime > 0 && player.hurtTime > lastHurtTime) ||
-			(ticks > GRACE_TICKS && mc.options.keyShift.isDown)
+			(!shiftHeldAtStart && mc.options.keyShift.isDown)
 		lastHurtTime = player?.hurtTime ?: 0
 		if (leave) end(true)
 		return menuKey
@@ -330,13 +352,11 @@ object CinematicClient {
 	private fun sampleGroundHeight(level: ClientLevel, x: Double, z: Double): Double? {
 		val offsets = doubleArrayOf(-1.2, 0.0, 1.2)
 		var maxGround: Double? = null
-		val mpos = BlockPos.MutableBlockPos()
 		for (ox in offsets) {
 			for (oz in offsets) {
 				val bx = floor(x + ox).toInt()
 				val bz = floor(z + oz).toInt()
-				mpos.set(bx, level.minY, bz)
-				if (level.hasChunkAt(mpos)) {
+				if (level.hasChunk(bx shr 4, bz shr 4)) {
 					val h = level.getHeight(Heightmap.Types.MOTION_BLOCKING, bx, bz).toDouble()
 					maxGround = if (maxGround == null) h else max(maxGround, h)
 				}
@@ -353,10 +373,11 @@ object CinematicClient {
 		subjectPos: V3,
 		dt: Double,
 		isCut: Boolean,
-	): V3 {
+	): Pair<V3, Boolean> {
 		val x = rawEye.x
 		val z = rawEye.z
 		var targetY = rawEye.y
+		val eyeChunkLoaded = level.hasChunk(floor(x).toInt() shr 4, floor(z).toInt() shr 4)
 
 		val groundY = sampleGroundHeight(level, x, z)
 		if (groundY != null) {
@@ -378,7 +399,7 @@ object CinematicClient {
 			val hit = level.clip(ctx)
 			if (hit.type == HitResult.Type.BLOCK) {
 				val hp = hit.blockPos
-				val hitGround = if (level.hasChunkAt(hp)) {
+				val hitGround = if (level.hasChunk(hp.x shr 4, hp.z shr 4)) {
 					level.getHeight(Heightmap.Types.MOTION_BLOCKING, hp.x, hp.z).toDouble()
 				} else {
 					hp.y + 1.0
@@ -404,15 +425,26 @@ object CinematicClient {
 		}
 
 		var y = rawEye.y + lift
+		val preClampY = y
 		var guard = 0
 		val maxSteps = ((level.maxY - level.minY) * 2).coerceAtLeast(512)
 		while (guard++ < maxSteps && y < level.maxY && isEyeBlocked(level, x, y, z)) {
 			y += 0.5
 		}
-		if (y > rawEye.y + lift) {
-			lift = y - rawEye.y
+		val chunkJustLoaded = hadPrevFrame && !prevChunkLoaded && eyeChunkLoaded
+		prevChunkLoaded = eyeChunkLoaded
+		var emergencySnap = false
+		if (y > preClampY) {
+			val pop = y - preClampY
+			if (chunkJustLoaded && pop > 2.0) {
+				lift = max(wantLift, y - rawEye.y)
+				y = rawEye.y + lift
+				emergencySnap = true
+			} else {
+				lift = y - rawEye.y
+			}
 		}
-		return V3(x, y, z)
+		return V3(x, y, z) to emergencySnap
 	}
 
 	/** Pose for this frame as [x, y, z, yaw, pitch] (and the field of view in [fov]), or null when inactive. */
@@ -439,9 +471,8 @@ object CinematicClient {
 		hadPrevFrame = true
 
 		val pose = dir.step(liveSample, dt, effectAgeSecsOverride = liveBlast?.ageSecs)
-		val isCut = pose.isCutFrame || firstLiveSnap
-
-		val clearedEye = applyTerrainClearance(mc, level, pose.eye, pose.lookAt, pose.subjectPos, dt, isCut)
+		val (clearedEye, emergencySnap) = applyTerrainClearance(mc, level, pose.eye, pose.lookAt, pose.subjectPos, dt, pose.isCutFrame || firstLiveSnap)
+		val isCut = pose.isCutFrame || firstLiveSnap || emergencySnap
 		val rawAimYaw = CineMath.yawTo(pose.eye, pose.lookAt)
 		val rawAimPitch = CineMath.pitchTo(pose.eye, pose.lookAt)
 		val shakeYaw = wrapDeg(pose.yaw - rawAimYaw)
@@ -455,6 +486,17 @@ object CinematicClient {
 		currentPhaseValue = pose.phase
 		currentSubject = pose.subjectPos
 
+		if (liveSample.detonated) {
+			if (!detonatedSeen) {
+				detonatedSeen = true
+				detonationElapsedSecs = if (liveSample.effectAge > 0) liveSample.effectAge / 20.0 else 0.0
+			} else {
+				detonationElapsedSecs += dt
+			}
+		}
+		val blastSize = liveBlast?.size ?: dir.plan.size
+		val blastAgeSecs = liveBlast?.ageSecs ?: if (liveSample.detonated) detonationElapsedSecs else 0.0
+
 		pendingTelemetry = PendingTelemetry(
 			eye = clearedEye,
 			yaw = finalYaw,
@@ -467,6 +509,9 @@ object CinematicClient {
 			dt = dt,
 			cutFadeAlpha = cutFade,
 			detonationFlashAlpha = detonationFlash,
+			leadEntityId = liveSample.leadId,
+			activeBlastSize = blastSize,
+			activeBlastAgeSecs = blastAgeSecs,
 		)
 
 		val out = doubleArrayOf(clearedEye.x, clearedEye.y, clearedEye.z, finalYaw, finalPitch)

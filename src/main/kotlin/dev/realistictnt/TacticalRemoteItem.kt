@@ -9,6 +9,7 @@ import dev.realistictnt.core.DiveBombDelivery
 import dev.realistictnt.core.OrdnanceRegistry
 import dev.realistictnt.core.OrdnanceSpec
 import dev.realistictnt.core.TacticalRemoteState
+import dev.realistictnt.core.Int2
 import dev.realistictnt.core.Int3
 import dev.realistictnt.core.StrikeFormation
 import dev.realistictnt.core.StrikeTargeting
@@ -34,7 +35,10 @@ import net.minecraft.world.level.levelgen.Heightmap
 import net.minecraft.world.phys.Vec3
 import java.util.Locale
 import java.util.function.Consumer
+import kotlin.math.abs
+import kotlin.math.ceil
 import kotlin.math.floor
+import kotlin.math.max
 import kotlin.math.sqrt
 
 class TacticalRemoteItem(properties: Properties) : Item(properties) {
@@ -262,7 +266,7 @@ class TacticalRemoteItem(properties: Properties) : Item(properties) {
 					listOf(bomber)
 				}
 				DeliveryType.DIVE -> {
-					val plan = DiveBombDelivery.divePlan(
+					val leadPlan = DiveBombDelivery.divePlan(
 						targetX = target.x,
 						targetY = target.y,
 						targetZ = target.z,
@@ -272,22 +276,39 @@ class TacticalRemoteItem(properties: Properties) : Item(properties) {
 					)
 					val count = StrikeFormation.sanitize(state.formation)
 					val rear = StrikeFormation.slot(count - 1).back
-					pathX = plan.startX - plan.hx * rear
-					pathZ = plan.startZ - plan.hz * rear
-					// The echelon flies behind and beside the leader; later ones wait to dive in single file.
+					pathX = leadPlan.startX - leadPlan.hx * rear
+					pathZ = leadPlan.startZ - leadPlan.hz * rear
+					// The echelon flies behind and beside the leader; each aircraft dives onto its own dispersed aim point.
 					List(count) { index ->
+						val off = DiveBombDelivery.formationAimOffset(index, count)
+						val aimX = target.x + hx * off.fwd - hz * off.right
+						val aimZ = target.z + hz * off.fwd + hx * off.right
+						val abx = floor(aimX).toInt()
+						val abz = floor(aimZ).toInt()
+						level.getChunk(abx shr 4, abz shr 4)
+						val aimY = level.getHeight(Heightmap.Types.MOTION_BLOCKING, abx, abz).toDouble()
+						val planePlan = DiveBombDelivery.divePlan(
+							targetX = aimX,
+							targetY = aimY,
+							targetZ = aimZ,
+							hx = hx,
+							hz = hz,
+							maxBuildY = level.maxY.toDouble(),
+						)
 						val slot = StrikeFormation.slot(index)
-						val sx = plan.startX - plan.hx * slot.back - plan.hz * slot.side
-						val sz = plan.startZ - plan.hz * slot.back + plan.hx * slot.side
+						val sx = leadPlan.startX - hx * slot.back - hz * slot.side
+						val sz = leadPlan.startZ - hz * slot.back + hx * slot.side
+						val sy = planePlan.approachY
+						val sideForPlan = (sx - planePlan.diveStartX) * (-planePlan.hz) + (sz - planePlan.diveStartZ) * planePlan.hx
 						level.getChunk(floor(sx).toInt() shr 4, floor(sz).toInt() shr 4)
 						StukaEntity(ModContent.JU87_ENTITY, level).apply {
-							setPos(sx, plan.approachY, sz)
+							setPos(sx, sy, sz)
 							launch(
-								divePlan = plan,
+								divePlan = planePlan,
 								siren = state.siren,
 								powerMult = state.powerMult,
 								slotIndex = index,
-								side = slot.side,
+								side = sideForPlan,
 							)
 						}
 					}
@@ -299,7 +320,24 @@ class TacticalRemoteItem(properties: Properties) : Item(properties) {
 			if (flying.isEmpty()) return false
 			// Keep the bomb's path and the blast area ticking until the blast is over (HOLD_CHUNKS sized).
 			val holdChunks = LinkedHashSet(StrikeTargeting.chunkPath(pathX, pathZ, target.x, target.z))
-			holdChunks.addAll(BlastMath.holdArea(Int3(bx, target.y.toInt(), bz), emptyList(), state.effectiveYield().toLong()))
+			val baseHold = BlastMath.holdArea(Int3(bx, target.y.toInt(), bz), emptyList(), state.effectiveYield().toLong())
+			holdChunks.addAll(baseHold)
+			if (entry.deliveryType == DeliveryType.DIVE) {
+				val count = StrikeFormation.sanitize(state.formation)
+				val dispersionRadius = DiveBombDelivery.formationDispersionRadius(count)
+				val extraMargin = ceil(dispersionRadius / 16.0).toInt()
+				val tcx = bx shr 4
+				val tcz = bz shr 4
+				val baseR = baseHold.maxOfOrNull { max(abs(it.x - tcx), abs(it.z - tcz)) } ?: 1
+				val totalR = baseR + extraMargin
+				for (dx in -totalR..totalR) {
+					for (dz in -totalR..totalR) {
+						if (dx * dx + dz * dz <= totalR * totalR) {
+							holdChunks.add(Int2(tcx + dx, tcz + dz))
+						}
+					}
+				}
+			}
 			val hold = StrikeChunkHolds.hold(level, holdChunks.toList(), player.uuid, flying)
 			if (state.cinematic) {
 				val burst = if (entry.detonationMode == DetonationMode.AIRBURST) {

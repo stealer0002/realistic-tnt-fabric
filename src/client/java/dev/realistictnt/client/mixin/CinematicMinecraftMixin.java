@@ -30,4 +30,12 @@ public abstract class CinematicMinecraftMixin {
 	private void realisticTnt$noPick(CallbackInfo ci) {
 		if (CinematicClient.isActive()) ci.cancel();
 	}
+
+	@Inject(method = "pauseGame", at = @At("HEAD"), cancellable = true)
+	private void realisticTnt$escExitsCinematic(boolean pauseOnly, CallbackInfo ci) {
+		if (CinematicClient.isActive()) {
+			CinematicClient.end(true);
+			ci.cancel();
+		}
+	}
 }

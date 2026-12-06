@@ -42,6 +42,37 @@ object DiveBombDelivery {
 	/** Shorter waits are not worth a circle. */
 	const val MIN_HOLD_TICKS: Int = 20
 
+	/** Horizontal target dispersion radii (blocks) by Luftwaffe formation tier. */
+	const val DISPERSION_RADIUS_KETTE: Double = 6.0
+	const val DISPERSION_RADIUS_STAFFEL: Double = 15.0
+	const val DISPERSION_RADIUS_GRUPPE: Double = 30.0
+	const val DISPERSION_RADIUS_GESCHWADER: Double = 55.0
+	const val MIN_DISPERSION_SPACING: Double = 3.0
+	private val GOLDEN_ANGLE: Double = PI * (3.0 - sqrt(5.0))
+
+	data class AimOffset(val fwd: Double, val right: Double)
+
+	/** Target dispersion radius in blocks for a dive-bomber formation of [formationSize] aircraft. */
+	fun formationDispersionRadius(formationSize: Int): Double = when {
+		formationSize <= 3 -> DISPERSION_RADIUS_KETTE
+		formationSize <= 9 -> DISPERSION_RADIUS_STAFFEL
+		formationSize <= 27 -> DISPERSION_RADIUS_GRUPPE
+		else -> DISPERSION_RADIUS_GESCHWADER
+	}
+
+	/**
+	 * Deterministic golden-angle Vogel spiral aim offset (in blocks forward and right of the strike
+	 * target) for aircraft [index] of a formation of size [formationSize]. The leader (index 0) aims
+	 * directly at the target center.
+	 */
+	fun formationAimOffset(index: Int, formationSize: Int): AimOffset {
+		if (index <= 0 || formationSize <= 1) return AimOffset(0.0, 0.0)
+		val radius = formationDispersionRadius(formationSize)
+		val r = radius * sqrt(index.toDouble() / (formationSize - 1).toDouble())
+		val theta = index.toDouble() * GOLDEN_ANGLE
+		return AimOffset(fwd = r * cos(theta), right = r * sin(theta))
+	}
+
 	data class BombImpact(
 		val x: Double,
 		val y: Double,

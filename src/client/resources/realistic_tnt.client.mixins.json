@@ -5,6 +5,7 @@
 	"plugin": "dev.realistictnt.client.mixin.IrisMixinPlugin",
 	"client": [
 		"CinematicCameraMixin",
+		"CinematicHudMixin",
 		"CinematicInputMixin",
 		"ClientInputAccessor",
 		"CinematicFreezeMixin",

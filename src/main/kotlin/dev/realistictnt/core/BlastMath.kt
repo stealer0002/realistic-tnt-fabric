@@ -168,6 +168,41 @@ data class FuseState(
 	var held: Boolean = false,
 )
 
+/**
+ * Records the pre-blast natural surface Y of each `(x, z)` column the first time any blast pass
+ * evaluates it, so subsequent overlapping blasts cap their rim deposits against the original ground.
+ */
+class RimBaselineTracker(private val maxEntries: Int = 200_000) {
+	private val baselines = object : LinkedHashMap<Long, Int>(1024, 0.75f, true) {
+		override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Long, Int>?): Boolean =
+			size > maxEntries
+	}
+
+	private fun key(x: Int, z: Int): Long =
+		(x.toLong() shl 32) or (z.toLong() and 0xFFFF_FFFFL)
+
+	@Synchronized
+	fun recordIfAbsent(x: Int, z: Int, surfaceY: Int): Int {
+		if (maxEntries <= 0) return surfaceY
+		val k = key(x, z)
+		val existing = baselines[k]
+		if (existing != null) return existing
+		baselines[k] = surfaceY
+		return surfaceY
+	}
+
+	@Synchronized
+	fun get(x: Int, z: Int): Int? = baselines[key(x, z)]
+
+	@Synchronized
+	fun size(): Int = baselines.size
+
+	@Synchronized
+	fun clear() {
+		baselines.clear()
+	}
+}
+
 object BlastMath {
 	const val AIRBURST_TERRAIN_DEPTH: Int = 2
 	const val SHOCK_RANGE_FACTOR: Float = 3.75f
@@ -835,6 +870,58 @@ object BlastMath {
 	fun rimPeak(radius: Double): Double =
 		if (!radius.isFinite() || radius <= BlastConstants.RIM_MIN_RADIUS) 0.0
 		else min((radius - BlastConstants.RIM_MIN_RADIUS).pow(0.56) * 0.34, BlastConstants.RIM_MAX_PEAK)
+
+	/** Maximum block height a single explosion's crater rim can deposit on one column. */
+	fun maxSingleRimHeight(radius: Double): Int {
+		val peak = rimPeak(radius)
+		if (peak <= 0.0) return 0
+		return ceil(peak * 1.4).toInt()
+	}
+
+	/**
+	 * Caps the rim blocks deposited on a column so repeated/overlapping explosions never stack
+	 * walls above `originalBaselineY + min(wantedHeight, maxSingleRim)`, nor pile more than
+	 * `min(wantedHeight, maxSingleRim)` blocks when `currentGroundY < originalBaselineY`.
+	 */
+	fun cappedRimDeposit(
+		currentGroundY: Int,
+		originalBaselineY: Int,
+		wantedHeight: Int,
+		maxSingleRim: Int,
+	): Int {
+		val cappedWanted = min(wantedHeight, maxSingleRim)
+		if (cappedWanted <= 0) return 0
+		return min(cappedWanted, (originalBaselineY + cappedWanted) - currentGroundY).coerceAtLeast(0)
+	}
+
+	/** Materials placed by crater rim piling. */
+	fun isRimDepositMaterial(name: String): Boolean {
+		val bare = name.removePrefix("minecraft:")
+		return bare == "coarse_dirt" || bare == "dirt" || bare == "gravel" || bare == "cobblestone"
+	}
+
+	private val NATURAL_BURIED_SURFACES = setOf(
+		"grass_block", "podzol", "mycelium", "sand", "red_sand",
+		"moss_block", "pale_moss_block", "dirt_path", "farmland",
+		"snow_block", "mud", "clay", "terracotta",
+	)
+
+	/**
+	 * Fallback baseline lookup for an untracked column whose top block is loose rim material:
+	 * if consecutive rim-deposit blocks sit directly over a buried natural topsoil/surface block
+	 * (such as `grass_block` or `sand`), return that buried surface's Y; otherwise keep [groundY].
+	 */
+	fun fallbackRimBaseline(groundY: Int, minY: Int = -64, columnBlockName: (Int) -> String): Int {
+		if (!isRimDepositMaterial(columnBlockName(groundY))) return groundY
+		val scanLow = max(minY, groundY - 16)
+		for (y in (groundY - 1) downTo scanLow) {
+			val name = columnBlockName(y)
+			if (isRimDepositMaterial(name)) continue
+			val bare = name.removePrefix("minecraft:")
+			return if (bare in NATURAL_BURIED_SURFACES) y else groundY
+		}
+		return groundY
+	}
 
 	fun smoothstep(t: Double): Double {
 		val c = t.coerceIn(0.0, 1.0)

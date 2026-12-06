@@ -15,6 +15,7 @@ import dev.realistictnt.core.DeferredBlastMath
 import dev.realistictnt.core.Impact
 import dev.realistictnt.core.Int2
 import dev.realistictnt.core.Int3
+import dev.realistictnt.core.RimBaselineTracker
 import dev.realistictnt.core.SuctionTarget
 import dev.realistictnt.core.ThermobaricProfile
 import dev.realistictnt.core.Tuning
@@ -51,6 +52,132 @@ import kotlin.math.sin
 import kotlin.math.sqrt
 
 object BlastDestruction {
+	private val rimBaselines = java.util.WeakHashMap<ServerLevel, RimBaselineTracker>()
+
+	private fun rimTracker(level: ServerLevel): RimBaselineTracker =
+		synchronized(rimBaselines) {
+			rimBaselines.getOrPut(level) { RimBaselineTracker() }
+		}
+
+	fun clearLevel(level: ServerLevel) {
+		synchronized(rimBaselines) { rimBaselines.remove(level) }
+		landings.remove(level)
+	}
+
+	fun clearAll() {
+		synchronized(rimBaselines) { rimBaselines.clear() }
+		landings.clear()
+	}
+
+	private fun chunkGroundSurface(chunk: LevelChunk, x: Int, z: Int): Pair<Int, String>? {
+		val lx = x and 15
+		val lz = z and 15
+		val minY = chunk.minY
+		val maxY = chunk.maxY
+		val base = chunk.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, lx, lz) + 1
+		val scanLow = max(minY, base - BlastConstants.RIM_DEPTH)
+		val sections = chunk.sections
+		for (y in (base - 1) downTo scanLow) {
+			if (y > maxY) continue
+			val st = sections[chunk.getSectionIndex(y)].getBlockState(lx, y and 15, lz)
+			val name = WorldOps.blockName(st)
+			if (!BlastMath.standsOnGround(name)) {
+				return y to name
+			}
+		}
+		return null
+	}
+
+	private fun recordColumnBaseline(level: ServerLevel, chunk: LevelChunk, x: Int, z: Int) {
+		val tracker = rimTracker(level)
+		if (tracker.get(x, z) != null) return
+		val (groundY, surfaceName) = chunkGroundSurface(chunk, x, z) ?: return
+		val baseline = if (BlastMath.isRimDepositMaterial(surfaceName)) {
+			val lx = x and 15
+			val lz = z and 15
+			val sections = chunk.sections
+			val minY = chunk.minY
+			val maxY = chunk.maxY
+			BlastMath.fallbackRimBaseline(groundY, minY) { sy ->
+				if (sy !in minY..maxY) "" else WorldOps.blockName(sections[chunk.getSectionIndex(sy)].getBlockState(lx, sy and 15, lz))
+			}
+		} else {
+			groundY
+		}
+		tracker.recordIfAbsent(x, z, baseline)
+	}
+
+	fun recordBaselineIfAbsent(level: ServerLevel, x: Int, z: Int) {
+		val chunk = level.chunkSource.getChunkNow(x shr 4, z shr 4) ?: return
+		recordColumnBaseline(level, chunk, x, z)
+	}
+
+	private fun resolveRimBaseline(
+		level: ServerLevel,
+		chunk: LevelChunk,
+		x: Int,
+		z: Int,
+		groundY: Int,
+		surfaceName: String,
+	): Int {
+		val tracker = rimTracker(level)
+		tracker.get(x, z)?.let { return it }
+		val baseline = if (BlastMath.isRimDepositMaterial(surfaceName)) {
+			val lx = x and 15
+			val lz = z and 15
+			val sections = chunk.sections
+			val minY = chunk.minY
+			val maxY = chunk.maxY
+			BlastMath.fallbackRimBaseline(groundY, minY) { sy ->
+				if (sy !in minY..maxY) "" else WorldOps.blockName(sections[chunk.getSectionIndex(sy)].getBlockState(lx, sy and 15, lz))
+			}
+		} else {
+			groundY
+		}
+		return tracker.recordIfAbsent(x, z, baseline)
+	}
+
+	private fun resolveRimBaseline(
+		level: ServerLevel,
+		x: Int,
+		z: Int,
+		groundY: Int,
+		surfaceName: String,
+	): Int {
+		val tracker = rimTracker(level)
+		tracker.get(x, z)?.let { return it }
+		val baseline = if (BlastMath.isRimDepositMaterial(surfaceName)) {
+			BlastMath.fallbackRimBaseline(groundY, level.minY) { sy ->
+				WorldOps.blockName(level, x, sy, z)
+			}
+		} else {
+			groundY
+		}
+		return tracker.recordIfAbsent(x, z, baseline)
+	}
+
+	fun enforceFallingBlockRimCap(
+		level: ServerLevel,
+		x: Int,
+		y: Int,
+		z: Int,
+		placedBlock: Block,
+		maxSingleRim: Int,
+	) {
+		if (maxSingleRim == Int.MAX_VALUE) return
+		val chunk = level.chunkSource.getChunkNow(x shr 4, z shr 4) ?: return
+		val pos = BlockPos(x, y, z)
+		if (!level.isInWorldBounds(pos)) return
+		val current = chunk.getBlockState(pos)
+		if (current.block != placedBlock || WorldOps.isIndestructible(current)) return
+		val tracker = rimTracker(level)
+		// If the column was never touched by any blast pass, the surface just under the placed block was y - 1.
+		val baselineY = tracker.get(x, z) ?: tracker.recordIfAbsent(x, z, y - 1)
+		if (y > baselineY + maxSingleRim) {
+			WorldOps.setBlockNoNotify(level, x, y, z, Blocks.AIR.defaultBlockState())
+		}
+	}
+
 	private class ColBuf(initialCap: Int = 32) {
 		var coords = IntArray(initialCap * 2)
 		var count = 0
@@ -96,6 +223,7 @@ object BlastDestruction {
 			val dz = col.z.toDouble() + 0.5 - blast.center[2]
 			val chance = (1.15 - sqrt(dx * dx + dz * dz) / radius).coerceIn(0.0, 1.0)
 			if (BlastMath.unit(BlastMath.mix(Int3(col.x, 0, col.z), 911uL), 0uL) >= chance) continue
+			recordBaselineIfAbsent(level, col.x, col.z)
 			val found = BlastMath.scorchTarget(col.x, col.z, ground + 4, ground - depth, look)
 			for (plant in found.plants) {
 				WorldOps.setBlockStandard(level, plant.x, plant.y, plant.z, air)
@@ -124,6 +252,7 @@ object BlastDestruction {
 		val ground = floor(base[1]).toInt() - 1
 		val strength = Math.pow(max(blast.yieldTnt, 1.0f).toDouble(), 1.0 / 6.0)
 		val maxSpeed = tuning.maxThrowSpeed
+		val maxRim = BlastMath.maxSingleRimHeight(BlastMath.craterRadius(blast.yieldTnt, tuning, blast.profile))
 		var count = 0
 		var idx = 0
 		while (idx < columns.size && count < BlastConstants.EJECTA_PER_TICK) {
@@ -135,6 +264,7 @@ object BlastDestruction {
 				if (allowEjecta) {
 					val bakedState = BlastMath.baked(name)?.let { WorldOps.stateOf(it) }
 					if (bakedState != null) {
+						recordBaselineIfAbsent(level, col.x, col.z)
 						val seed = BlastMath.mix(Int3(col.x, ground, col.z), blast.id.toULong())
 						val fx = col.x.toDouble() + 0.5
 						val fy = ground.toDouble() + 1.2
@@ -160,17 +290,17 @@ object BlastDestruction {
 						val spawned = if (pending != null) {
 							if (WorldOps.spawnTrackedFallingBlock(
 									level, bakedState, fx, fy, fz, vx, vy, vz,
-								dropItem = false, hurts = true, blast = blast, pendingImpact = pending
+								dropItem = false, hurts = true, blast = blast, pendingImpact = pending, maxSingleRim = maxRim
 								)
 							) {
 								true
 							} else {
 								BlastEngine.cancelPendingImpact(blast.id, blast.dimension, pending)
 								pending = null
-								WorldOps.spawnFallingBlock(level, bakedState, fx, fy, fz, vx, vy, vz, dropItem = false, hurts = true)
+								WorldOps.spawnFallingBlock(level, bakedState, fx, fy, fz, vx, vy, vz, dropItem = false, hurts = true, maxSingleRim = maxRim)
 							}
 						} else {
-							WorldOps.spawnFallingBlock(level, bakedState, fx, fy, fz, vx, vy, vz, dropItem = false, hurts = true)
+							WorldOps.spawnFallingBlock(level, bakedState, fx, fy, fz, vx, vy, vz, dropItem = false, hurts = true, maxSingleRim = maxRim)
 						}
 						if (spawned) {
 							pending?.let { impacts.add(it) }
@@ -207,6 +337,7 @@ object BlastDestruction {
 		val r = BlastMath.columnDistance(center, x, z)
 		val chance = (1.0 - (r - radius) / (radius * 0.8)).coerceIn(0.0, 1.0)
 		if (BlastMath.unit(BlastMath.mix(Int3(x, 9, z), blastId), 0uL) >= chance) return 0
+		recordBaselineIfAbsent(level, x, z)
 		val top = WorldOps.surfaceHeight(level, Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z) ?: return 0
 		val air = Blocks.AIR.defaultBlockState()
 		val coarseDirt = Blocks.COARSE_DIRT.defaultBlockState()
@@ -232,6 +363,8 @@ object BlastDestruction {
 		x: Int,
 		z: Int,
 	): Int {
+		val maxRim = BlastMath.maxSingleRimHeight(radius)
+		if (maxRim <= 0) return 0
 		val dx = x.toDouble() + 0.5 - center[0]
 		val dz = z.toDouble() + 0.5 - center[2]
 		val seed = BlastMath.mix(Int3(x, 21, z), blastId)
@@ -255,13 +388,17 @@ object BlastDestruction {
 		}
 		if (ground == null || BlastMath.isFluidOrIce(surfaceName)) return 0
 
+		val baselineY = resolveRimBaseline(level, x, z, ground, surfaceName)
+		val deposit = BlastMath.cappedRimDeposit(ground, baselineY, height, maxRim)
+		if (deposit <= 0) return 0
+
 		val rCap = BlastMath.unit(seed, 2uL)
 		val cap = RIM_PALETTE[if (rCap < 0.60) 0 else if (rCap < 0.85) 1 else 2]
 		val rFill = BlastMath.unit(seed, 1uL)
 		val fill = RIM_PALETTE[if (rFill < 0.40) 1 else if (rFill < 0.70) 0 else if (rFill < 0.90) 2 else 3]
 
 		var piled = 0
-		for (dy in 1..height) {
+		for (dy in 1..deposit) {
 			val y = ground + dy
 			val existing = WorldOps.blockState(level, x, y, z) ?: continue
 			val canOverwrite = !WorldOps.isIndestructible(existing) && (
@@ -271,7 +408,7 @@ object BlastDestruction {
 					existing.`is`(BlockTags.REPLACEABLE)
 				)
 			if (canOverwrite) {
-				val target = if (dy == height) cap else fill
+				val target = if (dy == deposit) cap else fill
 				if (WorldOps.setBlockNoNotify(level, x, y, z, target)) piled++
 			}
 		}
@@ -343,6 +480,7 @@ object BlastDestruction {
 			}
 		}
 		if (tornHigh == Int.MIN_VALUE) return 0
+		recordColumnBaseline(level, chunk, x, z)
 		val air = Blocks.AIR.defaultBlockState()
 		for (y in tornLow..tornHigh) {
 			WorldOps.setBlockNoNotify(level, x, y, z, air)
@@ -416,6 +554,7 @@ object BlastDestruction {
 				val r = BlastMath.columnDistance(center, x, z)
 				val rough = BlastMath.unit(BlastMath.mix(Int3(x, 7, z), blastId), 0uL)
 				val (low, high) = BlastMath.craterSpan(r, radius, center[1], rough, floorY) ?: continue
+				recordColumnBaseline(level, chunk, x, z)
 
 				var colClearedLo = Int.MAX_VALUE
 				var colClearedHi = Int.MIN_VALUE
@@ -518,6 +657,7 @@ object BlastDestruction {
 				val r = BlastMath.columnDistance(blast.center, x, z)
 				val chance = (1.0 - (r - radius) / (radius * 0.8)).coerceIn(0.0, 1.0)
 				if (BlastMath.unit(BlastMath.mix(Int3(x, 9, z), blastId), 0uL) >= chance) continue
+				recordColumnBaseline(level, chunk, x, z)
 				val lx = x and 15
 				val lz = z and 15
 				val top = chunk.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, lx, lz) + 1
@@ -544,7 +684,8 @@ object BlastDestruction {
 
 	fun rim(level: ServerLevel, blast: BlastState, from: Double, to: Double) {
 		val radius = BlastMath.craterRadius(blast.yieldTnt, BlastConfig.get(), blast.profile)
-		if (BlastMath.rimPeak(radius) <= 0.0) return
+		val maxRim = BlastMath.maxSingleRimHeight(radius)
+		if (maxRim <= 0) return
 		val blastId = blast.id.toULong()
 		val byChunk = LinkedHashMap<Long, ColBuf>()
 		val chunkSource = level.chunkSource
@@ -600,6 +741,10 @@ object BlastDestruction {
 				}
 				if (ground == null || BlastMath.isFluidOrIce(surfaceName)) continue
 
+				val baselineY = resolveRimBaseline(level, chunk, x, z, ground, surfaceName)
+				val deposit = BlastMath.cappedRimDeposit(ground, baselineY, height, maxRim)
+				if (deposit <= 0) continue
+
 				val rCap = BlastMath.unit(seed, 2uL)
 				val cap = RIM_PALETTE[if (rCap < 0.60) 0 else if (rCap < 0.85) 1 else 2]
 				val rFill = BlastMath.unit(seed, 1uL)
@@ -607,7 +752,7 @@ object BlastDestruction {
 
 				var topPlacedY = Int.MIN_VALUE
 				var topPlacedState: BlockState? = null
-				for (dy in 1..height) {
+				for (dy in 1..deposit) {
 					val y = ground + dy
 					if (y !in minY..maxY) continue
 					val existing = sections[chunk.getSectionIndex(y)].getBlockState(lx, y and 15, lz)
@@ -618,7 +763,7 @@ object BlastDestruction {
 							existing.`is`(BlockTags.REPLACEABLE)
 						)
 					if (canOverwrite) {
-						val target = if (dy == height) cap else fill
+						val target = if (dy == deposit) cap else fill
 						WorldOps.writeSectionBlockRaw(level, chunk, x, y, z, target, existing, mutablePos)
 						changedHere++
 						piled++
@@ -639,6 +784,7 @@ object BlastDestruction {
 
 	fun slump(level: ServerLevel, blast: BlastState) {
 		val radius = BlastMath.craterRadius(blast.yieldTnt, BlastConfig.get(), blast.profile)
+		val maxRim = BlastMath.maxSingleRimHeight(radius)
 		val tries = min(BlastConstants.SLUMP_TRIES + (radius / 10.0).toInt(), 24)
 		val cx = blast.center[0]
 		val cz = blast.center[2]
@@ -662,6 +808,7 @@ object BlastDestruction {
 				val name = WorldOps.blockName(origState)
 				if (!BlastMath.isDebris(name)) break
 				val bakedState = BlastMath.baked(name)?.let { WorldOps.stateOf(it) } ?: break
+				recordBaselineIfAbsent(level, x, z)
 				if (!WorldOps.setBlockLoadSafe(level, x, y, z, air)) break
 				val bSeed = BlastMath.mix(Int3(x, y, z), blast.id.toULong() xor 0x51uL)
 				val push = 0.12 + 0.15 * BlastMath.unit(bSeed, 0uL)
@@ -675,7 +822,8 @@ object BlastDestruction {
 					0.05,
 					-dz * push,
 					dropItem = false,
-					hurts = true
+					hurts = true,
+					maxSingleRim = maxRim,
 				)
 				if (!spawned) {
 					WorldOps.setBlockLoadSafe(level, x, y, z, origState)
@@ -834,6 +982,7 @@ object BlastDestruction {
 					continue
 				}
 
+				recordColumnBaseline(level, chunk, x, z)
 				for (y in low..high) {
 					if (y !in minY..maxY) continue
 					val idx = y - bottom
@@ -877,6 +1026,7 @@ object BlastDestruction {
 		flying.sortBy { it.wanted }
 		val maxThrows = tuning.liftThrows
 		val maxSpeed = tuning.maxThrowSpeed
+		val maxRim = BlastMath.maxSingleRimHeight(BlastMath.craterRadius(blast.yieldTnt, tuning, blast.profile))
 		var thrown = 0
 		var refused = 0
 		var puffs = 0
@@ -914,17 +1064,17 @@ object BlastDestruction {
 				val spawned = if (pending != null) {
 					if (WorldOps.spawnTrackedFallingBlock(
 							level, cand.state, ax, ay, az, vx, vy, vz,
-							dropItem = false, hurts = false, blast = blast, pendingImpact = pending
+							dropItem = false, hurts = false, blast = blast, pendingImpact = pending, maxSingleRim = maxRim
 						)
 					) {
 						true
 					} else {
 						BlastEngine.cancelPendingImpact(blast.id, blast.dimension, pending)
 						pending = null
-						WorldOps.spawnFallingBlock(level, cand.state, ax, ay, az, vx, vy, vz, dropItem = false, hurts = false)
+						WorldOps.spawnFallingBlock(level, cand.state, ax, ay, az, vx, vy, vz, dropItem = false, hurts = false, maxSingleRim = maxRim)
 					}
 				} else {
-					WorldOps.spawnFallingBlock(level, cand.state, ax, ay, az, vx, vy, vz, dropItem = false, hurts = false)
+					WorldOps.spawnFallingBlock(level, cand.state, ax, ay, az, vx, vy, vz, dropItem = false, hurts = false, maxSingleRim = maxRim)
 				}
 				if (spawned) {
 					thrown++
@@ -1001,6 +1151,7 @@ object BlastDestruction {
 				if (done > 0.0 && r <= done) continue
 				val rough = BlastMath.unit(BlastMath.mix(Int3(x, 7, z), blastId), 0uL)
 				val (low, high) = BlastMath.craterSpan(r, radius, center[1], rough, floorY) ?: continue
+				recordColumnBaseline(level, chunk, x, z)
 
 				val airburstFloor = if (record.airburst) {
 					BlastMath.airburstSurfaceFloor(minY, chunk.getHeight(Heightmap.Types.WORLD_SURFACE, lx, lz))
@@ -1219,6 +1370,7 @@ object BlastDestruction {
 					if (d >= 1.0) continue
 					val depth = (impact.radius * 0.8 * (1.0 - d * d)).roundToInt()
 					if (depth <= 0) continue
+					recordBaselineIfAbsent(level, x, z)
 					for (y in (top - depth) until top) {
 						val st = WorldOps.blockState(level, x, y, z) ?: continue
 						if (!st.hasBlockEntity() && !WorldOps.isIndestructible(st) &&

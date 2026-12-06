@@ -224,7 +224,7 @@ class CinematicCameraTest {
 		val farLead = V3(650.0, 314.0, -2000.0)
 		assertEquals(farLead, CinematicShots.anchor(scFormation, CinePhase.FLIGHT, SceneSample(lead = farLead)))
 		val nearDiveLead = V3(940.0, 250.0, -2000.0)
-		assertEquals(scFormation.base.lerp(target, 0.5), CinematicShots.anchor(scFormation, CinePhase.FLIGHT, SceneSample(lead = nearDiveLead)))
+		assertEquals(nearDiveLead, CinematicShots.anchor(scFormation, CinePhase.FLIGHT, SceneSample(lead = nearDiveLead)))
 		assertEquals(scFormation.base.lerp(target, 0.5), CinematicShots.anchor(scFormation, CinePhase.LINE, SceneSample(lead = nearDiveLead)))
 	}
 
@@ -349,17 +349,17 @@ class CinematicCameraTest {
 
 			val p3 = dir.step(SceneSample(released = true, detonated = true, effect = target), dt)
 			val d3 = p3.eye.horizontalDistance(target)
-			assertTrue(d3 >= p.size * 1.85 - 1e-6 && d3 <= p.viewSpan * 0.9 + 1e-6, "trocano effect horiz dist=$d3")
+			assertTrue(d3 >= p.size * 2.1 - 1e-6 && d3 <= p.viewSpan * 0.9 + 1e-6, "trocano effect horiz dist=$d3")
 		}
 
-		// SC-500 single: tight chase 25-38 behind Stuka, effect >= 26
+		// SC-500 single: tight chase 12-20 behind Stuka, effect >= 26
 		run {
 			val p = plan("sc500", formation = 1, size = 28.97, burst = 0.0, view = 12)
 			val dir = CinematicDirector(p)
 			val stuka = V3(900.0, 220.0, -2000.0)
 			val p1 = dir.step(SceneSample(lead = stuka), dt)
 			val d1 = p1.eye.distance(stuka)
-			assertTrue(d1 in 25.0..38.0, "sc500 single chase dist=$d1")
+			assertTrue(d1 in 12.0..20.0, "sc500 single chase dist=$d1")
 
 			val p3 = dir.step(SceneSample(released = true, detonated = true, effect = target), dt)
 			assertTrue(p3.eye.horizontalDistance(target) >= 26.0, "sc500 effect dist=${p3.eye.horizontalDistance(target)}")
@@ -537,17 +537,98 @@ class CinematicCameraTest {
 		}
 	}
 
+	/** Projects [worldPt] to vertical NDC [-1..1] using camera pose (null if behind camera). */
+	private fun projectNdcY(pose: CameraPose, worldPt: V3): Double? {
+		val forward = CineMath.directionOf(pose.yaw, pose.pitch)
+		val worldUp = V3(0.0, 1.0, 0.0)
+		val right = forward.cross(worldUp).normalized()
+		val up = right.cross(forward).normalized()
+		val delta = worldPt - pose.eye
+		val zCam = delta.dot(forward)
+		if (zCam <= 0.1) return null
+		val yCam = delta.dot(up)
+		val halfTan = kotlin.math.tan(Math.toRadians(pose.fov * 0.5))
+		return yCam / (zCam * halfTan)
+	}
+
 	@Test
-	fun sc500FormationStartsOnSideViewFromStartOfDive() {
-		val p = plan("sc500", formation = 3, size = 28.97, burst = 0.0)
-		val dir = CinematicDirector(p)
+	fun sc500FlightChaseKeeps12To20BlocksAndStukaAtLeast8PercentScreenHeight() {
 		val dt = 1.0 / 60.0
-		// Stuka at dive start (67 blocks behind target)
-		val diveStart = V3(933.0, 314.0, -2000.0)
-		val pose = dir.step(SceneSample(lead = diveStart, pending = 3), dt)
-		assertEquals(CinePhase.FLIGHT, pose.phase)
-		val sideOffset = abs(pose.eye.z - target.z)
-		assertTrue(sideOffset in 35.0..55.0, "expected side view ~35-55 blocks from dive corridor, got $sideOffset")
+		for (formation in listOf(1, 3)) {
+			val p = plan("sc500", formation = formation, size = 28.97, burst = 0.0)
+			val dir = CinematicDirector(p)
+			// Simulate realistic approach (70 b/s) and 75 deg dive (110 b/s)
+			for (f in 0 until 240) {
+				val t = f * dt
+				val diving = t >= 2.2
+				val stuka = if (!diving) {
+					V3(779.0 + t * 70.0, 314.0, -2000.0)
+				} else {
+					val td = t - 2.2
+					V3(933.0 + td * 28.4, 314.0 - td * 106.2, -2000.0)
+				}
+				val pose = dir.step(SceneSample(lead = stuka, pending = formation), dt)
+				val dist = pose.eye.distance(stuka)
+				assertTrue(dist in 12.0..20.0, "formation=$formation f=$f dist=$dist")
+
+				// Project 14m x 4m x 11m Stuka bounding box (rotated by 0 deg approach or 75 deg nose-down dive)
+				val pitchRad = Math.toRadians(if (diving) 75.0 else 0.0)
+				val cp = cos(pitchRad)
+				val sp = sin(pitchRad)
+				var minNdcY = Double.POSITIVE_INFINITY
+				var maxNdcY = Double.NEGATIVE_INFINITY
+				for (lf in doubleArrayOf(-5.5, 5.5)) {
+					for (lu in doubleArrayOf(-2.0, 2.0)) {
+						for (lr in doubleArrayOf(-7.0, 7.0)) {
+							val wx = stuka.x + lf * cp + lu * sp
+							val wy = stuka.y - lf * sp + lu * cp
+							val wz = stuka.z + lr
+							val ny = projectNdcY(pose, V3(wx, wy, wz))
+							assertNotNull(ny, "Stuka corner behind camera at f=$f")
+							minNdcY = kotlin.math.min(minNdcY, ny)
+							maxNdcY = max(maxNdcY, ny)
+						}
+					}
+				}
+				val screenFrac = (maxNdcY - minNdcY) * 0.5
+				assertTrue(screenFrac >= 0.08, "formation=$formation f=$f screenFrac=$screenFrac < 0.08")
+			}
+
+			if (formation > 1) {
+				// Release transitions to LINE side sweep on a cut frame
+				val linePose = dir.step(SceneSample(lead = V3(984.0, 124.0, -2000.0), released = true, pending = 2), dt)
+				assertTrue(linePose.isCutFrame)
+				assertEquals(CinePhase.LINE, linePose.phase)
+				val sideOffset = abs(linePose.eye.z - target.z)
+				assertTrue(sideOffset in 35.0..55.0, "LINE side sweep=$sideOffset")
+			}
+		}
+	}
+
+	@Test
+	fun trocanoEffectFramesEntireVisualEnvelopeWithin70PercentScreenHeight() {
+		val dt = 1.0 / 60.0
+		val p = plan("trocano", size = 101.66, burst = 1.8, view = 12)
+		val dir = CinematicDirector(p)
+		dir.step(SceneSample(payload = target + V3(0.0, 20.0, 0.0), released = true), dt)
+
+		var maxFrac = 0.0
+		for (f in 0 until 750) {
+			val age = f * dt
+			val pose = dir.step(SceneSample(released = true, detonated = true, effect = target), dt, effectAgeSecsOverride = age)
+			if (age >= 0.5) {
+				val bounds = CinematicShots.effectVisualBounds(p.size, age, thermobaric = true)
+				val botY = projectNdcY(pose, target + V3(0.0, bounds.minYOffset, 0.0))
+				val topY = projectNdcY(pose, target + V3(0.0, bounds.maxYOffset, 0.0))
+				assertNotNull(botY, "bottom behind camera at age=$age")
+				assertNotNull(topY, "top behind camera at age=$age")
+				assertTrue(botY >= -1.0 && topY <= 1.0, "effect clipped vertically at age=$age: [$botY, $topY]")
+				val frac = (topY - botY) * 0.5
+				maxFrac = max(maxFrac, frac)
+				assertTrue(frac <= 0.70, "trocano effect height fraction $frac > 0.70 at age=$age (fov=${pose.fov})")
+			}
+		}
+		assertTrue(maxFrac > 0.25, "sanity check: maxFrac=$maxFrac")
 	}
 
 	// --- anchor / cleanup state machine ---

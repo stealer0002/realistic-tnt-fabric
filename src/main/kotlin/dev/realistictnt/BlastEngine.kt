@@ -263,6 +263,7 @@ object BlastEngine {
 
 		if (!big) {
 			for (pos in mutableBlocks) {
+				BlastDestruction.recordBaselineIfAbsent(level, pos.x, pos.z)
 				val st = WorldOps.blockState(level, pos.x, pos.y, pos.z) ?: continue
 				if (st.isAir || !st.fluidState.isEmpty || WorldOps.isIndestructible(st)) continue
 				if (!crumbs.contains(st)) {
@@ -271,6 +272,7 @@ object BlastEngine {
 				}
 			}
 		} else if (!noCraterMode) {
+			val maxRim = BlastMath.maxSingleRimHeight(BlastMath.craterRadius(added, tuning, profileMode))
 			// Sample blocks near the core for initial debris trails & burst crumbs (mutableBlocks is withheld so carve runs per tick).
 			val fallbackCrumbs = mutableListOf<BlockState>()
 			outer@ for (dy in 2 downTo -2) {
@@ -301,12 +303,13 @@ object BlastEngine {
 						}
 						val thrownName = BlastMath.baked(name)
 						val thrownState = thrownName?.let { WorldOps.stateOf(it) } ?: continue
+						BlastDestruction.recordBaselineIfAbsent(level, bx, bz)
 						if (!WorldOps.setBlockStandard(level, bx, by, bz, air)) continue
 						val fx = bx.toDouble() + 0.5
 						val fy = by.toDouble()
 						val fz = bz.toDouble() + 0.5
 						val vel = BlastMath.debrisVelocity(centerArr, p, power.toDouble(), roll, added, tuning.maxThrowSpeed, profileMode)
-						if (WorldOps.spawnFallingBlock(level, thrownState, fx, fy, fz, vel[0], vel[1], vel[2], dropItem = true, hurts = false)) {
+						if (WorldOps.spawnFallingBlock(level, thrownState, fx, fy, fz, vel[0], vel[1], vel[2], dropItem = true, hurts = false, maxSingleRim = maxRim)) {
 							thrown++
 							if (trails.size < BlastConstants.MAX_TRAILS) {
 								trails.add(Trail(fx, fy + 0.5, fz, vel[0], vel[1], vel[2], 0))
@@ -731,6 +734,7 @@ object BlastEngine {
 			true
 		}
 		UnderwaterBlastEffects.onLevelUnload(level)
+		BlastDestruction.clearLevel(level)
 		WorldOps.clearDimension(dim)
 	}
 
@@ -738,6 +742,7 @@ object BlastEngine {
 		blasts.forEach { WaveReactions.forget(it.id) }
 		blasts.clear()
 		UnderwaterBlastEffects.onServerStopping()
+		BlastDestruction.clearAll()
 		WorldOps.clearAll()
 	}
 

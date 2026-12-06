@@ -286,6 +286,20 @@ data class CinePlan(
 
 enum class CineEndReason { FINISHED, PLAYER_KEY, HURT, DEATH, DIMENSION, DISCONNECT, SERVER_STOP, REPLACED, TIMEOUT }
 
+/**
+ * Vertical and radial visual bounds of an explosion shader effect relative to its origin,
+ * matching `shockwave.fsh`'s `tnt_cloud` and `fireScale = 1.5` (thermobaric) geometry.
+ */
+data class EffectVisualBounds(
+	val minYOffset: Double,
+	val maxYOffset: Double,
+	val radius: Double,
+	val capRadius: Double,
+) {
+	val centerYOffset: Double get() = 0.5 * (minYOffset + maxYOffset)
+	val height: Double get() = maxYOffset - minYOffset
+}
+
 object CinematicShots {
 	const val MOAB = "moab"
 	const val RDS37 = "rds37"
@@ -306,19 +320,46 @@ object CinematicShots {
 	}
 
 	/**
+	 * Pure-Kotlin visual envelope matching `shockwave.fsh`'s `tnt_cloud` & `fireScale=1.5` at [ageSecs].
+	 * Offsets are relative to the blast origin (`ground` or `center` when airburst).
+	 */
+	fun effectVisualBounds(size: Double, ageSecs: Double, thermobaric: Boolean): EffectVisualBounds {
+		val s = max(size, 1.0)
+		val tScale = BlastMath.timeScale(s.toFloat()).toDouble()
+		val bt = max(ageSecs, 0.0) / max(tScale, 1.0e-6)
+		val m = ClientEffectMath.mushroomStrength(s.toFloat()).toDouble()
+		val grow = 1.0 - exp(-bt / 0.2)
+		val yc = s * (0.4 + 1.5 * (1.0 - exp(-bt / 1.6)) * m)
+		val rc = s * (0.3 + 0.75 * grow) * (1.0 + 0.06 * bt)
+		val fireScale = if (thermobaric) 1.5 else 1.0
+		val br = s * (0.5 + 0.7 * grow) * fireScale
+		val capTop = if (m > 0.0) yc + rc * 0.85 else yc + rc * 0.85 * fireScale
+		val fireTop = br / 1.8
+		val maxY = max(capTop, fireTop)
+		val fireHoriz = rc * fireScale * exp(-bt / 1.5)
+		val horizRadius = max(br, max(fireHoriz, rc))
+		return EffectVisualBounds(
+			minYOffset = 0.0,
+			maxYOffset = maxY,
+			radius = horizRadius,
+			capRadius = rc,
+		)
+	}
+
+	/**
 	 * Distance from explosion center for EFFECT shots:
-	 * - Standard blasts: 0.6..1.2 * size, floored safely >= 34 for small SC-500 craters so the lens
+	 * - Standard blasts: 0.6..1.2 * size, floored safely >= 36 for small SC-500 craters so the lens
 	 *   stays outside both crater and fireball.
-	 * - Thermobaric blasts (Trocano): shader fireball radius is 1.8 * size, so stand off ~1.85..2.15 * size
-	 *   (clamped within [CinePlan.viewSpan] * 0.9 so chunks remain loaded).
+	 * - Thermobaric blasts (Trocano): shader fireball + mushroom envelope reaches ~1.8..2.6 * size,
+	 *   so stand off ~2.1..2.6 * size (clamped within [CinePlan.viewSpan] * 0.9 so chunks stay loaded).
 	 */
 	fun effectDistance(plan: CinePlan): Double {
 		val s = min(plan.size, 600.0)
 		val maxAllowed = plan.viewSpan * 0.9
 		if (known(plan.id) == TROCANO) {
-			val desired = max(s * 2.1, 140.0)
-			val lo = max(s * 1.85, 110.0)
-			val hi = min(max(s * 2.25, 220.0), maxAllowed)
+			val desired = max(s * 2.45, 190.0)
+			val lo = max(s * 2.1, 140.0)
+			val hi = min(max(s * 2.6, 260.0), maxAllowed)
 			return desired.coerceIn(min(lo, hi), hi)
 		}
 		val desired = if (known(plan.id) == SC500) max(s * 1.18, 36.0) else max(s * 0.95, 36.0)
@@ -335,26 +376,10 @@ object CinematicShots {
 		val id = known(plan.id)
 		val effect = s.effect ?: (plan.target + V3(0.0, plan.effectHeight, 0.0))
 		if (id == SC500) {
-			if (plan.formation > 1) {
-				return when (phase) {
-					CinePhase.FLIGHT -> {
-						val lead = s.lead ?: return plan.base.lerp(plan.target, 0.5)
-						if (lead.horizontalDistance(plan.target) > plan.viewSpan * 0.45) {
-							lead
-						} else {
-							plan.base.lerp(plan.target, 0.5)
-						}
-					}
-					CinePhase.LINE -> plan.base.lerp(plan.target, 0.5)
-					CinePhase.DESCENT -> s.payload ?: s.lead ?: plan.target
-					CinePhase.EFFECT -> effect
-				}
-			}
-			// Single Stuka
 			return when (phase) {
 				CinePhase.FLIGHT -> s.lead ?: plan.target
-				CinePhase.DESCENT -> s.payload ?: s.lead ?: plan.target
 				CinePhase.LINE -> plan.base.lerp(plan.target, 0.5)
+				CinePhase.DESCENT -> s.payload ?: s.lead ?: plan.target
 				CinePhase.EFFECT -> effect
 			}
 		}
@@ -419,6 +444,10 @@ class CinematicDirector(val plan: CinePlan) {
 	private var lastKnownFormation: V3? = null
 	private var lastPoseValue: CameraPose? = null
 	private var lastTimeTicks: Double? = null
+	private var prevRawEye: V3? = null
+	private var prevRawLook: V3? = null
+	private var estEyeVel: V3 = V3.ZERO
+	private var estLookVel: V3 = V3.ZERO
 
 	private val rx = -plan.fwdZ
 	private val rz = plan.fwdX
@@ -476,6 +505,10 @@ class CinematicDirector(val plan: CinePlan) {
 			eyeSpring.reset(raw.eye, V3.ZERO)
 			lookSpring.reset(raw.look, V3.ZERO)
 			fovSpring.reset(raw.fov, 0.0)
+			prevRawEye = raw.eye
+			prevRawLook = raw.look
+			estEyeVel = V3.ZERO
+			estLookVel = V3.ZERO
 			if (isTransition) {
 				cutFadeRemaining = CinematicShots.CUT_FADE_FRAMES
 				if (nextPhase == CinePhase.EFFECT) {
@@ -489,8 +522,32 @@ class CinematicDirector(val plan: CinePlan) {
 				detonationFlash = 1.0
 			}
 		} else {
-			eyeSpring.step(raw.eye, safeDt, raw.eyeOmega)
-			lookSpring.step(raw.look, safeDt, raw.lookOmega)
+			val pEye = prevRawEye
+			val pLook = prevRawLook
+			if (raw.useVelocityFeedForward && pEye != null && pLook != null) {
+				val de = raw.eye - pEye
+				val dl = raw.look - pLook
+				if (de.length() < 15.0 && dl.length() < 15.0) {
+					val invDt = 1.0 / safeDt
+					val ve = clampSpeed(de * invDt, 140.0)
+					val vl = clampSpeed(dl * invDt, 140.0)
+					val alpha = 1.0 - exp(-safeDt / 0.08)
+					estEyeVel = estEyeVel.lerp(ve, alpha)
+					estLookVel = estLookVel.lerp(vl, alpha)
+				} else {
+					estEyeVel = V3.ZERO
+					estLookVel = V3.ZERO
+				}
+			} else {
+				estEyeVel = V3.ZERO
+				estLookVel = V3.ZERO
+			}
+			prevRawEye = raw.eye
+			prevRawLook = raw.look
+			val eyeTarget = raw.eye + estEyeVel * (2.0 / raw.eyeOmega.coerceAtLeast(1.0))
+			val lookTarget = raw.look + estLookVel * (2.0 / raw.lookOmega.coerceAtLeast(1.0))
+			eyeSpring.step(eyeTarget, safeDt, raw.eyeOmega)
+			lookSpring.step(lookTarget, safeDt, raw.lookOmega)
 			fovSpring.step(raw.fov, safeDt, 5.0)
 			fovPunchSpring.step(0.0, safeDt, 5.0)
 		}
@@ -581,6 +638,11 @@ class CinematicDirector(val plan: CinePlan) {
 		return baseDeg * env
 	}
 
+	private fun clampSpeed(v: V3, maxSpeed: Double): V3 {
+		val len = v.length()
+		return if (len > maxSpeed && len > 1.0e-9) v * (maxSpeed / len) else v
+	}
+
 	private data class RawTarget(
 		val eye: V3,
 		val look: V3,
@@ -589,6 +651,7 @@ class CinematicDirector(val plan: CinePlan) {
 		val eyeOmega: Double,
 		val lookOmega: Double,
 		val fovPunchOnCut: Double = 0.0,
+		val useVelocityFeedForward: Boolean = false,
 	)
 
 	private fun evaluateRawShot(phase: CinePhase, s: SceneSample, t: Double, effAgeSecs: Double): RawTarget {
@@ -755,17 +818,22 @@ class CinematicDirector(val plan: CinePlan) {
 		CinePhase.EFFECT -> {
 			val eff = resolveEffect(s)
 			val dist = CinematicShots.effectDistance(plan)
-			val baseH = max(size * 0.35, 28.0)
-			val endH = max(size * 0.50, 40.0)
+			val baseH = max(size * 0.42, 36.0)
+			val endH = max(size * 0.60, 52.0)
 			val orbitPath = orbitArc(eff, plan.base, dist, baseHeight = baseH, endHeight = endH, sweepDeg = 38.0)
 			val orbitU = CineMath.clamp01(effAgeSecs / 18.0)
-			val riseU = CineMath.smooth(effAgeSecs / 10.0)
-			val focus = eff + V3(0.0, size * (0.20 + 0.35 * riseU), 0.0)
+			val eyePos = orbitPath.at(orbitU)
+			val bounds = CinematicShots.effectVisualBounds(size, effAgeSecs, thermobaric = true)
+			val focus = eff + V3(0.0, bounds.centerYOffset, 0.0)
+			val d3d = max(eyePos.distance(focus), 1.0)
+			// Frame entire fireball + mushroom + ground rings within ~55% screen height (strictly <= 70%).
+			val neededFov = Math.toDegrees(2.0 * atan2(bounds.height, 1.12 * d3d))
+			val targetFov = max(66.0, neededFov).coerceAtMost(92.0)
 			RawTarget(
-				eye = orbitPath.at(orbitU),
+				eye = eyePos,
 				look = focus,
 				subject = focus,
-				fov = 66.0 + 6.0 * riseU,
+				fov = targetFov,
 				eyeOmega = 5.5,
 				lookOmega = 6.5,
 				fovPunchOnCut = 10.0,
@@ -773,26 +841,29 @@ class CinematicDirector(val plan: CinePlan) {
 		}
 	}
 
+	private fun sc500FlightChase(s: SceneSample, t: Double): RawTarget {
+		val stuka = resolveLead(s)
+		val u = CineMath.clamp01(t / 7.0)
+		// Tight chase 12-20 blocks behind and slightly above the lead Stuka during approach and dive.
+		val rel = CatmullRom3(
+			V3(-15.5, 5.5, 4.0),
+			V3(-14.0, 5.5, 3.0),
+			V3(-13.0, 6.0, 1.5),
+			V3(-12.5, 6.2, -1.5),
+		).at(u)
+		return RawTarget(
+			eye = worldPoint(stuka, fwd = rel.x, right = rel.z, up = rel.y),
+			look = stuka,
+			subject = stuka,
+			fov = 60.0,
+			eyeOmega = 18.0,
+			lookOmega = 20.0,
+			useVelocityFeedForward = true,
+		)
+	}
+
 	private fun sc500SingleShot(phase: CinePhase, s: SceneSample, t: Double, effAgeSecs: Double, size: Double): RawTarget = when (phase) {
-		CinePhase.FLIGHT, CinePhase.LINE -> {
-			val stuka = resolveLead(s)
-			val u = CineMath.clamp01(t / 7.0)
-			// Tight chase 25-38 blocks behind lead Stuka during approach and dive.
-			val rel = CatmullRom3(
-				V3(-32.0, 9.0, 6.0),
-				V3(-29.0, 12.0, 2.0),
-				V3(-27.0, 15.0, -3.0),
-				V3(-25.0, 16.0, -6.0),
-			).at(u)
-			RawTarget(
-				eye = worldPoint(stuka, fwd = rel.x, right = rel.z, up = rel.y),
-				look = stuka,
-				subject = stuka,
-				fov = 66.0 + 6.0 * CineMath.smooth(u),
-				eyeOmega = 16.0,
-				lookOmega = 18.0,
-			)
-		}
+		CinePhase.FLIGHT, CinePhase.LINE -> sc500FlightChase(s, t)
 		CinePhase.DESCENT -> {
 			val bomb = resolvePayload(s)
 			val u = CineMath.clamp01(t / 2.5)
@@ -809,6 +880,7 @@ class CinematicDirector(val plan: CinePlan) {
 				fov = 64.0,
 				eyeOmega = 16.0,
 				lookOmega = 18.0,
+				useVelocityFeedForward = true,
 			)
 		}
 		CinePhase.EFFECT -> {
@@ -832,31 +904,7 @@ class CinematicDirector(val plan: CinePlan) {
 	}
 
 	private fun sc500FormationShot(phase: CinePhase, s: SceneSample, t: Double, effAgeSecs: Double, size: Double): RawTarget = when (phase) {
-		CinePhase.FLIGHT -> {
-			val stuka = resolveLead(s)
-			val along = (stuka.x - plan.target.x) * plan.fwdX + (stuka.z - plan.target.z) * plan.fwdZ
-			val approachBlend = CineMath.smooth(((along + 220.0) / 155.0).coerceIn(0.0, 1.0))
-			val escortAlong = along - 24.0
-			val diveAlong = -114.0 + 16.0 * CineMath.smooth(t / 6.0)
-			val camAlong = escortAlong + (diveAlong - escortAlong) * approachBlend
-			val escortY = stuka.y + 6.0
-			val diveY = plan.target.y + 210.0 - 60.0 * CineMath.smooth(t / 6.0)
-			val camY = escortY + (diveY - escortY) * approachBlend
-			val camSide = 46.0 + 2.0 * approachBlend
-			val eye = V3(
-				plan.target.x + plan.fwdX * camAlong + rx * camSide,
-				camY,
-				plan.target.z + plan.fwdZ * camAlong + rz * camSide,
-			)
-			RawTarget(
-				eye = eye,
-				look = stuka,
-				subject = stuka,
-				fov = 68.0 + 4.0 * approachBlend,
-				eyeOmega = 14.0,
-				lookOmega = 16.0,
-			)
-		}
+		CinePhase.FLIGHT -> sc500FlightChase(s, t)
 		CinePhase.LINE, CinePhase.DESCENT -> {
 			// Catmull-Rom side sweep ~45-50 blocks from the dive corridor, framing consecutive dives & impacts.
 			val u = CineMath.clamp01(t / 14.0)
@@ -995,7 +1043,7 @@ object CinematicPlanner {
 		val effMax = min(max(safeSize * 1.2, 36.0), maxD)
 		val (back, side, dist) = when (id0) {
 			CinematicShots.RDS37 -> Triple(0.8, 0.6, clampDist(safeSize * 0.9, effMin, effMax))
-			CinematicShots.TROCANO -> Triple(0.5, 0.85, clampDist(safeSize * 2.1, max(safeSize * 1.85, 110.0), maxD))
+			CinematicShots.TROCANO -> Triple(0.5, 0.85, clampDist(safeSize * 2.45, max(safeSize * 2.1, 140.0), maxD))
 			CinematicShots.SC500 -> if (formation > 1) {
 				Triple(1.0, 0.48, clampDist(105.0, 75.0, maxD))
 			} else {

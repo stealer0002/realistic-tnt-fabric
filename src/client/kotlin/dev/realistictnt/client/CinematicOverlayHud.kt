@@ -3,13 +3,15 @@ package dev.realistictnt.client
 import dev.realistictnt.RealisticTnt
 import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElement
 import net.minecraft.client.DeltaTracker
+import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.GuiGraphicsExtractor
+import net.minecraft.network.chat.Component
 import net.minecraft.resources.Identifier
 import kotlin.math.max
 
 /**
- * Cinema overlay drawn during active cinematic strike shots: 11.5% top/bottom letterbox black bars
- * and brief cut fade / detonation flash transitions inside the frame.
+ * Cinema overlay drawn during active cinematic strike shots: 11.5% top/bottom letterbox black bars,
+ * brief cut fade / detonation flash transitions inside the frame, and a skip hint in the bottom bar.
  */
 object CinematicOverlayHud : HudElement {
 	val ID: Identifier = Identifier.fromNamespaceAndPath(RealisticTnt.MOD_ID, "cinematic_overlay")
@@ -36,5 +38,13 @@ object CinematicOverlayHud : HudElement {
 		val black = 0xFF000000.toInt()
 		gui.fill(0, 0, w, barH, black)
 		gui.fill(0, h - barH, w, h, black)
+
+		val mc = Minecraft.getInstance()
+		val font = mc.font
+		val hint = Component.translatable("realistic_tnt.cinematic.skip", mc.options.keyShift.translatedKeyMessage)
+		val textW = font.width(hint)
+		val textX = max(8, w - textW - 14)
+		val textY = h - barH + max(2, (barH - font.lineHeight) / 2)
+		gui.text(font, hint, textX, textY, 0xFFB8C0CC.toInt(), true)
 	}
 }

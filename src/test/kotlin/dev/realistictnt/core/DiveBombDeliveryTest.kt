@@ -107,4 +107,68 @@ class DiveBombDeliveryTest {
 		assertTrue(last.vy > 0.0, "should end climbing, vy=${last.vy}")
 		assertTrue(last.pitchDeg < 0.0)
 	}
+
+	@Test
+	fun formationDispersionIsDeterministicWellSpacedAndHitsEachOwnAimPoint() {
+		val expectedRadii = mapOf(
+			3 to DiveBombDelivery.DISPERSION_RADIUS_KETTE,
+			9 to DiveBombDelivery.DISPERSION_RADIUS_STAFFEL,
+			27 to DiveBombDelivery.DISPERSION_RADIUS_GRUPPE,
+			90 to DiveBombDelivery.DISPERSION_RADIUS_GESCHWADER,
+		)
+		val targetX = 100.5
+		val targetY = 64.0
+		val targetZ = -80.5
+		val hx = 0.6
+		val hz = 0.8
+
+		for ((count, expectedRadius) in expectedRadii) {
+			assertEquals(expectedRadius, DiveBombDelivery.formationDispersionRadius(count), 1e-9)
+
+			val offsets = List(count) { i -> DiveBombDelivery.formationAimOffset(i, count) }
+			// Deterministic
+			val secondRun = List(count) { i -> DiveBombDelivery.formationAimOffset(i, count) }
+			assertEquals(offsets, secondRun)
+
+			// Leader aims at (0, 0)
+			assertEquals(DiveBombDelivery.AimOffset(0.0, 0.0), offsets[0])
+
+			// Outer radius matches expected tier radius
+			val maxDist = offsets.maxOf { hypot(it.fwd, it.right) }
+			assertTrue(maxDist <= expectedRadius + 1e-9, "count=$count maxDist=$maxDist > $expectedRadius")
+			assertEquals(expectedRadius, hypot(offsets.last().fwd, offsets.last().right), 1e-9)
+
+			// Pairwise spacing >= 3.0 blocks
+			var minSpacing = Double.MAX_VALUE
+			for (i in offsets.indices) {
+				for (j in i + 1 until offsets.size) {
+					val d = hypot(offsets[i].fwd - offsets[j].fwd, offsets[i].right - offsets[j].right)
+					if (d < minSpacing) minSpacing = d
+				}
+			}
+			assertTrue(
+				minSpacing >= DiveBombDelivery.MIN_DISPERSION_SPACING,
+				"count=$count minSpacing=$minSpacing < ${DiveBombDelivery.MIN_DISPERSION_SPACING}",
+			)
+
+			// Each aircraft's divePlan + ballistic drop impacts within <= 5 blocks of its own aim point
+			for (i in 0 until count) {
+				val off = offsets[i]
+				val aimX = targetX + hx * off.fwd - hz * off.right
+				val aimZ = targetZ + hz * off.fwd + hx * off.right
+				val plan = DiveBombDelivery.divePlan(aimX, targetY, aimZ, hx, hz, 320.0)
+				val impact = DiveBombDelivery.simulateBombImpact(
+					startX = plan.releaseX,
+					startY = plan.releaseY,
+					startZ = plan.releaseZ,
+					vx = plan.releaseVx,
+					vy = plan.releaseVy,
+					vz = plan.releaseVz,
+					groundY = targetY,
+				)
+				val miss = hypot(impact.x - aimX, impact.z - aimZ)
+				assertTrue(miss <= 5.0, "count=$count index=$i miss=$miss > 5.0")
+			}
+		}
+	}
 }
