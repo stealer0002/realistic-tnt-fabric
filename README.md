@@ -5,7 +5,7 @@
 <h1 align="center">Realistic TNT</h1>
 
 <p align="center">
-  <b>Progressive craters · synced shockwaves · mushroom clouds · real-water tsunamis · Ivy Mike MOAB · TNT up to x1,000,000</b><br/>
+  <b>Progressive craters · synced shockwaves · mushroom clouds · real-water tsunamis · Ivy Mike · RDS-37 · Stuka · Trocano · TNT up to x1,000,000</b><br/>
   A Fabric mod for Minecraft Java Edition that keeps megablasts smooth at 20 TPS.
 </p>
 
@@ -66,7 +66,7 @@
 <td width="50%" valign="top">
 
 ### 📡 Tactical remote detonator
-- Link up to **64 TNT** (or a placed **Ivy Mike**, the MOAB) and set them off from **any distance**.
+- Link up to **64 TNT** (or a placed **Ivy Mike**) and set them off from **any distance**.
 - Animated GPS antenna with **distance and lethality LEDs**.
 - Tactical HUD that accounts for difficulty, health, fall, fire and rim danger.
 - Big stacks stretch their fuse, with a live action-bar countdown and chunk-holding tickets.
@@ -76,19 +76,19 @@
 <tr>
 <td width="50%" valign="top">
 
-### 💣 Heavy ordnance: Ivy Mike (MOAB)
+### 💣 Heavy ordnance: Ivy Mike, RDS-37, Stuka and Trocano
 - **3-block cradle:** place it on the ground and light it with redstone, Flint & Steel, a Fire Charge, a nearby explosion, or a linked Remote Detonator.
 - **Ivy Mike, 10.4 Mt real yield:** the bomb is the Ivy Mike, and its real 10.4 Mt yield is what it delivers in game. The Tactical Notebook's power setting scales it from `×0.5` to `×4.0` (5.2 Mt to 41.6 Mt). One yield unit is one kilogram of TNT.
 - **Scale limits:** Minecraft cannot simulate kilometres, so the reach is capped: destruction at 512 blocks (`DESTRUCTION_MAX_RADIUS`), craters at 250 blocks (`CRATER_MAX_RADIUS`) and shockwave visuals at 1500 blocks (`VISUAL_MAX_RADIUS`).
-- **Airburst 1.8 m, like the real bomb:** a placed or air-dropped MOAB fires 1.8 m above the ground, low enough to act as a surface burst: it digs a full crater up to the 250-block cap. Its shock reaches the 512-block destruction cap: structural damage and window breakage reach it (no fires: only the thermobaric Trocano sets fires), and a bare player takes lethal shock damage out to 500 blocks.
-- **Air-raid siren:** a real siren wails at the target and on the falling bomb, and whenever a placed MOAB is lit. Audible up to about 256 blocks.
+- **Airburst 1.8 m, like the real bomb:** a placed or air-dropped Ivy Mike fires 1.8 m above the ground, low enough to act as a surface burst: it digs a full crater up to the 250-block cap. Its shock reaches the 512-block destruction cap: structural damage and window breakage reach it (no fires: only the thermobaric Trocano sets fires), and a bare player takes lethal shock damage out to 500 blocks.
+- **Air-raid siren:** a real siren wails at the target and on the falling bomb, and whenever a placed bomb is lit. Audible up to about 256 blocks.
 
 </td>
 <td width="50%" valign="top">
 
 ### 🛠️ Bomb Assembly Table & Tactical Notebook
-- **Bomb Assembly Table:** crafted from iron ingots, redstone, a crafting table and iron blocks. Right-click it to open a floating panel with both recipes, your have/need counts, and ASSEMBLE buttons.
-- **Tactical Notebook** (was the Tactical Remote; old remotes become notebooks and keep their settings): right-click (or **K**) opens a floating panel with a top-down map of everything you have explored. Drag to pan, `+`/`-` to zoom, click a point to set the target, then **LAUNCH STRIKE**. The target can be kilometres away: the aircraft flies in from afar and the path and blast area stay loaded until the blast is over. **SETTINGS** shows parachute, siren, power, drop speed, drop altitude and cooldown.
+- **Bomb Assembly Table:** crafted from iron ingots, redstone, a crafting table and iron blocks. Right-click it to open a floating panel with every recipe, your have/need counts, and ASSEMBLE buttons.
+- **Tactical Notebook** (was the Tactical Remote; old remotes become notebooks and keep their settings): right-click (or **K**) opens a floating panel with a top-down map of everything you have explored. Drag to pan, `+`/`-` to zoom, click a point to set the target, then **LAUNCH STRIKE**. The target can be kilometres away: the aircraft flies in from afar and the path and blast area stay loaded until the blast is over. **SETTINGS** shows parachute, siren, power, drop speed, drop altitude, cooldown, Stuka formation and the cinematic camera.
 - **No more aim-to-strike:** aiming at the ground used to drop the bomb on the player; the target now always comes from the map.
 
 </td>
