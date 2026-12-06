@@ -3,7 +3,7 @@ package dev.realistictnt.core
 /**
  * Serialized tactical strike configuration stored on [dev.realistictnt.TacticalRemoteItem].
  */
-data class TacticalRemoteState(
+data class TacticalRemoteState @JvmOverloads constructor(
 	val selectedId: String = OrdnanceRegistry.MOAB.id,
 	// airburst and burstHeight are kept for save/codec compatibility and client code.
 	val airburst: Boolean = true,
@@ -15,6 +15,8 @@ data class TacticalRemoteState(
 	val dropAltitude: Int = OrdnanceSpec.DEFAULT_DROP_ALTITUDE,
 	val strikeRange: Int = OrdnanceSpec.DEFAULT_STRIKE_RANGE,
 	val cooldownTicks: Int = OrdnanceSpec.DEFAULT_COOLDOWN_TICKS,
+	/** Aircraft in a dive-bomber strike: one of [StrikeFormation.SIZES]. */
+	val formation: Int = StrikeFormation.DEFAULT_SIZE,
 ) {
 	fun sanitized(): TacticalRemoteState {
 		val entry = OrdnanceRegistry.resolveOrDefault(selectedId)
@@ -37,6 +39,7 @@ data class TacticalRemoteState(
 			dropAltitude = dropAltitude.coerceIn(OrdnanceSpec.MIN_DROP_ALTITUDE, OrdnanceSpec.MAX_DROP_ALTITUDE),
 			strikeRange = strikeRange.coerceIn(OrdnanceSpec.MIN_STRIKE_RANGE, OrdnanceSpec.MAX_STRIKE_RANGE),
 			cooldownTicks = cooldownTicks.coerceIn(OrdnanceSpec.MIN_COOLDOWN_TICKS, OrdnanceSpec.MAX_COOLDOWN_TICKS),
+			formation = StrikeFormation.sanitize(formation),
 		)
 	}
 

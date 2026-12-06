@@ -33,11 +33,25 @@ class StukaEntity(type: EntityType<StukaEntity>, level: Level) : AbstractStrikeA
 	private var pullOutStartPitchDeg: Double = DiveBombDelivery.DIVE_ANGLE_DEG
 	private var powerMult: Float = 1.0f
 
+	// Formation: this aircraft's place in the dive queue, its echelon offset and its waiting circle (if any).
+	private var slotIndex: Int = 0
+	private var side: Double = 0.0
+	private var holdChecked: Boolean = false
+	private var holdTicks: Int = 0
+	private var holdElapsed: Int = 0
+	private var holdOrbit: DiveBombDelivery.HoldOrbit? = null
+	private var holdX: Double = 0.0
+	private var holdZ: Double = 0.0
+
 	fun launch(
 		divePlan: DiveBombDelivery.DivePlan,
 		siren: Boolean,
 		powerMult: Float,
+		slotIndex: Int = 0,
+		side: Double = 0.0,
 	) {
+		this.slotIndex = slotIndex
+		this.side = side
 		this.plan = divePlan
 		headingX = divePlan.hx
 		headingZ = divePlan.hz
@@ -111,23 +125,59 @@ class StukaEntity(type: EntityType<StukaEntity>, level: Level) : AbstractStrikeA
 		}
 
 		updateTicket(serverLevel)
-		if (tickCount > MAX_AGE_TICKS) {
+		if (tickCount > MAX_AGE_TICKS + DiveBombDelivery.holdPassTick(slotIndex)) {
 			discard()
 		}
 	}
 
 	private fun tickApproach(p: DiveBombDelivery.DivePlan) {
 		currentSpeed = DiveBombDelivery.LEVEL_SPEED
-		val vx = p.hx * currentSpeed
-		val vz = p.hz * currentSpeed
+		val remaining = (p.diveStartX - x) * p.hx + (p.diveStartZ - z) * p.hz
+		val px = -p.hz
+		val pz = p.hx
+		val orbit = holdOrbit
+		var vx: Double
+		var vz: Double
+		if (orbit != null) {
+			// Waiting for its turn: circle on the left, back to the same point and heading after exactly the wait.
+			holdElapsed++
+			val theta = 2.0 * Math.PI * orbit.laps * holdElapsed / holdTicks
+			val tx = holdX + px * orbit.radius * (1.0 - cos(theta)) + p.hx * orbit.radius * sin(theta)
+			val tz = holdZ + pz * orbit.radius * (1.0 - cos(theta)) + p.hz * orbit.radius * sin(theta)
+			vx = tx - x
+			vz = tz - z
+			if (holdElapsed >= holdTicks) holdOrbit = null
+			setPos(tx, p.approachY, tz)
+			deltaMovement = Vec3(vx, 0.0, vz)
+			entityData.set(DATA_YAW, DiveBombDelivery.yawDegrees(vx, vz))
+			syncFlightState(pitchDeg = 0.0f, rollDeg = 0.0f, brakes = 0.0f, speed = currentSpeed)
+			return
+		}
+		if (!holdChecked && remaining <= DiveBombDelivery.HOLD_REMAINING_BLOCKS) {
+			holdChecked = true
+			val wait = DiveBombDelivery.holdPassTick(slotIndex) - tickCount
+			DiveBombDelivery.holdOrbit(wait)?.let {
+				holdOrbit = it
+				holdTicks = wait
+				holdElapsed = 0
+				holdX = x
+				holdZ = z
+			}
+		}
+		// Straight on, easing from the echelon offset onto the dive track (no offset for the leader).
+		val dLat = DiveBombDelivery.formationLateral(side, remaining - currentSpeed) -
+			DiveBombDelivery.formationLateral(side, remaining)
+		vx = p.hx * currentSpeed + px * dLat
+		vz = p.hz * currentSpeed + pz * dLat
 		setPos(x + vx, p.approachY, z + vz)
 		deltaMovement = Vec3(vx, 0.0, vz)
+		if (dLat != 0.0) entityData.set(DATA_YAW, DiveBombDelivery.yawDegrees(vx, vz))
 		syncFlightState(pitchDeg = 0.0f, rollDeg = 0.0f, brakes = 0.0f, speed = currentSpeed)
 
 		val diveDrop = p.approachY - p.releaseY
 		val rollLead = if (diveDrop > 20.0) min(24.0, diveDrop * 0.2) else 0.0
-		val remaining = (p.diveStartX - x) * p.hx + (p.diveStartZ - z) * p.hz
 		if (remaining <= rollLead) {
+			entityData.set(DATA_YAW, DiveBombDelivery.yawDegrees(p.hx, p.hz))
 			transitionTo(if (diveDrop > 20.0) Phase.ROLL_IN else Phase.DIVE)
 		}
 	}
@@ -223,7 +273,7 @@ class StukaEntity(type: EntityType<StukaEntity>, level: Level) : AbstractStrikeA
 	private fun releaseBomb(level: ServerLevel, p: DiveBombDelivery.DivePlan) {
 		val bomb = Sc500Entity(level, p.releaseX, p.releaseY, p.releaseZ).apply {
 			setPowerMult(this@StukaEntity.powerMult)
-			beginDiveRelease(p.releaseVx, p.releaseVy, p.releaseVz, this@StukaEntity.planeYaw())
+			beginDiveRelease(p.releaseVx, p.releaseVy, p.releaseVz, this@StukaEntity.planeYaw(), p.targetY)
 		}
 		if (level.addFreshEntity(bomb)) StrikeChunkHolds.onDrop(this, bomb)
 	}

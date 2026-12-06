@@ -26,6 +26,7 @@ import kotlin.math.sin
 object CargoPlaneEffects {
 	/** Contrails are only recorded while the player is within this distance of the aircraft. */
 	private const val CONTRAIL_RANGE: Double = 900.0
+	private const val JERICHO_RANGE: Double = 200.0
 
 	/** Exhaust position behind the MC-130 nacelles, in plane metres (z is along the fuselage). */
 	private const val CARGO_EXHAUST_Z: Double = -0.6
@@ -90,7 +91,8 @@ object CargoPlaneEffects {
 					aliveDrones.add(entity.uuid)
 					ensureDrone(client, entity, OrdnanceRegistry.SC500.sounds.enginePitch)
 					val phase = entity.phase()
-					val sirenActive = entity.sirenEnabled() && (
+					// Only nearby planes play the siren: a big formation would otherwise start dozens of loops.
+					val sirenActive = entity.sirenEnabled() && player.distanceToSqr(entity) <= JERICHO_RANGE * JERICHO_RANGE && (
 						phase == StukaEntity.Phase.ROLL_IN ||
 							phase == StukaEntity.Phase.DIVE ||
 							phase == StukaEntity.Phase.PULL_OUT

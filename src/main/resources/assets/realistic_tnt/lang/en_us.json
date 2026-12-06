@@ -29,5 +29,10 @@
   "subtitles.realistic_tnt.anthem.su": "National anthem plays",
   "subtitles.realistic_tnt.anthem.de": "National anthem plays",
   "subtitles.realistic_tnt.anthem.br": "National anthem plays",
-  "subtitles.realistic_tnt.stuka.jericho": "Jericho trumpet wails"
+  "subtitles.realistic_tnt.stuka.jericho": "Jericho trumpet wails",
+  "realistic_tnt.formation": "Formation",
+  "realistic_tnt.formation.3": "Kette (trio)",
+  "realistic_tnt.formation.9": "Staffel (squadron)",
+  "realistic_tnt.formation.27": "Gruppe (group)",
+  "realistic_tnt.formation.90": "Geschwader (wing)"
 }

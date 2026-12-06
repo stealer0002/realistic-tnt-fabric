@@ -416,6 +416,7 @@ data class SaveTacticalRemotePayload(
 				buf.writeVarInt(clean.dropAltitude)
 				buf.writeVarInt(clean.strikeRange)
 				buf.writeVarInt(clean.cooldownTicks)
+				buf.writeVarInt(clean.formation)
 			},
 			{ buf ->
 				val offHand = buf.readBoolean()
@@ -430,6 +431,7 @@ data class SaveTacticalRemotePayload(
 					dropAltitude = buf.readVarInt(),
 					strikeRange = buf.readVarInt(),
 					cooldownTicks = buf.readVarInt(),
+					formation = buf.readVarInt(),
 				).sanitized()
 				SaveTacticalRemotePayload(offHand, state)
 			},

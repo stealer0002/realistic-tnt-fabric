@@ -7,6 +7,7 @@ import dev.realistictnt.core.BlastMath
 import dev.realistictnt.core.DeliveryType
 import dev.realistictnt.core.OrdnanceEntry
 import dev.realistictnt.core.PowerMemory
+import dev.realistictnt.core.StrikeFormation
 import dev.realistictnt.core.OrdnanceRegistry
 import dev.realistictnt.core.TacticalRemoteState
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking
@@ -203,12 +204,21 @@ class TacticalRemotePanel(
 				applyState(state.copy(dropAltitude = (state.dropAltitude + dir * 8).coerceIn(32, 160)))
 			}
 		}
+		// A dive-bomber strike also picks its Luftwaffe formation; the rows below make room for it.
+		var below = 0
+		if (dive) {
+			stepRow(
+				ui, 116, Component.translatable("realistic_tnt.formation").string, info = null,
+				value = Component.translatable("realistic_tnt.formation.${state.formation}").string.substringBefore(" (") + " (${state.formation})",
+			) { dir -> applyState(state.copy(formation = StrikeFormation.step(state.formation, dir))) }
+			below = 18
+		}
 		// The strike range row is gone: the target comes from the map, at any distance.
-		ui.text(RX + 8, 120, "Target", HoloColors.TEXT)
-		ui.text(RX + 52, 120, targetLabel(), HoloColors.AMBER)
-		ui.button(RX + RW - 6 - 48, 117, 48, 14, "MAP", HoloColors.BTN_ORANGE, id = "map") { mapMode = true }
+		ui.text(RX + 8, 120 + below, "Target", HoloColors.TEXT)
+		ui.text(RX + 52, 120 + below, targetLabel(), HoloColors.AMBER)
+		ui.button(RX + RW - 6 - 48, 117 + below, 48, 14, "MAP", HoloColors.BTN_ORANGE, id = "map") { mapMode = true }
 		stepRow(
-			ui, 134, "Cooldown",
+			ui, 134 + below, "Cooldown",
 			info = null,
 			value = String.format(Locale.ROOT, "%.1f s", state.cooldownTicks / 20.0f),
 		) { dir ->
@@ -218,13 +228,13 @@ class TacticalRemotePanel(
 		// Reset is two-step: the first click arms it, a second click within CONFIRM_TICKS resets.
 		val label = if (resetArmed) "Confirm reset?" else "Reset defaults"
 		ui.button(
-			RX, 160, 100, 16, label,
+			RX, 160 + below, 100, 16, label,
 			if (resetArmed) HoloColors.BTN_CONFIRM else HoloColors.BTN,
 			id = "reset",
 			textColor = if (resetArmed) HoloColors.AMBER else HoloColors.TEXT,
 		) { onResetClick() }
 
-		launchButton(ui, RX + 108, 158, RW - 108)
+		launchButton(ui, RX + 108, 158 + below, RW - 108)
 
 		ui.text(RX + RW / 2, 272, "LMB select / + · RMB - · K close", HoloColors.DIM, HoloUi.Align.CENTER)
 	}
@@ -449,6 +459,7 @@ class TacticalRemotePanel(
 			dropAltitude = d.dropAltitude,
 			strikeRange = d.strikeRange,
 			cooldownTicks = d.cooldownTicks,
+			formation = d.formation,
 		)
 	}
 

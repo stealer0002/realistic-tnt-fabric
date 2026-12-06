@@ -31,6 +31,17 @@ object DiveBombDelivery {
 	const val APPROACH_BLOCKS: Double = 260.0
 	const val DEPART_BLOCKS: Double = 320.0
 
+	/** Ticks between two aircraft of a formation rolling into the same dive (2.5 s). */
+	const val DIVE_INTERVAL_TICKS: Int = 50
+	/** Distance short of the dive start where the formation breaks up into the single file. */
+	const val HOLD_REMAINING_BLOCKS: Double = 140.0
+	/** Blocks over which an aircraft eases from its echelon offset onto the dive track. */
+	const val FORMATION_BLEND_BLOCKS: Double = 100.0
+	/** A waiting aircraft circles in laps no longer than this, so the circle stays tight. */
+	const val MAX_LAP_TICKS: Int = 160
+	/** Shorter waits are not worth a circle. */
+	const val MIN_HOLD_TICKS: Int = 20
+
 	data class BombImpact(
 		val x: Double,
 		val y: Double,
@@ -239,4 +250,22 @@ object DiveBombDelivery {
 			(0.25 + 0.30 * t).toFloat()
 		}
 	}
+
+	/** Ticks after launch at which aircraft [index] of a formation crosses the hold point (the leader flies straight). */
+	fun holdPassTick(index: Int): Int =
+		kotlin.math.ceil((APPROACH_BLOCKS - HOLD_REMAINING_BLOCKS) / LEVEL_SPEED).toInt() + index * DIVE_INTERVAL_TICKS
+
+	/** Waiting circle: [laps] laps of [radius] blocks flown at [LEVEL_SPEED] take exactly the wait. */
+	data class HoldOrbit(val laps: Int, val radius: Double)
+
+	/** The circle that burns [waitTicks] at level speed and ends where it started, or null for a negligible wait. */
+	fun holdOrbit(waitTicks: Int): HoldOrbit? {
+		if (waitTicks < MIN_HOLD_TICKS) return null
+		val laps = (waitTicks + MAX_LAP_TICKS - 1) / MAX_LAP_TICKS
+		return HoldOrbit(laps, LEVEL_SPEED * waitTicks / (2.0 * PI * laps))
+	}
+
+	/** Sideways offset from the dive track for an aircraft flying [side] blocks off it, [remaining] blocks short of the dive start. */
+	fun formationLateral(side: Double, remaining: Double): Double =
+		side * (1.0 - MoabDelivery.smooth(((HOLD_REMAINING_BLOCKS - remaining) / FORMATION_BLEND_BLOCKS).coerceIn(0.0, 1.0)))
 }

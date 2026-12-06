@@ -29,5 +29,10 @@
   "subtitles.realistic_tnt.anthem.su": "Hino nacional toca",
   "subtitles.realistic_tnt.anthem.de": "Hino nacional toca",
   "subtitles.realistic_tnt.anthem.br": "Hino nacional toca",
-  "subtitles.realistic_tnt.stuka.jericho": "Trombeta de Jericó uiva"
+  "subtitles.realistic_tnt.stuka.jericho": "Trombeta de Jericó uiva",
+  "realistic_tnt.formation": "Formação",
+  "realistic_tnt.formation.3": "Kette (trio)",
+  "realistic_tnt.formation.9": "Staffel (esquadrão)",
+  "realistic_tnt.formation.27": "Gruppe (grupo)",
+  "realistic_tnt.formation.90": "Geschwader (ala)"
 }

@@ -8,6 +8,7 @@ import dev.realistictnt.core.OrdnanceRegistry
 import dev.realistictnt.core.OrdnanceSpec
 import dev.realistictnt.core.TacticalRemoteState
 import dev.realistictnt.core.Int3
+import dev.realistictnt.core.StrikeFormation
 import dev.realistictnt.core.StrikeTargeting
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking
 import net.minecraft.core.component.DataComponents
@@ -19,6 +20,7 @@ import net.minecraft.sounds.SoundEvents
 import net.minecraft.sounds.SoundSource
 import net.minecraft.world.InteractionHand
 import net.minecraft.world.InteractionResult
+import net.minecraft.world.entity.Entity
 import net.minecraft.world.entity.player.Player
 import net.minecraft.world.item.Item
 import net.minecraft.world.item.ItemStack
@@ -107,6 +109,7 @@ class TacticalRemoteItem(properties: Properties) : Item(properties) {
 		private const val KEY_DROP_ALTITUDE = "drop_altitude"
 		private const val KEY_STRIKE_RANGE = "strike_range"
 		private const val KEY_COOLDOWN_TICKS = "cooldown_ticks"
+		private const val KEY_FORMATION = "formation"
 
 		fun readState(stack: ItemStack): TacticalRemoteState {
 			val customData = stack.get(DataComponents.CUSTOM_DATA) ?: return TacticalRemoteState()
@@ -123,6 +126,7 @@ class TacticalRemoteItem(properties: Properties) : Item(properties) {
 				dropAltitude = tag.getIntOr(KEY_DROP_ALTITUDE, OrdnanceSpec.DEFAULT_DROP_ALTITUDE),
 				strikeRange = tag.getIntOr(KEY_STRIKE_RANGE, OrdnanceSpec.DEFAULT_STRIKE_RANGE),
 				cooldownTicks = tag.getIntOr(KEY_COOLDOWN_TICKS, OrdnanceSpec.DEFAULT_COOLDOWN_TICKS),
+				formation = tag.getIntOr(KEY_FORMATION, StrikeFormation.DEFAULT_SIZE),
 			).sanitized()
 		}
 
@@ -140,6 +144,7 @@ class TacticalRemoteItem(properties: Properties) : Item(properties) {
 				putInt(KEY_DROP_ALTITUDE, clean.dropAltitude)
 				putInt(KEY_STRIKE_RANGE, clean.strikeRange)
 				putInt(KEY_COOLDOWN_TICKS, clean.cooldownTicks)
+				putInt(KEY_FORMATION, clean.formation)
 			}
 			root.put(REMOTE_TAG_KEY, tag)
 			stack.set(DataComponents.CUSTOM_DATA, CustomData.of(root))
@@ -192,7 +197,7 @@ class TacticalRemoteItem(properties: Properties) : Item(properties) {
 			hx /= len
 			hz /= len
 
-			val aircraft = when (entry.deliveryType) {
+			val aircraft: List<Entity> = when (entry.deliveryType) {
 				DeliveryType.CARGO_DROP -> {
 					val minY = (level.minY + 4).toDouble()
 					val maxY = (level.maxY - 4).toDouble().coerceAtLeast(minY)
@@ -217,7 +222,7 @@ class TacticalRemoteItem(properties: Properties) : Item(properties) {
 							powerMult = state.powerMult,
 						)
 					}
-					plane
+					listOf(plane)
 				}
 				DeliveryType.BOMBER_DROP -> {
 					val start = Tu16BomberEntity.computeFlightStart(
@@ -249,7 +254,7 @@ class TacticalRemoteItem(properties: Properties) : Item(properties) {
 							powerMult = state.powerMult,
 						)
 					}
-					bomber
+					listOf(bomber)
 				}
 				DeliveryType.DIVE -> {
 					val plan = DiveBombDelivery.divePlan(
@@ -260,28 +265,37 @@ class TacticalRemoteItem(properties: Properties) : Item(properties) {
 						hz = hz,
 						maxBuildY = level.maxY.toDouble(),
 					)
-					pathX = plan.startX
-					pathZ = plan.startZ
-					level.getChunk(floor(plan.startX).toInt() shr 4, floor(plan.startZ).toInt() shr 4)
-					val stuka = StukaEntity(ModContent.JU87_ENTITY, level).apply {
-						setPos(plan.startX, plan.approachY, plan.startZ)
-						launch(
-							divePlan = plan,
-							siren = state.siren,
-							powerMult = state.powerMult,
-						)
+					val count = StrikeFormation.sanitize(state.formation)
+					val rear = StrikeFormation.slot(count - 1).back
+					pathX = plan.startX - plan.hx * rear
+					pathZ = plan.startZ - plan.hz * rear
+					// The echelon flies behind and beside the leader; later ones wait to dive in single file.
+					List(count) { index ->
+						val slot = StrikeFormation.slot(index)
+						val sx = plan.startX - plan.hx * slot.back - plan.hz * slot.side
+						val sz = plan.startZ - plan.hz * slot.back + plan.hx * slot.side
+						level.getChunk(floor(sx).toInt() shr 4, floor(sz).toInt() shr 4)
+						StukaEntity(ModContent.JU87_ENTITY, level).apply {
+							setPos(sx, plan.approachY, sz)
+							launch(
+								divePlan = plan,
+								siren = state.siren,
+								powerMult = state.powerMult,
+								slotIndex = index,
+								side = slot.side,
+							)
+						}
 					}
-					stuka
 				}
 			}
-			if (!level.addFreshEntity(aircraft)) {
-				aircraft.discard()
-				return false
+			val flying = aircraft.filter { plane ->
+				level.addFreshEntity(plane).also { if (!it) plane.discard() }
 			}
+			if (flying.isEmpty()) return false
 			// Keep the bomb's path and the blast area ticking until the blast is over (HOLD_CHUNKS sized).
 			val holdChunks = LinkedHashSet(StrikeTargeting.chunkPath(pathX, pathZ, target.x, target.z))
 			holdChunks.addAll(BlastMath.holdArea(Int3(bx, target.y.toInt(), bz), emptyList(), state.effectiveYield().toLong()))
-			StrikeChunkHolds.hold(level, holdChunks.toList(), player.uuid, aircraft)
+			StrikeChunkHolds.hold(level, holdChunks.toList(), player.uuid, flying)
 			// Warning siren at the target ground point when configured for this ordnance (MOAB/RDS-37/Trocano).
 			if (state.siren && entry.sounds.warningSirenSoundId != null) {
 				level.playSound(null, target.x, target.y, target.z, ModSoundEvents.MOAB_SIREN, SoundSource.HOSTILE, 1.0f, 1.0f)

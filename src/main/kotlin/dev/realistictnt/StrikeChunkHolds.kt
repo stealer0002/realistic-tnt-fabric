@@ -6,10 +6,10 @@ import net.minecraft.world.entity.Entity
 import net.minecraft.world.level.ChunkPos
 import java.util.UUID
 
-/** One reservation follows its aircraft, then its payload, then its actual (possibly merged) blast. */
+/** One reservation follows each of its aircraft, then its payload, then its actual (possibly merged) blast. */
 object StrikeChunkHolds {
-	private class Hold(val level: ServerLevel, val chunks: List<Int2>, val player: UUID, var carrier: Entity?) {
-		var blastId: Long? = null
+	private class Hold(val level: ServerLevel, val chunks: List<Int2>, val player: UUID, val carriers: MutableList<Entity>) {
+		val blastIds = mutableListOf<Long>()
 	}
 
 	private val holds = mutableListOf<Hold>()
@@ -41,28 +41,40 @@ object StrikeChunkHolds {
 	// Bound outstanding ticket work even when an item has zero cooldown.
 	fun canLaunch(player: UUID): Boolean = holds.size < 16 && holds.count { it.player == player } < 4
 
-	fun hold(level: ServerLevel, chunks: List<Int2>, player: UUID, plane: Entity) {
+	fun hold(level: ServerLevel, chunks: List<Int2>, player: UUID, planes: List<Entity>) {
 		FuseController.holdChunks(level, chunks, true)
-		holds.add(Hold(level, chunks, player, plane))
+		holds.add(Hold(level, chunks, player, planes.toMutableList()))
 	}
 
 	fun onDrop(plane: Entity, bomb: Entity) {
-		holds.firstOrNull { it.carrier === plane }?.carrier = bomb
+		for (hold in holds) {
+			val i = hold.carriers.indexOfFirst { it === plane }
+			if (i >= 0) {
+				hold.carriers[i] = bomb
+				return
+			}
+		}
 	}
 
 	fun onBlast(source: Entity?, id: Long) {
 		if (source == null) return
-		val hold = holds.firstOrNull { it.carrier === source } ?: return
-		hold.blastId = id
-		hold.carrier = null
+		for (hold in holds) {
+			if (hold.carriers.removeIf { it === source }) {
+				hold.blastIds.add(id)
+				return
+			}
+		}
 	}
 
 	fun onLevelTick(level: ServerLevel) {
 		// Some world removals call setRemoved directly, bypassing the entity's remove override.
 		aircraft.keys.filter { it.level() === level && it.isRemoved }.forEach(::forgetAircraft)
+		if (holds.isEmpty()) return
+		val live = BlastEngine.blasts.mapTo(HashSet()) { it.id }
 		holds.removeAll { hold ->
 			if (hold.level !== level) return@removeAll false
-			val done = hold.carrier?.isRemoved ?: BlastEngine.blasts.none { it.id == hold.blastId }
+			// Done once every aircraft or bomb is gone and every blast it caused is over.
+			val done = hold.carriers.all { it.isRemoved } && hold.blastIds.none { it in live }
 			if (done) FuseController.holdChunks(level, hold.chunks, false)
 			done
 		}
