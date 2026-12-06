@@ -75,4 +75,20 @@ class SyncClockTest {
 		assertEquals(range, advanced!!, 1e-9)
 		assertEquals(null, ShockSync.entityShockFront(speed, 81, 160.0, range, advanced))
 	}
+
+	@Test
+	fun bigBlastShockWaitsForTheTerrainAtMostOneSecond() {
+		val speed = 383.4
+		// Carve still at 74 blocks at tick 100: the front may only sit 20 ticks behind the true front.
+		val front = speed * 100 / 20.0
+		val held = ShockSync.heldFront(front, 74.0, speed)
+		assertEquals(speed * 80 / 20.0, held, 1e-9)
+		// The ring then reaches a player 1500 blocks out about one second late, not after the carve ends.
+		val arrivalTick = (1..400).first { t -> ShockSync.heldFront(speed * t / 20.0, 74.0, speed) >= 1500.0 }
+		assertTrue(arrivalTick in 95..100, "arrives at tick $arrivalTick")
+		// When the terrain keeps up, nothing changes, and the front never leads the true front.
+		assertEquals(120.0, ShockSync.heldFront(130.0, 120.0, speed), 1e-9)
+		assertEquals(130.0, ShockSync.heldFront(130.0, 500.0, speed), 1e-9)
+		assertEquals(0.0, ShockSync.heldFront(0.0, 0.0, speed), 1e-9)
+	}
 }

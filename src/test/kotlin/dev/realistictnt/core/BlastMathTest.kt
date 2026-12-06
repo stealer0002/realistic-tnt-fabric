@@ -445,6 +445,22 @@ class BlastMathTest {
 	}
 
 	@Test
+	fun foliageIsShreddedNotThrown() {
+		for (plant in listOf(
+			"minecraft:oak_leaves", "minecraft:cherry_leaves", "minecraft:short_grass", "minecraft:tall_grass",
+			"minecraft:fern", "minecraft:poppy", "minecraft:red_tulip", "minecraft:oak_sapling", "minecraft:vine",
+		)) {
+			assertTrue(BlastMath.isFoliage(plant), "$plant should be foliage")
+		}
+		for (solid in listOf(
+			"minecraft:grass_block", "minecraft:dirt", "minecraft:oak_planks", "minecraft:oak_log",
+			"minecraft:glass", "minecraft:hay_block", "minecraft:snow_block",
+		)) {
+			assertFalse(BlastMath.isFoliage(solid), "$solid should not be foliage")
+		}
+	}
+
+	@Test
 	fun buriedDetectionLightBlocksAndGroundIntegrity() {
 		// Light blocks vs heavy blocks
 		for (light in listOf(

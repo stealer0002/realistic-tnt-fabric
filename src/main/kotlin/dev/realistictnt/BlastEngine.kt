@@ -308,7 +308,8 @@ object BlastEngine {
 						val p = Int3(bx, by, bz)
 						val roll = BlastMath.mix(p, 0uL)
 						val name = WorldOps.blockName(origState)
-						val canThrowMaterial = if (buried) BlastMath.isDebris(name) else BlastMath.isLightBlock(name)
+						val canThrowMaterial = !BlastMath.isFoliage(name) &&
+							(if (buried) BlastMath.isDebris(name) else BlastMath.isLightBlock(name))
 						if (!canThrowMaterial || thrown >= maxDebris || !BlastMath.shouldThrowDebris(added, roll, effectivePercent)) {
 							if (groundDustCount < 8 && !canThrowMaterial && (roll and 31uL) == 0uL) {
 								BlastEffects.onGroundDust(level, origState, bx + 0.5, by.toDouble(), bz + 0.5, 1.2)
@@ -642,13 +643,17 @@ object BlastEngine {
 				(!(tuning.fire && b.yieldTnt >= BlastConstants.FIRE_YIELD) || b.fired >= fireTo)
 
 			val computedFront = if (b.big) {
-				ShockSync.destructionFront(
+				ShockSync.heldFront(
 					front,
-					listOf(
-						doubleArrayOf(0.0, carveEnd, b.carved),
-						doubleArrayOf(liftStart, if (b.yieldTnt >= tuning.liftYield) liftTo else 0.0, b.lifted),
-						doubleArrayOf(rimStart, rimTo, b.rimmed),
+					ShockSync.destructionFront(
+						front,
+						listOf(
+							doubleArrayOf(0.0, carveEnd, b.carved),
+							doubleArrayOf(liftStart, if (b.yieldTnt >= tuning.liftYield) liftTo else 0.0, b.lifted),
+							doubleArrayOf(rimStart, rimTo, b.rimmed),
+						),
 					),
+					speed,
 				)
 			} else {
 				front

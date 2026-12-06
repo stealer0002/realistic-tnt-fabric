@@ -284,7 +284,8 @@ object BlastDestruction {
 			val st = WorldOps.blockState(level, col.x, ground, col.z)
 			if (st != null && !st.isAir) {
 				val name = WorldOps.blockName(st)
-				val allowEjecta = if (blast.buried) BlastMath.isDebris(name) else BlastMath.isLightBlock(name)
+				val allowEjecta = !BlastMath.isFoliage(name) &&
+					(if (blast.buried) BlastMath.isDebris(name) else BlastMath.isLightBlock(name))
 				if (allowEjecta) {
 					val bakedState = BlastMath.baked(name)?.let { WorldOps.stateOf(it) }
 					if (bakedState != null) {
@@ -1033,7 +1034,9 @@ object BlastDestruction {
 					if (covers[idx].kind == CoverKind.AIR) continue
 					val st = states[idx] ?: continue
 					val name = WorldOps.blockName(st)
-					val allowFly = if (blast.buried) {
+					val allowFly = if (BlastMath.isFoliage(name)) {
+						false
+					} else if (blast.buried) {
 						BlastMath.mayFly(name) &&
 							(BlastMath.isLightBlock(name) || covers[idx].breakTier == BlastConstants.SOIL)
 					} else {

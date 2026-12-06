@@ -1146,6 +1146,30 @@ object BlastMath {
 		"fletching_table", "smithing_table", "dried_kelp_block", "target",
 	)
 
+	private val FOLIAGE_EXACT = setOf(
+		"short_grass", "grass", "tall_grass", "fern", "large_fern", "dead_bush", "bush",
+		"firefly_bush", "short_dry_grass", "tall_dry_grass", "vine", "sweet_berry_bush",
+		"sugar_cane", "bamboo", "bamboo_sapling", "cactus_flower", "moss_carpet", "pale_moss_carpet",
+		"azalea", "flowering_azalea", "hanging_roots", "glow_lichen", "pink_petals", "wildflowers",
+		"leaf_litter", "dandelion", "poppy", "blue_orchid", "allium", "azure_bluet", "oxeye_daisy",
+		"cornflower", "lily_of_the_valley", "sunflower", "lilac", "rose_bush", "peony", "torchflower",
+		"pitcher_plant", "wither_rose", "open_eyeblossom", "closed_eyeblossom", "brown_mushroom",
+		"red_mushroom", "wheat", "carrots", "potatoes", "beetroots", "lily_pad", "cocoa",
+		"big_dripleaf", "big_dripleaf_stem", "small_dripleaf", "spore_blossom", "weeping_vines",
+		"weeping_vines_plant", "twisting_vines", "twisting_vines_plant", "crimson_roots",
+		"warped_roots", "nether_sprouts", "crimson_fungus", "warped_fungus", "pale_hanging_moss",
+	)
+	private val FOLIAGE_ENDS = listOf("_leaves", "_sapling", "_tulip")
+
+	/**
+	 * Leaves and plants. The shock front shreds them where they stand (block particles only);
+	 * they are never thrown as falling blocks, which looked like floating leaf and grass cubes.
+	 */
+	fun isFoliage(name: String): Boolean {
+		val bare = name.removePrefix("minecraft:")
+		return bare in FOLIAGE_EXACT || FOLIAGE_ENDS.any { bare.endsWith(it) }
+	}
+
 	fun isLightBlock(name: String): Boolean {
 		if (!name.startsWith("minecraft:") || !mayFly(name)) return false
 		val cover = coverOf(name)

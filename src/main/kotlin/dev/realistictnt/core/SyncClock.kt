@@ -79,6 +79,17 @@ object ShockSync {
 		return max(cap, 0.0)
 	}
 
+	/**
+	 * Longest the reported front may wait for budgeted block passes, in ticks. A big blast carves for
+	 * a minute or more under the per-tick budget; without this cap the ring, sound, shake and push sat
+	 * at the crater edge that long. Past it the shock runs on and the terrain catches up behind.
+	 */
+	const val MAX_HOLD_TICKS: Double = 20.0
+
+	/** [pinned] (the [destructionFront]) but never more than [MAX_HOLD_TICKS] behind the true [front]. */
+	fun heldFront(front: Double, pinned: Double, speed: Double): Double =
+		max(pinned, front - speed * MAX_HOLD_TICKS / 20.0).coerceIn(0.0, max(front, 0.0))
+
 	/** Visible front: the age front shifted by the delivery lag, never past what the server reported. */
 	fun visibleFront(speed: Double, ageTicks: Double, reportedFront: Double?): Double {
 		val byAge = speed * max(0.0, ageTicks - DELIVERY_LAG_TICKS) / 20.0
