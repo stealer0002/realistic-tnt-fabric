@@ -49,8 +49,10 @@ object DeferredBlastMath {
 		liftTo: Double,
 		fireTo: Double,
 		tuning: Tuning = BlastConfig.get(),
+		noCrater: Boolean = false,
 	): Int {
 		val maxDestruction = tuning.destructionMaxRadius.toDouble()
+		val surfaceStart = BlastMath.surfacePassStart(radius, noCrater)
 		val scorchTo = min(radius * 1.7, maxDestruction)
 		val rimTo = min(radius * BlastConstants.RIM_REACH, maxDestruction)
 		val cappedLiftTo = min(liftTo, maxDestruction)
@@ -59,7 +61,7 @@ object DeferredBlastMath {
 		if (minDist <= radius * 1.1) {
 			mask = mask or PASS_CARVE
 		}
-		if (scorch && scorchTo > radius * 0.9 && minDist <= scorchTo && maxDist >= radius * 0.9) {
+		if (scorch && scorchTo > surfaceStart && minDist <= scorchTo && maxDist >= surfaceStart) {
 			mask = mask or PASS_SCORCH
 		}
 		if (BlastMath.rimPeak(radius) > 0.0 &&
@@ -70,9 +72,9 @@ object DeferredBlastMath {
 			mask = mask or PASS_RIM
 		}
 		if (yieldTnt >= liftYield &&
-			cappedLiftTo > radius * 0.9 &&
+			cappedLiftTo > surfaceStart &&
 			minDist <= cappedLiftTo &&
-			maxDist >= radius * 0.9
+			maxDist >= surfaceStart
 		) {
 			mask = mask or PASS_LIFT
 		}

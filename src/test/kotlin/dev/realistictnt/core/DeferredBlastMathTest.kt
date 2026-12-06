@@ -128,4 +128,24 @@ class DeferredBlastMathTest {
 			DeferredBlastMath.applicableMask(520.0, 540.0, radius, yieldTnt, true, true, tuning.liftYield, liftTo, fireTo, tuning)
 		)
 	}
+
+	@Test
+	fun noCraterAirburstFlattensFromGroundZero() {
+		val radius = 250.0
+		assertEquals(225.0, BlastMath.surfacePassStart(radius, noCrater = false), 1e-9)
+		assertEquals(0.0, BlastMath.surfacePassStart(radius, noCrater = true), 1e-9)
+		// Ordinary airbursts skim; the no-crater high airburst levels down to the soil.
+		assertEquals(BlastMath.AIRBURST_TERRAIN_DEPTH, BlastMath.liftDepth(airburst = true, noCrater = false))
+		assertEquals(BlastConstants.LIFT_DEPTH, BlastMath.liftDepth(airburst = true, noCrater = true))
+		assertEquals(BlastConstants.LIFT_DEPTH, BlastMath.liftDepth(airburst = false, noCrater = false))
+
+		val yieldTnt = 1.6e9f
+		val tuning = Tuning()
+		val liftTo = BlastMath.liftsTo(yieldTnt, BlastMath.visualSize(yieldTnt, tuning), tuning)
+		val centre = DeferredBlastMath.applicableMask(0.0, 22.0, radius, yieldTnt, true, false, tuning.liftYield, liftTo, 0.0, tuning, noCrater = true)
+		assertTrue(centre and DeferredBlastMath.PASS_LIFT != 0, "ground zero is levelled")
+		assertTrue(centre and DeferredBlastMath.PASS_SCORCH != 0, "ground zero is scorched")
+		val cratering = DeferredBlastMath.applicableMask(0.0, 22.0, radius, yieldTnt, true, false, tuning.liftYield, liftTo, 0.0, tuning)
+		assertEquals(0, cratering and DeferredBlastMath.PASS_LIFT, "a cratering blast leaves its centre to the carve")
+	}
 }

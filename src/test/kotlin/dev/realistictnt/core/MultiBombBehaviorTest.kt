@@ -22,6 +22,14 @@ class MultiBombBehaviorTest {
 		assertEquals(BlastProfile.STANDARD, plan.profile)
 		assertEquals(1.6e9f, plan.yieldTnt)
 
+		// Placed on the ground it is a surface burst that digs a crater, at 1.8 m instead of 150 m.
+		val placed = OrdnanceSpec.detonationPlan(rds, 1.0f, placed = true)
+		assertFalse(placed.airburst)
+		assertFalse(placed.noCrater)
+		assertEquals(OrdnanceSpec.MOAB_BURST_HEIGHT, OrdnanceSpec.placedBurstHeight(rds, 64.0, 320.0))
+		// Bombs that already burst low keep their height when placed.
+		assertEquals(1.8, OrdnanceSpec.placedBurstHeight(OrdnanceRegistry.TROCANO, 64.0, 320.0))
+
 		// Plenty of headroom: uses full 150 m airburst.
 		assertEquals(150.0, rds.effectiveBurstHeight(surfaceY = 64.0, maxBuildY = 320.0))
 		// Tight ceiling (maxBuildY = 180, surfaceY = 64 -> maxBuildY - surfaceY - 10 = 106): clamped below ceiling.

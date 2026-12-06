@@ -48,6 +48,7 @@ object DeferredBlastEngine {
 				liftYield = record.liftYield,
 				liftTo = record.liftTo(),
 				fireTo = record.fireTo(),
+				noCrater = record.noCrater,
 			)
 			val applicable = if (record.noCrater) {
 				rawApplicable and (DeferredBlastMath.PASS_CARVE or DeferredBlastMath.PASS_RIM).inv()
@@ -235,7 +236,9 @@ object DeferredBlastEngine {
 		}
 		val requeue = mutableListOf<Long>()
 		var processed = 0
-		while (processed < maxChunks && queue.isNotEmpty()) {
+		var popped = 0
+		while (processed < maxChunks && queue.isNotEmpty() && popped < MAX_POPS_PER_TICK) {
+			popped++
 			if (System.nanoTime() >= deadlineNs) {
 				break
 			}
@@ -274,6 +277,7 @@ object DeferredBlastEngine {
 					liftTo = liftTo,
 					fireTo = fireTo,
 					tuning = t,
+					noCrater = record.noCrater,
 				)
 				val applicable = if (record.noCrater) {
 					rawApplicable and (DeferredBlastMath.PASS_CARVE or DeferredBlastMath.PASS_RIM).inv()
@@ -288,9 +292,14 @@ object DeferredBlastEngine {
 					it.dimension == dim && it.deferredUid == record.uid
 				}
 
+				val missedHere = record.missedFrom[chunkKey]
+
 				fun passReady(bit: Int, progress: Double, passEnd: Double): Boolean {
 					if ((missing and bit) == 0) return false
 					if (liveBlast == null) return true
+					// The live ring already skips a chunk it missed (skipsMissed), so waiting for it gains nothing;
+					// doneBefore() keeps the deferred pass off the columns the live ring did reach.
+					if (missedHere?.get(DeferredBlastRecord.passIndex(bit))?.isNaN() == false) return true
 					return progress + 1e-6 >= min(maxDist, passEnd)
 				}
 
@@ -381,13 +390,18 @@ object DeferredBlastEngine {
 			if (chunkWaitingOnLive) {
 				requeue.add(chunkKey)
 			}
-			processed++
+			// A chunk that only waited for the live ring did no work: it must not use up the slot, or chunks
+			// near the player that the ring has not reached yet starve every farther chunk.
+			if (chunkTouched || anyDirectCarved) processed++
 		}
 
 		for (key in requeue) {
 			enqueue(dim, key)
 		}
 	}
+
+	/** Cap on queue entries looked at per tick, so skipping waiting chunks stays cheap. */
+	private const val MAX_POPS_PER_TICK: Int = 64
 
 	fun onLevelUnload(level: ServerLevel) {
 		val dim = WorldOps.dimensionId(level)

@@ -530,9 +530,18 @@ object OrdnanceSpec {
 	fun isHighAirburst(burstHeight: Double): Boolean = burstHeight > SURFACE_BURST_MAX_HEIGHT
 
 	/**
-	 * Detonation parameters derived from an [OrdnanceEntry] and [powerMult].
+	 * Height above its block at which a bomb placed on the ground goes off. A high airburst (RDS-37)
+	 * only makes sense when dropped from a bomber; set on the ground it fires where it lies, like the
+	 * Ivy Mike, instead of jumping 150 m up.
 	 */
-	fun detonationPlan(entry: OrdnanceEntry, powerMult: Float): DetonationPlan {
+	fun placedBurstHeight(entry: OrdnanceEntry, surfaceY: Double, maxBuildY: Double): Double =
+		if (isHighAirburst(entry.burstHeight)) MOAB_BURST_HEIGHT else entry.effectiveBurstHeight(surfaceY, maxBuildY)
+
+	/**
+	 * Detonation parameters derived from an [OrdnanceEntry] and [powerMult]. A [placed] bomb is a
+	 * surface burst and always digs a crater; the airburst and no-crater rules apply to air drops only.
+	 */
+	fun detonationPlan(entry: OrdnanceEntry, powerMult: Float, placed: Boolean = false): DetonationPlan {
 		val yieldTnt = effectiveYield(entry, powerMult)
 		val radius = BlastMath.craterRadius(yieldTnt, BlastConfig.get(), entry.blastProfile)
 			.toFloat()
@@ -542,8 +551,8 @@ object OrdnanceSpec {
 			yieldTnt = yieldTnt,
 			radius = radius,
 			// A 1.8 m burst is effectively a surface burst and digs a crater; only high bursts skip the ground.
-			airburst = fuzedAbove && isHighAirburst(entry.burstHeight),
-			noCrater = !entry.opensCrater,
+			airburst = !placed && fuzedAbove && isHighAirburst(entry.burstHeight),
+			noCrater = !placed && !entry.opensCrater,
 			profile = entry.blastProfile,
 			burstHeight = if (fuzedAbove) entry.burstHeight else 0.0,
 		)

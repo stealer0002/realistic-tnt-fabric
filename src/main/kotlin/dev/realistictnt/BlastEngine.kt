@@ -515,9 +515,9 @@ object BlastEngine {
 			val front = speed * b.ticks.toDouble() / 20.0
 			val radius = BlastMath.craterRadius(b.yieldTnt, tuning, b.profile)
 			val carveEnd = radius * 1.1
-			val scorchStart = radius * 0.9
+			val scorchStart = BlastMath.surfacePassStart(radius, b.noCrater)
 			val scorchEnd = BlastMath.scorchEnd(b.yieldTnt, tuning, b.profile)
-			val liftStart = radius * 0.9
+			val liftStart = BlastMath.surfacePassStart(radius, b.noCrater)
 			val liftTo = BlastMath.liftsTo(b.yieldTnt, BlastMath.shockSize(b.size, b.shock), tuning)
 			val rimStart = radius * BlastConstants.RIM_START
 			val rimTo = BlastMath.rimReach(b.yieldTnt, tuning, b.profile)

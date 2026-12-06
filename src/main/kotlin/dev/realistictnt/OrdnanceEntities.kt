@@ -60,9 +60,10 @@ object OrdnanceEntitySupport {
 		entry: OrdnanceEntry,
 		powerMult: Float,
 		burstY: Double,
+		placed: Boolean = false,
 	) {
 		if (entity.isRemoved) return
-		val plan = OrdnanceSpec.detonationPlan(entry, powerMult)
+		val plan = OrdnanceSpec.detonationPlan(entry, powerMult, placed)
 		entity.setPos(entity.x, burstY, entity.z)
 		BlastEngine.withBlastOptions(plan.airburst, plan.noCrater, plan.profile) {
 			level.explode(entity, entity.x, burstY, entity.z, plan.radius, false, Level.ExplosionInteraction.TNT)
@@ -247,8 +248,8 @@ abstract class AbstractOrdnanceEntity(
 			fuse = fuse(),
 			setFuse = ::setFuse,
 			onDetonate = { serverLevel ->
-				val burstOffset = entry.effectiveBurstHeight(y, serverLevel.maxY.toDouble())
-				detonate(serverLevel, y + burstOffset)
+				val burstOffset = OrdnanceSpec.placedBurstHeight(entry, y, serverLevel.maxY.toDouble())
+				detonate(serverLevel, y + burstOffset, placed = true)
 			},
 		)
 	}
@@ -256,8 +257,9 @@ abstract class AbstractOrdnanceEntity(
 	fun detonate(
 		level: ServerLevel,
 		burstY: Double = y + entry.effectiveBurstHeight(y, level.maxY.toDouble()),
+		placed: Boolean = false,
 	) {
-		OrdnanceEntitySupport.detonateWithPlan(this, level, entry, powerMult(), burstY)
+		OrdnanceEntitySupport.detonateWithPlan(this, level, entry, powerMult(), burstY, placed)
 	}
 
 	override fun readAdditionalSaveData(input: ValueInput) {

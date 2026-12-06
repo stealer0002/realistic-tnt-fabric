@@ -216,6 +216,21 @@ object BlastMath {
 
 	fun sameAirburstMode(existing: Boolean, incoming: Boolean): Boolean = existing == incoming
 
+	/**
+	 * Where the scorch and lift passes start. A cratering blast leaves the crater to the carve pass
+	 * (from 0.9 of its radius). A no-crater high airburst (RDS-37 dropped) has no carve, so its shock
+	 * flattens and scorches from ground zero outward instead of leaving the centre untouched.
+	 */
+	fun surfacePassStart(radius: Double, noCrater: Boolean): Double = if (noCrater) 0.0 else radius * 0.9
+
+	/**
+	 * Blocks the lift pass may clear down from the top of a column. Ordinary airbursts only skim the
+	 * top layers; a no-crater high airburst levels everything standing (trees, buildings) down to the
+	 * soil, which the lift pass never removes, so the ground stays flat and uncratered.
+	 */
+	fun liftDepth(airburst: Boolean, noCrater: Boolean): Int =
+		if (airburst && !noCrater) AIRBURST_TERRAIN_DEPTH else BlastConstants.LIFT_DEPTH
+
 	fun airburstSurfaceFloor(minBuildY: Int, surfaceHeight: Int): Int =
 		max(minBuildY, surfaceHeight - BlastMath.AIRBURST_TERRAIN_DEPTH)
 

@@ -962,7 +962,7 @@ object BlastDestruction {
 				}
 
 				val top = chunk.getHeight(Heightmap.Types.WORLD_SURFACE, lx, lz) + 1
-				val liftDepth = if (blast.airburst) BlastMath.AIRBURST_TERRAIN_DEPTH else BlastConstants.LIFT_DEPTH
+				val liftDepth = BlastMath.liftDepth(blast.airburst, blast.noCrater)
 				val bottom = top - liftDepth
 				// Top-down early-stop: halt at the first resisting block within this blast's lift depth.
 				var low = 0
@@ -1304,7 +1304,7 @@ object BlastDestruction {
 		val chunk = level.chunkSource.getChunkNow(minX shr 4, minZ shr 4) ?: return 0
 		val center = record.centerArray()
 		val radius = record.radius()
-		val minR = radius * 0.9
+		val minR = BlastMath.surfacePassStart(radius, record.noCrater)
 		val maxR = BlastMath.scorchEnd(record.yieldTnt, record.tuning(), record.profile)
 		val blastId = record.blastId.toULong()
 		var changed = 0
@@ -1438,14 +1438,14 @@ object BlastDestruction {
 
 	fun liftChunkDeferred(level: ServerLevel, record: DeferredBlastRecord, minX: Int, minZ: Int): Int {
 		val radius = record.radius()
-		val minR = radius * 0.9
+		val minR = BlastMath.surfacePassStart(radius, record.noCrater)
 		val maxR = record.liftTo()
 		if (record.yieldTnt < record.liftYield || maxR <= minR) return 0
 		val chunk = level.chunkSource.getChunkNow(minX shr 4, minZ shr 4) ?: return 0
 		val center = record.centerArray()
 		val blastId = record.blastId.toULong()
 		val tuning = record.tuning()
-		val depth = if (record.airburst) BlastMath.AIRBURST_TERRAIN_DEPTH else BlastConstants.LIFT_DEPTH
+		val depth = BlastMath.liftDepth(record.airburst, record.noCrater)
 		var cleared = 0
 		val done = record.doneBefore(chunk.pos.pack(), DeferredBlastMath.PASS_LIFT)
 		val sections = chunk.sections
