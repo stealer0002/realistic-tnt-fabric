@@ -1,6 +1,7 @@
 package dev.realistictnt
 
 import dev.realistictnt.core.BlastMath
+import dev.realistictnt.core.BlastPerfProfiler
 import dev.realistictnt.core.CinematicPlanner
 import dev.realistictnt.core.V3
 import dev.realistictnt.core.DeliveryType
@@ -285,7 +286,9 @@ class TacticalRemoteItem(properties: Properties) : Item(properties) {
 						val aimZ = target.z + hz * off.fwd + hx * off.right
 						val abx = floor(aimX).toInt()
 						val abz = floor(aimZ).toInt()
-						level.getChunk(abx shr 4, abz shr 4)
+						if (level.chunkSource.getChunkNow(abx shr 4, abz shr 4) == null) {
+							level.getChunk(abx shr 4, abz shr 4)
+						}
 						val aimY = level.getHeight(Heightmap.Types.MOTION_BLOCKING, abx, abz).toDouble()
 						val planePlan = DiveBombDelivery.divePlan(
 							targetX = aimX,
@@ -300,7 +303,11 @@ class TacticalRemoteItem(properties: Properties) : Item(properties) {
 						val sz = leadPlan.startZ - hz * slot.back + hx * slot.side
 						val sy = planePlan.approachY
 						val sideForPlan = (sx - planePlan.diveStartX) * (-planePlan.hz) + (sz - planePlan.diveStartZ) * planePlan.hx
-						level.getChunk(floor(sx).toInt() shr 4, floor(sz).toInt() shr 4)
+						val scx = floor(sx).toInt() shr 4
+						val scz = floor(sz).toInt() shr 4
+						if (level.chunkSource.getChunkNow(scx, scz) == null) {
+							level.getChunk(scx, scz)
+						}
 						StukaEntity(ModContent.JU87_ENTITY, level).apply {
 							setPos(sx, sy, sz)
 							launch(
@@ -319,26 +326,34 @@ class TacticalRemoteItem(properties: Properties) : Item(properties) {
 			}
 			if (flying.isEmpty()) return false
 			// Keep the bomb's path and the blast area ticking until the blast is over (HOLD_CHUNKS sized).
-			val holdChunks = LinkedHashSet(StrikeTargeting.chunkPath(pathX, pathZ, target.x, target.z))
-			val baseHold = BlastMath.holdArea(Int3(bx, target.y.toInt(), bz), emptyList(), state.effectiveYield().toLong())
-			holdChunks.addAll(baseHold)
-			if (entry.deliveryType == DeliveryType.DIVE) {
+			var diveStartX = pathX
+			var diveStartZ = pathZ
+			val diveAimChunks = if (entry.deliveryType == DeliveryType.DIVE) {
 				val count = StrikeFormation.sanitize(state.formation)
-				val dispersionRadius = DiveBombDelivery.formationDispersionRadius(count)
-				val extraMargin = ceil(dispersionRadius / 16.0).toInt()
-				val tcx = bx shr 4
-				val tcz = bz shr 4
-				val baseR = baseHold.maxOfOrNull { max(abs(it.x - tcx), abs(it.z - tcz)) } ?: 1
-				val totalR = baseR + extraMargin
-				for (dx in -totalR..totalR) {
-					for (dz in -totalR..totalR) {
-						if (dx * dx + dz * dz <= totalR * totalR) {
-							holdChunks.add(Int2(tcx + dx, tcz + dz))
-						}
-					}
+				val lead = DiveBombDelivery.divePlan(target.x, target.y, target.z, hx, hz, level.maxY.toDouble())
+				diveStartX = lead.diveStartX
+				diveStartZ = lead.diveStartZ
+				val chunks = LinkedHashSet<Int2>()
+				for (i in 0 until count) {
+					val off = DiveBombDelivery.formationAimOffset(i, count)
+					val aimX = target.x + hx * off.fwd - hz * off.right
+					val aimZ = target.z + hz * off.fwd + hx * off.right
+					chunks.add(Int2(floor(aimX).toInt() shr 4, floor(aimZ).toInt() shr 4))
 				}
+				chunks
+			} else {
+				emptySet()
 			}
-			val hold = StrikeChunkHolds.hold(level, holdChunks.toList(), player.uuid, flying)
+			val hold = BlastPerfProfiler.measureAuto(BlastPerfProfiler.Stage.TICKETS) {
+				val holdChunks = if (entry.deliveryType == DeliveryType.DIVE) {
+					LinkedHashSet(StrikeTargeting.chunkPath(diveStartX, diveStartZ, target.x, target.z, pad = 0))
+				} else {
+					LinkedHashSet(StrikeTargeting.chunkPath(pathX, pathZ, target.x, target.z))
+				}
+				holdChunks.addAll(BlastMath.holdArea(Int3(bx, target.y.toInt(), bz), emptyList(), state.effectiveYield().toLong()))
+				holdChunks.addAll(diveAimChunks)
+				StrikeChunkHolds.hold(level, holdChunks.toList(), player.uuid, flying)
+			}
 			if (state.cinematic) {
 				val burst = if (entry.detonationMode == DetonationMode.AIRBURST) {
 					entry.effectiveBurstHeight(target.y, level.maxY.toDouble())

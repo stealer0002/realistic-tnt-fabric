@@ -3,6 +3,7 @@ package dev.realistictnt
 import dev.realistictnt.core.BlastConfig
 import dev.realistictnt.core.BlastConstants
 import dev.realistictnt.core.BlastMath
+import dev.realistictnt.core.BlastPerfProfiler
 import dev.realistictnt.core.BlastState
 import dev.realistictnt.core.TsunamiMath
 import net.minecraft.core.BlockPos
@@ -112,11 +113,11 @@ object TsunamiEngine {
 	private val waves: MutableList<WaveState> = mutableListOf()
 	private var nextWaveId: Int = 1
 
-	fun trySpawnFromBlast(level: ServerLevel, blast: BlastState) {
+	fun trySpawnFromBlast(level: ServerLevel, blast: BlastState) = BlastPerfProfiler.measureAuto(BlastPerfProfiler.Stage.TSUNAMI) {
 		val tuning = BlastConfig.get()
-		if (!tuning.tsunami) return
-		if (blast.yieldTnt < tuning.tsunamiMinYield) return
-		if (waves.size >= BlastConstants.TSUNAMI_MAX_ACTIVE) return
+		if (!tuning.tsunami) return@measureAuto
+		if (blast.yieldTnt < tuning.tsunamiMinYield) return@measureAuto
+		if (waves.size >= BlastConstants.TSUNAMI_MAX_ACTIVE) return@measureAuto
 
 		val sectors = BlastConstants.TSUNAMI_SECTORS
 		val waterWeights = DoubleArray(sectors)
@@ -141,6 +142,9 @@ object TsunamiEngine {
 				val sx = floor(blast.center[0] + dirX * r).toInt()
 				val sz = floor(blast.center[2] + dirZ * r).toInt()
 				val chunk = level.chunkSource.getChunkNow(sx shr 4, sz shr 4) ?: continue
+				val lx = sx and 15
+				val lz = sz and 15
+				if (chunk.getHeight(Heightmap.Types.WORLD_SURFACE, lx, lz) <= chunk.getHeight(Heightmap.Types.OCEAN_FLOOR, lx, lz)) continue
 				val topY = findWaterSurfaceY(level, chunk, sx, sz, pos) ?: continue
 
 				var depth = 1
@@ -168,14 +172,14 @@ object TsunamiEngine {
 			}
 		}
 
-		if (deepHits < 8 || seaHistogram.isEmpty()) return
+		if (deepHits < 8 || seaHistogram.isEmpty()) return@measureAuto
 
 		val seaLevel = seaHistogram.entries.maxWithOrNull(
 			compareBy<Map.Entry<Int, Int>> { it.value }.thenBy { it.key },
-		)?.key ?: return
+		)?.key ?: return@measureAuto
 
 		val sectorEnergies = TsunamiMath.seedSectorEnergies(waterWeights, maxSectorWeight = sampleSteps.toDouble())
-		if (sectorEnergies.none { it > 0.05 }) return
+		if (sectorEnergies.none { it > 0.05 }) return@measureAuto
 
 		val startRadius = max(5.0, craterR * 1.05)
 		val sectorHeightCaps = computeSectorHeightCaps(depthSum, depthHits, tuning.tsunamiMaxHeight)
@@ -258,16 +262,16 @@ object TsunamiEngine {
 	 * Nearby charges that chain-detonate join the first blast (BlastMath.joins). The wave must follow
 	 * the merged yield like the crater does: spawn it if the first contributor was too small, or grow it.
 	 */
-	fun onBlastMerged(level: ServerLevel, blast: BlastState) {
+	fun onBlastMerged(level: ServerLevel, blast: BlastState) = BlastPerfProfiler.measureAuto(BlastPerfProfiler.Stage.TSUNAMI) {
 		val tuning = BlastConfig.get()
-		if (!tuning.tsunami) return
+		if (!tuning.tsunami) return@measureAuto
 		val dim = WorldOps.dimensionId(level)
 		val wave = waves.firstOrNull { it.dimension == dim && it.sourceBlastId == blast.id }
 		if (wave == null) {
 			trySpawnFromBlast(level, blast)
-			return
+			return@measureAuto
 		}
-		if (blast.yieldTnt <= wave.yieldTnt) return
+		if (blast.yieldTnt <= wave.yieldTnt) return@measureAuto
 		// Restarting from the larger crater: take down what the smaller wave raised so far, and give the
 		// bigger wave back the full energy of every sector (the small one had worn some down over land).
 		drainActive(level, wave, toSettle = false)
@@ -351,6 +355,12 @@ object TsunamiEngine {
 		for (s in 0 until n) {
 			sectorWaterStartR[s] = resolved[s]
 		}
+	}
+
+	fun hasPendingWork(level: ServerLevel): Boolean {
+		if (waves.isEmpty() && censusLater.isEmpty()) return false
+		val dim = WorldOps.dimensionId(level)
+		return waves.any { it.dimension == dim } || censusLater.any { it.first.dimension == dim }
 	}
 
 	fun onLevelTick(level: ServerLevel, deadlineNs: Long = System.nanoTime() + BlastConstants.TOTAL_MOD_TICK_BUDGET_NS) {

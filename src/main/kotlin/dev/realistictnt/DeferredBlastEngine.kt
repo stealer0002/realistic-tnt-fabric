@@ -1,22 +1,27 @@
 package dev.realistictnt
 
 import dev.realistictnt.core.BlastConfig
-import dev.realistictnt.core.BlastConstants
 import dev.realistictnt.core.BlastMath
+import dev.realistictnt.core.BlastPerfProfiler
 import dev.realistictnt.core.BlastState
 import dev.realistictnt.core.DeferredBlastMath
+import dev.realistictnt.core.GlobalBlastBudget
 import net.minecraft.network.protocol.game.ClientboundLevelChunkWithLightPacket
 import net.minecraft.server.level.ServerLevel
 import net.minecraft.server.level.ServerPlayer
 import net.minecraft.world.level.ChunkPos
 import net.minecraft.world.level.chunk.LevelChunk
+import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.hypot
+import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.sqrt
 
 object DeferredBlastEngine {
 	private val queues: MutableMap<String, MutableList<Long>> = HashMap()
 	private val queuedSets: MutableMap<String, MutableSet<Long>> = HashMap()
+	private val scanCursors: MutableMap<String, Int> = HashMap()
 
 	fun enqueue(dimension: String, chunkKey: Long) {
 		val seen = queuedSets.getOrPut(dimension) { HashSet() }
@@ -94,10 +99,10 @@ object DeferredBlastEngine {
 		return chosen
 	}
 
-	fun onChunkLoad(level: ServerLevel, chunk: LevelChunk) {
-		if (!BlastConfig.get().deferredChunks) return
+	fun onChunkLoad(level: ServerLevel, chunk: LevelChunk) = BlastPerfProfiler.measureAuto(BlastPerfProfiler.Stage.DEFERRED) {
+		if (!BlastConfig.get().deferredChunks) return@measureAuto
 		val data = DeferredBlastData.get(level)
-		if (data.records.isEmpty()) return
+		if (data.records.isEmpty()) return@measureAuto
 
 		if (chunkNeedsWork(chunk, data.records)) {
 			enqueue(WorldOps.dimensionId(level), chunk.pos.pack())
@@ -112,26 +117,43 @@ object DeferredBlastEngine {
 		newProgress: Double,
 		passStart: Double,
 		passEnd: Double,
-	) {
-		if (!BlastConfig.get().deferredChunks || blast.deferredUid <= 0L) return
-		if (newProgress <= prevProgress) return
+	) = BlastPerfProfiler.measureAuto(BlastPerfProfiler.Stage.DEFERRED) {
+		if (!BlastConfig.get().deferredChunks || blast.deferredUid <= 0L) return@measureAuto
+		if (newProgress <= prevProgress) return@measureAuto
 		DeferredBlastData.get(level).noteLiveProgress(blast.deferredUid, passBit, newProgress)
 
 		val centerX = blast.center[0]
 		val centerZ = blast.center[2]
 		val minCx = floor((centerX - newProgress) / 16.0).toInt()
 		val maxCx = floor((centerX + newProgress) / 16.0).toInt()
-		val minCz = floor((centerZ - newProgress) / 16.0).toInt()
-		val maxCz = floor((centerZ + newProgress) / 16.0).toInt()
 		val dim = WorldOps.dimensionId(level)
-		val innerHalf = kotlin.math.max(0.0, prevProgress - 24.0) * 0.7071
-		val skipMinCz = floor((centerZ - innerHalf) / 16.0).toInt()
-		val skipMaxCz = floor((centerZ + innerHalf) / 16.0).toInt()
+		val skipInner = prevProgress > passStart
+		val prev2 = prevProgress * prevProgress
+		val new2 = newProgress * newProgress
 
 		for (cx in minCx..maxCx) {
-			val skipCol = innerHalf > 0.0 && kotlin.math.abs((cx shl 4) + 8.0 - centerX) < innerHalf
+			val chunkMinX = (cx shl 4).toDouble()
+			val chunkMaxX = chunkMinX + 16.0
+			val nearX = centerX.coerceIn(chunkMinX, chunkMaxX)
+			val ndx = centerX - nearX
+			val ndx2 = ndx * ndx
+			if (ndx2 > new2) continue
+			val dzOuter = sqrt(new2 - ndx2)
+			val minCz = floor((centerZ - dzOuter) / 16.0).toInt()
+			val maxCz = floor((centerZ + dzOuter) / 16.0).toInt()
+
+			val fdx = max(centerX - chunkMinX, chunkMaxX - centerX)
+			val fdx2 = fdx * fdx
+			var skipCzLo = Int.MAX_VALUE
+			var skipCzHi = Int.MIN_VALUE
+			if (skipInner && fdx2 < prev2) {
+				val dzInner = sqrt(prev2 - fdx2)
+				skipCzLo = ceil((centerZ - dzInner) / 16.0).toInt()
+				skipCzHi = floor((centerZ + dzInner) / 16.0).toInt() - 1
+			}
+
 			for (cz in minCz..maxCz) {
-				if (skipCol && cz in skipMinCz..skipMaxCz) continue
+				if (cz in skipCzLo..skipCzHi) continue
 				val (minDist, maxDist) = DeferredBlastMath.chunkDistanceBounds(centerX, centerZ, cx, cz)
 				if (maxDist < prevProgress || minDist > newProgress || minDist > passEnd || maxDist < passStart) {
 					continue
@@ -157,8 +179,8 @@ object DeferredBlastEngine {
 		}
 	}
 
-	fun onLevelTick(level: ServerLevel, budgetNs: Long = BlastConstants.DEFERRED_TICK_BUDGET_NS) {
-		if (!BlastConfig.get().deferredChunks) return
+	fun onLevelTick(level: ServerLevel, deadlineNs: Long) {
+		if (!BlastConfig.get().deferredChunks || System.nanoTime() >= deadlineNs) return
 		val dim = WorldOps.dimensionId(level)
 		val data = DeferredBlastData.get(level)
 		if (data.records.isEmpty()) {
@@ -168,42 +190,53 @@ object DeferredBlastEngine {
 		}
 
 		val players = level.players()
-		if (players.isNotEmpty() && level.gameTime % BlastConstants.DEFERRED_SCAN_INTERVAL_TICKS == 0L) {
+		if (players.isNotEmpty() && System.nanoTime() < deadlineNs) {
 			val seenNow = queuedSets.getOrPut(dim) { HashSet() }
 			val scanRadius = (level.server.playerList.viewDistance + 2).coerceIn(4, 32)
+			val side = scanRadius * 2 + 1
+			val totalCells = side * side
 			val rangeSlack = (scanRadius + 2) * 16.0
+			var scanned = 0
+			var cursor = (scanCursors[dim] ?: 0).coerceIn(0, totalCells - 1)
 			for (player in players) {
-				val anyNearby = data.records.any { r ->
+				if (scanned >= GlobalBlastBudget.DEFAULT_DEFERRED_SCAN_CHUNKS_PER_TICK || System.nanoTime() >= deadlineNs) break
+				val nearbyRecords = data.records.filter { r ->
 					hypot(player.x - r.cx, player.z - r.cz) <= r.maxReach() + rangeSlack
 				}
-				if (!anyNearby) continue
+				if (nearbyRecords.isEmpty()) continue
 				val pcx = floor(player.x).toInt() shr 4
 				val pcz = floor(player.z).toInt() shr 4
-				for (dx in -scanRadius..scanRadius) {
-					for (dz in -scanRadius..scanRadius) {
-						val cx = pcx + dx
-						val cz = pcz + dz
-						val chunkKey = ChunkPos.pack(cx, cz)
-						if (chunkKey in seenNow) continue
-						val chunk = level.chunkSource.getChunkNow(cx, cz) ?: continue
-						if (chunkNeedsWork(chunk, data.records)) {
-							enqueue(dim, chunkKey)
-						}
+				while (scanned < GlobalBlastBudget.DEFAULT_DEFERRED_SCAN_CHUNKS_PER_TICK && System.nanoTime() < deadlineNs) {
+					val dx = (cursor % side) - scanRadius
+					val dz = (cursor / side) - scanRadius
+					cursor = (cursor + 1) % totalCells
+					scanned++
+					val cx = pcx + dx
+					val cz = pcz + dz
+					val chunkKey = ChunkPos.pack(cx, cz)
+					if (chunkKey in seenNow) continue
+					val chunk = level.chunkSource.getChunkNow(cx, cz) ?: continue
+					if (chunkNeedsWork(chunk, nearbyRecords)) {
+						enqueue(dim, chunkKey)
 					}
 				}
 			}
+			scanCursors[dim] = cursor
 		}
 
 		val queue = queues[dim] ?: return
 		if (queue.isEmpty()) return
 		val seen = queuedSets[dim] ?: return
 
-		val effectiveBudgetNs = min(budgetNs, BlastConstants.DEFERRED_TICK_BUDGET_NS)
-		val startNs = System.nanoTime()
+		val maxChunks = if (BlastEngine.blasts.any { it.dimension == dim }) {
+			1
+		} else {
+			GlobalBlastBudget.DEFAULT_DEFERRED_CHUNKS_PER_TICK
+		}
 		val requeue = mutableListOf<Long>()
 		var processed = 0
-		while (processed < BlastConstants.DEFERRED_CHUNKS_PER_TICK && queue.isNotEmpty()) {
-			if (processed > 0 && (System.nanoTime() - startNs) >= effectiveBudgetNs) {
+		while (processed < maxChunks && queue.isNotEmpty()) {
+			if (System.nanoTime() >= deadlineNs) {
 				break
 			}
 			val chunkKey = popNext(queue, seen, players)
@@ -219,6 +252,10 @@ object DeferredBlastEngine {
 			var anyDirectCarved = false
 
 			for (record in data.records) {
+				if (System.nanoTime() >= deadlineNs) {
+					chunkWaitingOnLive = true
+					break
+				}
 				val (minDist, maxDist) = DeferredBlastMath.chunkDistanceBounds(record.cx, record.cz, cx, cz)
 				if (minDist > record.maxReach()) continue
 
@@ -287,28 +324,31 @@ object DeferredBlastEngine {
 				var liftCount = 0
 				var fireCount = 0
 
-				if (carveReady) {
+				if (carveReady && System.nanoTime() < deadlineNs) {
 					carvedCount = BlastDestruction.carveChunk(level, dim, chunk, record)
 					if (carvedCount > 0) {
 						anyDirectCarved = true
 					}
 					ranMask = ranMask or DeferredBlastMath.PASS_CARVE
 				}
-				if (scorchReady) {
+				if (scorchReady && System.nanoTime() < deadlineNs) {
 					BlastDestruction.scorchChunk(level, record, minX, minZ)
 					ranMask = ranMask or DeferredBlastMath.PASS_SCORCH
 				}
-				if (rimReady) {
+				if (rimReady && System.nanoTime() < deadlineNs) {
 					rimCount = BlastDestruction.rimChunk(level, record, minX, minZ)
 					ranMask = ranMask or DeferredBlastMath.PASS_RIM
 				}
-				if (liftReady) {
+				if (liftReady && System.nanoTime() < deadlineNs) {
 					liftCount = BlastDestruction.liftChunkDeferred(level, record, minX, minZ)
 					ranMask = ranMask or DeferredBlastMath.PASS_LIFT
 				}
-				if (igniteReady) {
-					fireCount = BlastDestruction.igniteChunk(level, record, minX, minZ)
-					ranMask = ranMask or DeferredBlastMath.PASS_IGNITE
+				if (igniteReady && System.nanoTime() < deadlineNs) {
+					val (lit, igniteCompleted) = BlastDestruction.igniteChunk(level, record, minX, minZ, deadlineNs)
+					fireCount = lit
+					if (igniteCompleted) {
+						ranMask = ranMask or DeferredBlastMath.PASS_IGNITE
+					}
 				}
 
 				if (ranMask != 0) {
@@ -353,10 +393,12 @@ object DeferredBlastEngine {
 		val dim = WorldOps.dimensionId(level)
 		queues.remove(dim)
 		queuedSets.remove(dim)
+		scanCursors.remove(dim)
 	}
 
 	fun onServerStopping() {
 		queues.clear()
 		queuedSets.clear()
+		scanCursors.clear()
 	}
 }

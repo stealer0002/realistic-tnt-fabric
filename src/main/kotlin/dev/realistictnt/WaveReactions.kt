@@ -53,7 +53,15 @@ object WaveReactions {
 
 	private val reactedEntities = HashMap<Long, MutableSet<Int>>()
 
-	fun advance(level: ServerLevel, blast: BlastState, previousFront: Double, front: Double, followedTnt: Set<Int>) {
+	fun advance(
+		level: ServerLevel,
+		blast: BlastState,
+		previousFront: Double,
+		front: Double,
+		followedTnt: Set<Int>,
+		deadlineNs: Long = Long.MAX_VALUE,
+	) {
+		if (System.nanoTime() >= deadlineNs) return
 		val interval = crossingInterval(previousFront, front) ?: return
 		val sweep = Sweep(interval.first, interval.second, shellSections(level, blast.center, interval.first, interval.second))
 		var paletteChecks = 0
@@ -69,7 +77,8 @@ object WaveReactions {
 		} else {
 			blockScan@ while (sweep.blockSection < sweep.sections.size &&
 				paletteChecks < SECTION_PALETTE_CHECKS_PER_TICK &&
-				blockChecks < BLOCK_STATE_CHECKS_PER_TICK && blocksLit < TNT_BLOCKS_PER_TICK) {
+				blockChecks < BLOCK_STATE_CHECKS_PER_TICK && blocksLit < TNT_BLOCKS_PER_TICK &&
+				System.nanoTime() < deadlineNs) {
 				val target = sweep.sections[sweep.blockSection]
 				val chunk = loadedChunk(level, sweep, target)
 				if (chunk == null) {
@@ -116,7 +125,8 @@ object WaveReactions {
 
 		val entityGetter = (level as ServerLevelEntityManagerAccessor).getRealisticTntEntityManager().getEntityGetter()
 		while (sweep.entitySection < sweep.sections.size && entityQueries + 3 <= ENTITY_TYPE_QUERIES_PER_TICK &&
-			entityChecks < ENTITY_CHECKS_PER_TICK && entityReactions < ENTITY_REACTIONS_PER_TICK) {
+			entityChecks < ENTITY_CHECKS_PER_TICK && entityReactions < ENTITY_REACTIONS_PER_TICK &&
+			System.nanoTime() < deadlineNs) {
 			val target = sweep.sections[sweep.entitySection]
 			val chunk = loadedChunk(level, sweep, target)
 			if (chunk == null || section(chunk, target) == null) {

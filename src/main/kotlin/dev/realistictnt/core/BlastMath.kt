@@ -133,6 +133,9 @@ data class BlastState(
 	var profile: BlastProfile = BlastProfile.STANDARD,
 	/** Active inward suction pulls for thermobaric blasts. */
 	val suctions: MutableList<SuctionTarget> = mutableListOf(),
+	/** Resumable chunk cursor inside the current [glassReached]..glassTo shell. */
+	@Transient var glassScanCursor: Int = 0,
+	@Transient var glassScanTarget: Double = -1.0,
 ) {
 	fun origin(): DoubleArray {
 		val y = ground ?: (center[1] - size.toDouble() * 0.45)

@@ -1,6 +1,7 @@
 package dev.realistictnt.client.holo
 
 import dev.realistictnt.RealisticTnt
+import dev.realistictnt.client.ClientPerfProfiler
 import dev.realistictnt.core.ExploredMapCache
 import net.minecraft.client.Minecraft
 import net.minecraft.client.multiplayer.ClientLevel
@@ -20,11 +21,19 @@ import java.nio.file.Path
  * Sampling on unload keeps craters and other changes made while the chunk was loaded.
  */
 object ExploredMap {
+	private const val MAX_CHUNKS_PER_TICK = 8
+
 	var cache: ExploredMapCache = ExploredMapCache()
 		private set
 	private var file: Path? = null
 	private var savedRevision: Long = 0L
 	private var lastLevel: ClientLevel? = null
+
+	private val scratchHeights = IntArray(ExploredMapCache.CHUNK_BYTES)
+	private val scratchColors = ByteArray(ExploredMapCache.CHUNK_BYTES)
+	private val pendingChunks = ArrayDeque<Long>()
+	private val pendingSet = HashSet<Long>()
+	private var pendingLevel: ClientLevel? = null
 
 	/** World + dimension of the open cache, e.g. "New_World/minecraft_overworld". */
 	val key: String get() = file?.let { "${it.parent.fileName}/${it.fileName}" } ?: ""
@@ -45,24 +54,100 @@ object ExploredMap {
 	}
 
 	fun disconnect() {
+		clearPending()
 		save()
 		lastLevel = null
 		file = null
 		cache = ExploredMapCache()
 	}
 
-	fun onChunkLoad(level: ClientLevel, chunk: LevelChunk) = sample(level, chunk)
+	fun onLevelChange() {
+		clearPending()
+	}
 
-	fun onChunkUnload(level: ClientLevel, chunk: LevelChunk) = sample(level, chunk)
+	fun onChunkLoad(level: ClientLevel, chunk: LevelChunk) {
+		if (level !== Minecraft.getInstance().level) return
+		enqueueChunk(level, chunk.pos.x, chunk.pos.z)
+	}
+
+	fun onChunkUnload(level: ClientLevel, chunk: LevelChunk) {
+		val t0 = System.nanoTime()
+		try {
+			val k = ExploredMapCache.key(chunk.pos.x, chunk.pos.z)
+			pendingSet.remove(k)
+			sample(level, chunk)
+		} finally {
+			ClientPerfProfiler.recordExploredMapNs(System.nanoTime() - t0)
+		}
+	}
 
 	/** Re-samples the loaded chunks within [radius] chunks of the player, so recent changes show. */
 	fun refreshAround(level: ClientLevel, chunkX: Int, chunkZ: Int, radius: Int) {
-		for (dx in -radius..radius) {
-			for (dz in -radius..radius) {
-				val chunk = level.chunkSource.getChunk(chunkX + dx, chunkZ + dz, ChunkStatus.FULL, false)
+		if (level !== Minecraft.getInstance().level) return
+		val t0 = System.nanoTime()
+		try {
+			if (radius <= 0) {
+				val chunk = level.chunkSource.getChunk(chunkX, chunkZ, ChunkStatus.FULL, false)
 				if (chunk != null) sample(level, chunk)
+				return
+			}
+			for (dx in -radius..radius) {
+				for (dz in -radius..radius) {
+					enqueueChunk(level, chunkX + dx, chunkZ + dz)
+				}
+			}
+			drainQueue(level, MAX_CHUNKS_PER_TICK)
+		} finally {
+			ClientPerfProfiler.recordExploredMapNs(System.nanoTime() - t0)
+		}
+	}
+
+	/** Drains up to [MAX_CHUNKS_PER_TICK] queued chunk-map samples so mass chunk loads never stall frames. */
+	fun onClientTick(client: Minecraft) {
+		val level = client.level ?: return
+		if (pendingChunks.isEmpty()) return
+		if (pendingLevel !== level) {
+			clearPending()
+			return
+		}
+		val t0 = System.nanoTime()
+		try {
+			drainQueue(level, MAX_CHUNKS_PER_TICK)
+		} finally {
+			ClientPerfProfiler.recordExploredMapNs(System.nanoTime() - t0)
+		}
+	}
+
+	private fun enqueueChunk(level: ClientLevel, chunkX: Int, chunkZ: Int) {
+		if (pendingLevel !== level) {
+			clearPending()
+			pendingLevel = level
+		}
+		val k = ExploredMapCache.key(chunkX, chunkZ)
+		if (pendingSet.add(k)) {
+			pendingChunks.addLast(k)
+		}
+	}
+
+	private fun drainQueue(level: ClientLevel, budget: Int) {
+		var processed = 0
+		while (processed < budget && pendingChunks.isNotEmpty()) {
+			val k = pendingChunks.removeFirst()
+			if (!pendingSet.remove(k)) continue
+			val cx = (k and 0xFFFFFFFFL).toInt()
+			val cz = (k ushr 32).toInt()
+			val chunk = level.chunkSource.getChunk(cx, cz, ChunkStatus.FULL, false)
+			if (chunk != null) {
+				sample(level, chunk)
+				processed++
 			}
 		}
+	}
+
+	private fun clearPending() {
+		pendingChunks.clear()
+		pendingSet.clear()
+		pendingLevel = null
 	}
 
 	private fun sample(level: ClientLevel, chunk: LevelChunk) {
@@ -71,8 +156,9 @@ object ExploredMap {
 		val target = forLevel(level)
 		val baseX = chunk.pos.minBlockX
 		val baseZ = chunk.pos.minBlockZ
-		val heights = IntArray(ExploredMapCache.CHUNK_BYTES)
-		val colors = ByteArray(ExploredMapCache.CHUNK_BYTES)
+		val heights = scratchHeights
+		val colors = scratchColors
+		colors.fill(0)
 		val pos = BlockPos.MutableBlockPos()
 
 		for (z in 0 until 16) {

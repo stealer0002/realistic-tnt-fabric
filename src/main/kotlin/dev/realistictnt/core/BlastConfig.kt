@@ -19,6 +19,7 @@ data class Tuning(
 	val tntDistortion: Float = BlastConstants.DEFAULT_TNT_DISTORTION,
 	val tntDetail: Int = BlastConstants.DEFAULT_TNT_DETAIL,
 	val deferredChunks: Boolean = BlastConstants.DEFAULT_DEFERRED_CHUNKS,
+	val tickBudgetMs: Int = BlastConstants.DEFAULT_TICK_BUDGET_MS,
 	val debrisPercent: Int = BlastConstants.DEBRIS_PERCENT.toInt(),
 	val liftThrows: Int = BlastConstants.LIFT_THROWS,
 	val maxThrowSpeed: Double = BlastConstants.DEFAULT_MAX_THROW_SPEED,
@@ -118,6 +119,7 @@ object BlastConfig {
 			"Performance" to listOf(
 				Setting("DEFERRED_CHUNKS", d.deferredChunks, "finish craters in chunks that load later"),
 				Setting("HOLD_CHUNKS", d.holdChunks, "chunk radius kept loaded around a lit blast, 1 to 32"),
+				Setting("TICK_BUDGET_MS", d.tickBudgetMs, "max server ms per tick shared across all blasts, 2 to 100"),
 			),
 			"Scale limits" to listOf(
 				Setting("CRATER_MAX_RADIUS", d.craterMaxRadius, "crater radius cap in blocks, 16 to 512"),
@@ -185,6 +187,7 @@ object BlastConfig {
 		"TNT_DISTORTION" -> value.toFloatOrNull()?.takeIf { it.isFinite() && it in 0.0f..2.0f }?.let { config.copy(tntDistortion = it) }
 		"TNT_DETAIL" -> value.toIntOrNull()?.takeIf { it in 0..2 }?.let { config.copy(tntDetail = it) }
 		"DEFERRED_CHUNKS" -> value.toBooleanStrictOrNull()?.let { config.copy(deferredChunks = it) }
+		"TICK_BUDGET_MS" -> value.toIntOrNull()?.takeIf { it in BlastConstants.MIN_TICK_BUDGET_MS..BlastConstants.MAX_TICK_BUDGET_MS }?.let { config.copy(tickBudgetMs = it) }
 		"DEBRIS_PERCENT" -> value.toIntOrNull()?.takeIf { it in 0..100 }?.let { config.copy(debrisPercent = it) }
 		"LIFT_THROWS" -> value.toIntOrNull()?.takeIf { it >= 0 }?.let { config.copy(liftThrows = it) }
 		"MAX_THROW_SPEED" -> value.toDoubleOrNull()?.takeIf { it.isFinite() && it > 0.0 && it <= 3.9 }?.let { config.copy(maxThrowSpeed = it) }

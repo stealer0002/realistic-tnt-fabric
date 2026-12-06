@@ -1,6 +1,7 @@
 package dev.realistictnt.client.mixin;
 
 import dev.realistictnt.client.CinematicClient;
+import dev.realistictnt.client.ClientPerfProfiler;
 import dev.realistictnt.client.ShockwaveRenderer;
 import net.minecraft.client.renderer.GameRenderer;
 import net.minecraft.client.renderer.state.GameRenderState;
@@ -20,6 +21,16 @@ public class GameRendererMixin {
 
 	@Unique
 	private final Matrix4f realisticTnt$lastLevelProj = new Matrix4f();
+
+	@Inject(method = "render", at = @At("HEAD"))
+	private void realisticTnt$onFrameStart(CallbackInfo ci) {
+		ClientPerfProfiler.onFrameStart();
+	}
+
+	@Inject(method = "render", at = @At("RETURN"))
+	private void realisticTnt$onFrameEnd(CallbackInfo ci) {
+		ClientPerfProfiler.onFrameEnd();
+	}
 
 	@ModifyArg(
 		method = "renderLevel",

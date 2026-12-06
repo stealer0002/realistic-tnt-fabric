@@ -46,33 +46,73 @@ data class DeferredBlastRecord(
 		return if (missed != null && !missed.isNaN()) missed else liveDone[idx]
 	}
 
-	fun centerArray(): DoubleArray = doubleArrayOf(cx, cy, cz)
+	@Transient
+	private var cachedBaseTuning: Tuning? = null
+	@Transient
+	private var cachedTuning: Tuning? = null
+	@Transient
+	private var cachedRadius: Double = 0.0
+	@Transient
+	private var cachedLiftTo: Double = 0.0
+	@Transient
+	private var cachedFireTo: Double = 0.0
+	@Transient
+	private var cachedMaxReach: Double = 0.0
 
-	fun radius(): Double = BlastMath.craterRadius(yieldTnt, tuning(), profile)
-
-	fun tuning(): Tuning = BlastConfig.get().copy(
-		liftYield = liftYield,
-		breaksAt = if (breaksAt.size == 4) breaksAt else BlastConstants.DEFAULT_BREAKS_AT,
-		scorch = scorch,
-		fire = fire,
-	)
-
-	fun liftTo(): Double = BlastMath.liftsTo(yieldTnt, size, tuning())
-
-	fun fireTo(): Double = BlastMath.firesTo(yieldTnt, size, tuning(), profile)
-
-	fun maxReach(): Double {
-		val t = tuning()
-		return DeferredBlastMath.maxReach(
-			radius = BlastMath.craterRadius(yieldTnt, t, profile),
+	private fun ensureCache() {
+		val currentBase = BlastConfig.get()
+		if (cachedBaseTuning === currentBase) return
+		val t = currentBase.copy(
+			liftYield = liftYield,
+			breaksAt = if (breaksAt.size == 4) breaksAt else BlastConstants.DEFAULT_BREAKS_AT,
+			scorch = scorch,
+			fire = fire,
+		)
+		val r = BlastMath.craterRadius(yieldTnt, t, profile)
+		val lt = BlastMath.liftsTo(yieldTnt, size, t)
+		val ft = BlastMath.firesTo(yieldTnt, size, t, profile)
+		cachedTuning = t
+		cachedRadius = r
+		cachedLiftTo = lt
+		cachedFireTo = ft
+		cachedMaxReach = DeferredBlastMath.maxReach(
+			radius = r,
 			yieldTnt = yieldTnt,
 			scorch = scorch,
 			fire = fire,
 			liftYield = liftYield,
-			liftTo = liftTo(),
-			fireTo = fireTo(),
+			liftTo = lt,
+			fireTo = ft,
 			tuning = t,
 		)
+		cachedBaseTuning = currentBase
+	}
+
+	fun centerArray(): DoubleArray = doubleArrayOf(cx, cy, cz)
+
+	fun radius(): Double {
+		ensureCache()
+		return cachedRadius
+	}
+
+	fun tuning(): Tuning {
+		ensureCache()
+		return cachedTuning!!
+	}
+
+	fun liftTo(): Double {
+		ensureCache()
+		return cachedLiftTo
+	}
+
+	fun fireTo(): Double {
+		ensureCache()
+		return cachedFireTo
+	}
+
+	fun maxReach(): Double {
+		ensureCache()
+		return cachedMaxReach
 	}
 
 	companion object {

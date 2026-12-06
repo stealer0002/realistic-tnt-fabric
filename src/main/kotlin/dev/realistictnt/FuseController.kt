@@ -3,6 +3,7 @@ package dev.realistictnt
 import dev.realistictnt.core.BlastConfig
 import dev.realistictnt.core.BlastConstants
 import dev.realistictnt.core.BlastMath
+import dev.realistictnt.core.BlastPerfProfiler
 import dev.realistictnt.core.FuseState
 import dev.realistictnt.core.Int2
 import dev.realistictnt.core.Int3
@@ -75,15 +76,17 @@ object FuseController {
 	}
 
 	fun onEntityLoad(entity: Entity, level: ServerLevel) {
-		if (suppressEntityLoad || entity !is PrimedTnt) return
-		if (fuses.any { it.entityId == entity.id }) return
-		val worth = entity.getAttached(ModAttachments.WORTH) ?: 1L
-		val cell = Int3(
-			floor(entity.x).toInt(),
-			floor(entity.y).toInt(),
-			floor(entity.z).toInt()
-		)
-		followLitInner(level, cell, worth, fixedFuse = null, entityId = entity.id)
+		BlastPerfProfiler.measureAuto(BlastPerfProfiler.Stage.FUSES) {
+			if (suppressEntityLoad || entity !is PrimedTnt) return@measureAuto
+			if (fuses.any { it.entityId == entity.id }) return@measureAuto
+			val worth = entity.getAttached(ModAttachments.WORTH) ?: 1L
+			val cell = Int3(
+				floor(entity.x).toInt(),
+				floor(entity.y).toInt(),
+				floor(entity.z).toInt()
+			)
+			followLitInner(level, cell, worth, fixedFuse = null, entityId = entity.id)
+		}
 	}
 
 	fun followLitFixed(
@@ -386,7 +389,7 @@ object FuseController {
 		}
 	}
 
-	private fun holdChunk(level: ServerLevel, dimension: String, chunk: Int2, on: Boolean) {
+	private fun holdChunk(level: ServerLevel, dimension: String, chunk: Int2, on: Boolean) = BlastPerfProfiler.measureAuto(BlastPerfProfiler.Stage.TICKETS) {
 		val counts = chunkRefCounts.getOrPut(dimension) { HashMap() }
 		val prev = counts[chunk] ?: 0
 		if (on) {

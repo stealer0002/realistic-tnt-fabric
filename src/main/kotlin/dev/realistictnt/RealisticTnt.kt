@@ -1,7 +1,8 @@
 package dev.realistictnt
 
 import dev.realistictnt.core.BlastConfig
-import dev.realistictnt.core.BlastConstants
+import dev.realistictnt.core.BlastPerfProfiler
+import dev.realistictnt.core.GlobalBlastBudget
 import net.fabricmc.api.ModInitializer
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback
 import net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents
@@ -35,9 +36,6 @@ object RealisticTnt : ModInitializer {
 		ServerEntityEvents.ENTITY_LOAD.register { entity, level ->
 			FuseController.onEntityLoad(entity, level)
 		}
-		ServerChunkEvents.CHUNK_LOAD.register { level, chunk, _ ->
-			DeferredBlastEngine.onChunkLoad(level, chunk)
-		}
 		ServerChunkEvents.CHUNK_UNLOAD.register { level, chunk ->
 			BlastEngine.onChunkUnload(level, chunk)
 			TsunamiEngine.onChunkUnload(level, chunk)
@@ -51,17 +49,37 @@ object RealisticTnt : ModInitializer {
 			BlastEngine.allowDamage(entity, source)
 		}
 		ServerTickEvents.END_LEVEL_TICK.register { level ->
-			val deadlineNs = System.nanoTime() + BlastConstants.TOTAL_MOD_TICK_BUDGET_NS
-			FuseController.onLevelTick(level)
-			StrikeChunkHolds.onLevelTick(level)
-			BlastEngine.onLevelTick(level, deadlineNs)
-			CinematicSessions.onLevelTick(level)
-			TsunamiEngine.onLevelTick(level, kotlin.math.max(deadlineNs, System.nanoTime() + 3_000_000L))
-			val relightRem = (deadlineNs - System.nanoTime()).coerceIn(1_000_000L, 3_000_000L)
-			ChunkRelightQueue.tick(level, relightRem)
-			val deferredRem = deadlineNs - System.nanoTime()
-			if (deferredRem > 1_500_000L) {
-				DeferredBlastEngine.onLevelTick(level, deferredRem)
+			BlastPerfProfiler.beginLevelTick()
+			val tickStartNs = System.nanoTime()
+			try {
+				val deadlineNs = GlobalBlastBudget.deadlineNs(tickStartNs, BlastConfig.get())
+				BlastPerfProfiler.measure(BlastPerfProfiler.Stage.FUSES) {
+					FuseController.onLevelTick(level)
+				}
+				BlastPerfProfiler.measure(BlastPerfProfiler.Stage.HOLDS) {
+					StrikeChunkHolds.onLevelTick(level)
+				}
+				BlastEngine.onLevelTick(level, deadlineNs)
+				BlastPerfProfiler.measure(BlastPerfProfiler.Stage.CINEMATIC) {
+					CinematicSessions.onLevelTick(level)
+				}
+				if (TsunamiEngine.hasPendingWork(level) && System.nanoTime() < deadlineNs) {
+					BlastPerfProfiler.measure(BlastPerfProfiler.Stage.TSUNAMI) {
+						TsunamiEngine.onLevelTick(level, deadlineNs)
+					}
+				}
+				if (System.nanoTime() < deadlineNs) {
+					BlastPerfProfiler.measure(BlastPerfProfiler.Stage.RELIGHT) {
+						ChunkRelightQueue.tick(level, deadlineNs)
+					}
+				}
+				if (System.nanoTime() < deadlineNs) {
+					BlastPerfProfiler.measure(BlastPerfProfiler.Stage.DEFERRED) {
+						DeferredBlastEngine.onLevelTick(level, deadlineNs)
+					}
+				}
+			} finally {
+				BlastPerfProfiler.endLevelTick(WorldOps.dimensionId(level), System.nanoTime() - tickStartNs)
 			}
 		}
 		ServerLevelEvents.UNLOAD.register { _, level ->

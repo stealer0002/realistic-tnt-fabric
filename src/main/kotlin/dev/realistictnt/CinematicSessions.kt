@@ -1,5 +1,6 @@
 package dev.realistictnt
 
+import dev.realistictnt.core.BlastPerfProfiler
 import dev.realistictnt.core.CineEndReason
 import dev.realistictnt.core.CinePlan
 import dev.realistictnt.core.CinematicTracker
@@ -50,7 +51,7 @@ object CinematicSessions {
 	fun viewChunks(player: ServerPlayer): Int =
 		minOf(player.level().server.playerList.viewDistance, player.requestedViewDistance()).coerceIn(2, 32)
 
-	fun start(player: ServerPlayer, level: ServerLevel, plan: CinePlan, hold: StrikeChunkHolds.Hold) {
+	fun start(player: ServerPlayer, level: ServerLevel, plan: CinePlan, hold: StrikeChunkHolds.Hold) = BlastPerfProfiler.measureAuto(BlastPerfProfiler.Stage.CINEMATIC) {
 		val had = tracker.isActive(player.uuid)
 		if (had) finish(player.uuid, CineEndReason.REPLACED)
 		tracker.start(player.uuid, plan)
@@ -66,9 +67,13 @@ object CinematicSessions {
 	}
 
 	/** Client asked to leave, or the caller knows the cinematic must stop. Safe to call without a session. */
-	fun end(player: ServerPlayer, reason: CineEndReason) = finish(player.uuid, reason)
+	fun end(player: ServerPlayer, reason: CineEndReason) = BlastPerfProfiler.measureAuto(BlastPerfProfiler.Stage.CINEMATIC) {
+		finish(player.uuid, reason)
+	}
 
-	fun onDisconnect(player: ServerPlayer) = finish(player.uuid, CineEndReason.DISCONNECT)
+	fun onDisconnect(player: ServerPlayer) = BlastPerfProfiler.measureAuto(BlastPerfProfiler.Stage.CINEMATIC) {
+		finish(player.uuid, CineEndReason.DISCONNECT)
+	}
 
 	fun onLevelUnload(level: ServerLevel) {
 		for (id in refs.filterValues { it.level === level }.keys.toList()) finish(id, CineEndReason.DIMENSION)
@@ -224,17 +229,17 @@ object CinematicSessions {
 		}
 	}
 
-	private fun moveTicket(ref: Ref, anchor: V3) {
+	private fun moveTicket(ref: Ref, anchor: V3) = BlastPerfProfiler.measureAuto(BlastPerfProfiler.Stage.TICKETS) {
 		val next = ChunkPos(floor(anchor.x).toInt() shr 4, floor(anchor.z).toInt() shr 4)
 		val prev = ref.ticketChunk
-		if (prev == next) return
+		if (prev == next) return@measureAuto
 		acquire(ref.level, next, ref.ticketRadius)
 		ref.ticketChunk = next
 		if (prev != null) release(ref.level, prev, ref.ticketRadius)
 	}
 
-	private fun releaseTicket(ref: Ref) {
-		val prev = ref.ticketChunk ?: return
+	private fun releaseTicket(ref: Ref) = BlastPerfProfiler.measureAuto(BlastPerfProfiler.Stage.TICKETS) {
+		val prev = ref.ticketChunk ?: return@measureAuto
 		ref.ticketChunk = null
 		release(ref.level, prev, ref.ticketRadius)
 	}

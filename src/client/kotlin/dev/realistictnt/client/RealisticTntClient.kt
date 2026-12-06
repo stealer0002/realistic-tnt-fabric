@@ -147,6 +147,7 @@ object RealisticTntClient : ClientModInitializer {
 			ClientBlastManager.onClientTick(client)
 			AutoShot.onClientTick(client)
 			CargoPlaneEffects.onClientTick(client)
+			ExploredMap.onClientTick(client)
 		}
 		ClientChunkEvents.CHUNK_LOAD.register { level, chunk -> ExploredMap.onChunkLoad(level, chunk) }
 		ClientChunkEvents.CHUNK_UNLOAD.register { level, chunk -> ExploredMap.onChunkUnload(level, chunk) }
@@ -162,6 +163,7 @@ object RealisticTntClient : ClientModInitializer {
 			CinematicClient.end(false)
 			HoloPanelController.close()
 			ClientBlastManager.clear()
+			ExploredMap.onLevelChange()
 		}
 	}
 }

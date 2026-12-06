@@ -3,6 +3,7 @@ package dev.realistictnt
 import dev.realistictnt.core.BlastConfig
 import dev.realistictnt.core.BlastConstants
 import dev.realistictnt.core.BlastMath
+import dev.realistictnt.core.BlastPerfProfiler
 import dev.realistictnt.core.BlastState
 import dev.realistictnt.core.Cover
 import dev.realistictnt.core.DebrisImpactTicket
@@ -68,11 +69,12 @@ object WorldOps {
 		NO_NOTIFY_FLAGS or Block.UPDATE_SKIP_ON_PLACE
 
 	private data class TrackedFallingBlock(
+		val dimension: String,
 		val ref: WeakReference<FallingBlockEntity>,
 		val block: Block,
 		val maxSingleRim: Int,
 	)
-	private val trackedFalling: MutableMap<String, MutableList<TrackedFallingBlock>> = HashMap()
+	private val trackedFalling: MutableList<TrackedFallingBlock> = ArrayList()
 	private data class TrackedDebrisImpact(
 		val dimension: String,
 		val blastId: Long,
@@ -314,8 +316,8 @@ object WorldOps {
 		)
 	}
 
-	private fun pruneTrackedFalling(level: ServerLevel, list: MutableList<TrackedFallingBlock>) {
-		val it = list.iterator()
+	private fun pruneTrackedFalling(level: ServerLevel, dimension: String) {
+		val it = trackedFalling.iterator()
 		while (it.hasNext()) {
 			val entry = it.next()
 			val entity = entry.ref.get()
@@ -323,11 +325,13 @@ object WorldOps {
 				it.remove()
 				continue
 			}
-			if (entity.isRemoved) {
+			if (entry.dimension == dimension && entity.isRemoved) {
 				if (entry.maxSingleRim != Int.MAX_VALUE) {
 					val bp = entity.blockPosition()
 					BlastDestruction.enforceFallingBlockRimCap(level, bp.x, bp.y, bp.z, entry.block, entry.maxSingleRim)
 				}
+				it.remove()
+			} else if (entity.isRemoved) {
 				it.remove()
 			}
 		}
@@ -346,16 +350,18 @@ object WorldOps {
 		hurts: Boolean,
 		impact: TrackedDebrisImpact?,
 		maxSingleRim: Int,
-	): Boolean {
+	): Boolean = BlastPerfProfiler.measureAuto(BlastPerfProfiler.Stage.FALLING) {
 		val cx = kotlin.math.floor(x).toInt() shr 4
 		val cz = kotlin.math.floor(z).toInt() shr 4
-		if (level.chunkSource.getChunkNow(cx, cz) == null) return false
+		if (level.chunkSource.getChunkNow(cx, cz) == null) return@measureAuto false
 
 		val dim = dimensionId(level)
-		val list = trackedFalling.getOrPut(dim) { mutableListOf() }
-		pruneTrackedFalling(level, list)
-		if (list.size >= BlastConfig.get().maxFalling) {
-			return false
+		val cap = BlastConfig.get().maxFalling
+		if (trackedFalling.size >= cap) {
+			pruneTrackedFalling(level, dim)
+			if (trackedFalling.size >= cap) {
+				return@measureAuto false
+			}
 		}
 
 		val cleanState = if (state.hasProperty(BlockStateProperties.WATERLOGGED)) {
@@ -369,10 +375,10 @@ object WorldOps {
 			entity.setHurtsEntities(2.0f, 40)
 		}
 		entity.setDeltaMovement(vx, vy, vz)
-		if (!level.addFreshEntity(entity)) return false
-		list.add(TrackedFallingBlock(WeakReference(entity), cleanState.block, maxSingleRim))
+		if (!level.addFreshEntity(entity)) return@measureAuto false
+		trackedFalling.add(TrackedFallingBlock(dim, WeakReference(entity), cleanState.block, maxSingleRim))
 		if (impact != null) trackedDebrisImpacts[entity] = impact
-		return true
+		true
 	}
 
 	fun onTrackedDebrisLanding(entity: FallingBlockEntity, pos: BlockPos) {
@@ -402,9 +408,11 @@ object WorldOps {
 		}
 	}
 
-	fun tickTrackedDebrisImpacts(level: ServerLevel) {
+	fun tickTrackedDebrisImpacts(level: ServerLevel) = BlastPerfProfiler.measureAuto(BlastPerfProfiler.Stage.FALLING) {
 		val dimension = dimensionId(level)
-		trackedFalling[dimension]?.let { pruneTrackedFalling(level, it) }
+		if (trackedFalling.isNotEmpty()) {
+			pruneTrackedFalling(level, dimension)
+		}
 		val now = level.gameTime
 		val iterator = trackedDebrisImpacts.entries.iterator()
 		while (iterator.hasNext()) {
@@ -487,7 +495,7 @@ object WorldOps {
 	}
 
 	fun clearDimension(dimension: String) {
-		trackedFalling.remove(dimension)
+		trackedFalling.removeIf { it.dimension == dimension }
 		trackedDebrisImpacts.entries.removeIf { it.value.dimension == dimension }
 	}
 

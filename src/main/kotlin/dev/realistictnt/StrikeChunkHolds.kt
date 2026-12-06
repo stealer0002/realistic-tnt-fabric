@@ -1,5 +1,6 @@
 package dev.realistictnt
 
+import dev.realistictnt.core.BlastPerfProfiler
 import dev.realistictnt.core.Int2
 import net.minecraft.server.level.ServerLevel
 import net.minecraft.world.entity.Entity
@@ -17,27 +18,47 @@ object StrikeChunkHolds {
 	private val holds = mutableListOf<Hold>()
 
 	// Vanilla coalesces equal tickets. Keep each owner's position so overlapping flights share safely.
-	private val aircraft = mutableMapOf<Entity, ChunkPos>()
+	private data class TicketKey(val level: ServerLevel, val chunk: ChunkPos, val radius: Int)
+	private val aircraft = mutableMapOf<Entity, TicketKey>()
+	private val ticketCounts = HashMap<TicketKey, Int>()
 
-	fun followAircraft(level: ServerLevel, plane: Entity) {
-		// A Stuka may finish its departure and discard itself in the middle of its movement tick.
-		if (plane.isRemoved) return
-		val chunk = plane.chunkPosition()
-		if (aircraft[plane] == chunk) return
-		val previous = aircraft.put(plane, chunk)
-		level.chunkSource.addTicketWithRadius(ModContent.CARGO_PLANE_TICKET, chunk, CargoPlaneEntity.TICKET_RADIUS)
-		if (previous != null) releaseAircraftChunk(level, previous)
-	}
+	private fun ticketRadiusFor(plane: Entity): Int =
+		if (plane is StukaEntity) 2 else CargoPlaneEntity.TICKET_RADIUS
 
-	fun forgetAircraft(plane: Entity) {
-		val previous = aircraft.remove(plane) ?: return
-		releaseAircraftChunk(plane.level() as ServerLevel, previous)
-	}
-
-	private fun releaseAircraftChunk(level: ServerLevel, chunk: ChunkPos) {
-		if (aircraft.none { (plane, pos) -> plane.level() === level && pos == chunk }) {
-			level.chunkSource.removeTicketWithRadius(ModContent.CARGO_PLANE_TICKET, chunk, CargoPlaneEntity.TICKET_RADIUS)
+	private fun acquireAircraftTicket(key: TicketKey) {
+		val prev = ticketCounts[key] ?: 0
+		ticketCounts[key] = prev + 1
+		if (prev == 0) {
+			key.level.chunkSource.addTicketWithRadius(ModContent.CARGO_PLANE_TICKET, key.chunk, key.radius)
 		}
+	}
+
+	private fun releaseAircraftTicket(key: TicketKey) {
+		val prev = ticketCounts[key] ?: return
+		if (prev <= 1) {
+			ticketCounts.remove(key)
+			key.level.chunkSource.removeTicketWithRadius(ModContent.CARGO_PLANE_TICKET, key.chunk, key.radius)
+		} else {
+			ticketCounts[key] = prev - 1
+		}
+	}
+
+	fun followAircraft(level: ServerLevel, plane: Entity) = BlastPerfProfiler.measureAuto(BlastPerfProfiler.Stage.TICKETS) {
+		// A Stuka may finish its departure and discard itself in the middle of its movement tick.
+		if (plane.isRemoved) return@measureAuto
+		val chunk = plane.chunkPosition()
+		val radius = ticketRadiusFor(plane)
+		val prev = aircraft[plane]
+		if (prev != null && prev.chunk == chunk && prev.radius == radius && prev.level === level) return@measureAuto
+		val next = TicketKey(level, chunk, radius)
+		aircraft[plane] = next
+		acquireAircraftTicket(next)
+		if (prev != null) releaseAircraftTicket(prev)
+	}
+
+	fun forgetAircraft(plane: Entity) = BlastPerfProfiler.measureAuto(BlastPerfProfiler.Stage.TICKETS) {
+		val previous = aircraft.remove(plane) ?: return@measureAuto
+		releaseAircraftTicket(previous)
 	}
 
 	// Bound outstanding ticket work even when an item has zero cooldown.
@@ -87,6 +108,14 @@ object StrikeChunkHolds {
 
 	fun onLevelUnload(level: ServerLevel) {
 		aircraft.keys.filter { it.level() === level }.forEach(::forgetAircraft)
+		val it = ticketCounts.entries.iterator()
+		while (it.hasNext()) {
+			val (key, _) = it.next()
+			if (key.level === level) {
+				level.chunkSource.removeTicketWithRadius(ModContent.CARGO_PLANE_TICKET, key.chunk, key.radius)
+				it.remove()
+			}
+		}
 		holds.removeAll {
 			if (it.level !== level) return@removeAll false
 			FuseController.holdChunks(level, it.chunks, false)

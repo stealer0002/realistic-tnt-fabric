@@ -2,6 +2,8 @@ package dev.realistictnt.client.holo
 
 import com.mojang.blaze3d.platform.NativeImage
 import dev.realistictnt.RealisticTnt
+import dev.realistictnt.client.ClientPerfProfiler
+import dev.realistictnt.core.ExploredMapCache
 import net.minecraft.client.Minecraft
 import net.minecraft.client.renderer.texture.DynamicTexture
 import net.minecraft.resources.Identifier
@@ -27,7 +29,10 @@ class StrikeMapView(var centerX: Double, var centerZ: Double) {
 	private var pressing = false
 	private var dragged = false
 
-	private var drawnKey: String? = null
+	private var drawnCenterX = Double.NaN
+	private var drawnCenterZ = Double.NaN
+	private var drawnZoom = -1
+	private var drawnCacheRef: ExploredMapCache? = null
 	private var drawnRevision = -1L
 	private var drawnTick = 0L
 
@@ -103,9 +108,10 @@ class StrikeMapView(var centerX: Double, var centerZ: Double) {
 	/** Refills the texture when the view moved, or the explored data changed (at most twice a second). */
 	private fun redraw(tick: Long) {
 		val cache = ExploredMap.cache
-		val key = "$centerX/$centerZ/$zoom/${System.identityHashCode(cache)}"
+		val viewChanged = centerX != drawnCenterX || centerZ != drawnCenterZ || zoom != drawnZoom ||
+			cache !== drawnCacheRef || texture == null
 		val dataChanged = cache.revision != drawnRevision && tick - drawnTick >= 10
-		if (key == drawnKey && !dataChanged && texture != null) return
+		if (!viewChanged && !dataChanged) return
 		val tex = texture()
 		val image = tex.pixels ?: return
 		val bpt = blocksPerTexel
@@ -119,7 +125,11 @@ class StrikeMapView(var centerX: Double, var centerZ: Double) {
 			}
 		}
 		tex.upload()
-		drawnKey = key
+		ClientPerfProfiler.recordMapUpload()
+		drawnCenterX = centerX
+		drawnCenterZ = centerZ
+		drawnZoom = zoom
+		drawnCacheRef = cache
 		drawnRevision = cache.revision
 		drawnTick = tick
 	}

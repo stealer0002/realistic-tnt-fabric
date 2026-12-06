@@ -17,7 +17,6 @@ import dev.realistictnt.core.Int3
 import dev.realistictnt.core.ParticlePuff
 import dev.realistictnt.core.PuffKind
 import dev.realistictnt.core.ShockSync
-import dev.realistictnt.core.ShownBlast
 import dev.realistictnt.core.SoundCue
 import dev.realistictnt.core.SoundPhase
 import dev.realistictnt.core.SyncClock
@@ -38,6 +37,7 @@ import net.minecraft.world.level.ClipContext
 import net.minecraft.world.phys.HitResult
 import net.minecraft.world.phys.Vec3
 import net.minecraft.sounds.SoundSource
+import net.minecraft.world.entity.item.FallingBlockEntity
 import net.minecraft.world.level.block.state.BlockState
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.math.PI
@@ -88,10 +88,9 @@ object ClientBlastManager {
 		fun visibleFront(nowNanos: Long): Double =
 			ShockSync.visibleFront(BlastMath.shockSpeed(size).toDouble(), clock.ticksAt(nowNanos), reportedFront)
 
-		fun origin(): DoubleArray {
-			val y = ground ?: (center[1] - size.toDouble() * 0.45)
-			return doubleArrayOf(center[0], y, center[2])
-		}
+		fun originY(): Double = ground ?: (center[1] - size.toDouble() * 0.45)
+
+		fun origin(): DoubleArray = doubleArrayOf(center[0], originY(), center[2])
 
 		fun shockCenter(): DoubleArray =
 			if (ground != null) origin() else center
@@ -184,6 +183,12 @@ object ClientBlastManager {
 		return quiet > STALE_NANOS && serverTalking
 	}
 	private const val FINISH_FADE_SECS: Float = 1.2f
+	private const val MAX_CLIENT_PARTICLES_PER_TICK: Int = 96
+
+	private var particleTickCursor: Int = 0
+	private val slotOut = Array(BlastConstants.WAVE_SLOTS * 2) { FloatArray(4) }
+	private val topSlotBlasts = arrayOfNulls<ClientBlast>(BlastConstants.WAVE_SLOTS)
+	private val topSlotScores = FloatArray(BlastConstants.WAVE_SLOTS)
 
 	private data class MuffleState(
 		var fromNanos: Long,
@@ -459,88 +464,118 @@ object ClientBlastManager {
 
 		val level = client.level ?: return
 		val player = client.player ?: return
-		val dimension = level.dimension().identifier().toString()
-		// During a cinematic the viewer is the camera, not the body.
-		val playerPos = CinematicClient.viewerPos()?.let { doubleArrayOf(it.x, it.y, it.z) } ?: doubleArrayOf(player.x, player.y, player.z)
+		val t0 = System.nanoTime()
+		try {
+			val dimension = level.dimension().identifier().toString()
+			// During a cinematic the viewer is the camera, not the body.
+			val playerPos = CinematicClient.viewerPos()?.let { doubleArrayOf(it.x, it.y, it.z) } ?: doubleArrayOf(player.x, player.y, player.z)
 
-		val toRemove = mutableListOf<ClientBlast>()
-		for (b in blasts) {
-			// Syncs come every tick: a blast the server finished, evicted, or that we no longer get syncs
-			// for (other dimension, out of reach) is dropped, whatever its local tick count.
-			if (!b.isStillActive(now)) {
-				toRemove.add(b)
-				continue
-			}
-			if (b.dimension != dimension) continue
-
-			val base = b.shockCenter()
-			val dist = BlastMath.distance(playerPos, b.center).toFloat()
-			val front = b.visibleFront(now + 25_000_000L)
-			val shockSpeed = BlastMath.shockSpeed(b.size).toDouble()
-
-			if (!b.heard) {
-				b.heard = true
-				if (b.lateTicks == 0) {
-					val flashCues = ClientEffectMath.boom(dist, b.size)
-						.filter { ClientEffectMath.soundPhaseOf(it.sound) == SoundPhase.FLASH }
-						.map { it.copy(delay = 0) }
-					playCues(client, b, flashCues)
+			val toRemove = mutableListOf<ClientBlast>()
+			for (b in blasts) {
+				// Syncs come every tick: a blast the server finished, evicted, or that we no longer get syncs
+				// for (other dimension, out of reach) is dropped, whatever its local tick count.
+				if (!b.isStillActive(now)) {
+					toRemove.add(b)
+					continue
 				}
-			}
-			if (!b.groundHeard && front * BlastConstants.GROUND_SPEEDUP >= dist.toDouble()) {
-				b.groundHeard = true
-				val pastSecs = (front - dist.toDouble() / BlastConstants.GROUND_SPEEDUP) / shockSpeed
-				if (b.lateTicks == 0 || pastSecs < 1.5) {
-					val groundCues = ClientEffectMath.boom(dist, b.size)
-						.filter { ClientEffectMath.soundPhaseOf(it.sound) == SoundPhase.GROUND }
-						.map { it.copy(delay = 0) }
-					playCues(client, b, groundCues)
-				}
-			}
-			if (!b.shockHeard && front >= dist.toDouble()) {
-				b.shockHeard = true
-				val pastSecs = (front - dist.toDouble()) / shockSpeed
-				if (b.lateTicks == 0 || pastSecs < 1.5) {
-					val arrivalCues = ClientEffectMath.shockArrivalCues(dist, b.size)
-					playEnvironmentalShock(client, b, arrivalCues)
-					applyMuffle(dist, b.size, now)
-					if (debugEnabled) {
-						RealisticTnt.LOGGER.info(
-							"[realistic_tnt] shock sound arrived at {}m (front={}m, size {}): {}",
-							"%.1f".format(dist),
-							"%.1f".format(front),
-							"%.1f".format(b.size),
-							arrivalCues.map { "${it.sound}@+${it.delay}t" },
-						)
+				if (b.dimension != dimension) continue
+
+				val base = b.shockCenter()
+				val dist = BlastMath.distance(playerPos, b.center).toFloat()
+				val front = b.visibleFront(now + 25_000_000L)
+				val shockSpeed = BlastMath.shockSpeed(b.size).toDouble()
+
+				if (!b.heard) {
+					b.heard = true
+					if (b.lateTicks == 0) {
+						val flashCues = ClientEffectMath.boom(dist, b.size)
+							.filter { ClientEffectMath.soundPhaseOf(it.sound) == SoundPhase.FLASH }
+							.map { it.copy(delay = 0) }
+						playCues(client, b, flashCues)
 					}
 				}
+				if (!b.groundHeard && front * BlastConstants.GROUND_SPEEDUP >= dist.toDouble()) {
+					b.groundHeard = true
+					val pastSecs = (front - dist.toDouble() / BlastConstants.GROUND_SPEEDUP) / shockSpeed
+					if (b.lateTicks == 0 || pastSecs < 1.5) {
+						val groundCues = ClientEffectMath.boom(dist, b.size)
+							.filter { ClientEffectMath.soundPhaseOf(it.sound) == SoundPhase.GROUND }
+							.map { it.copy(delay = 0) }
+						playCues(client, b, groundCues)
+					}
+				}
+				if (!b.shockHeard && front >= dist.toDouble()) {
+					b.shockHeard = true
+					val pastSecs = (front - dist.toDouble()) / shockSpeed
+					if (b.lateTicks == 0 || pastSecs < 1.5) {
+						val arrivalCues = ClientEffectMath.shockArrivalCues(dist, b.size)
+						playEnvironmentalShock(client, b, arrivalCues)
+						applyMuffle(dist, b.size, now)
+						if (debugEnabled) {
+							RealisticTnt.LOGGER.info(
+								"[realistic_tnt] shock sound arrived at {}m (front={}m, size {}): {}",
+								"%.1f".format(dist),
+								"%.1f".format(front),
+								"%.1f".format(b.size),
+								arrivalCues.map { "${it.sound}@+${it.delay}t" },
+							)
+						}
+					}
+				}
+
+				b.ticks += 1
+			}
+			if (toRemove.isNotEmpty()) {
+				blasts.removeAll(toRemove.toSet())
 			}
 
-			b.ticks += 1
-			val gpuShader = ShockwaveRenderer.isShaderActive()
-			val plumePuffs = ClientEffectMath.plume(b.ticks, base, b.power, b.size)
-			for (puff in plumePuffs) {
-				if (!gpuShader || puff.kind == PuffKind.LAVA) {
-					spawnPuff(level, puff)
-				} else if (b.ticks % 3 == 0) {
-					val scaledCount = if (puff.count > 1) max(1, puff.count / 2) else puff.count
-					spawnPuff(level, puff.copy(count = scaledCount))
+			val activeCount = blasts.size
+			if (activeCount > 0) {
+				val gpuShader = ShockwaveRenderer.isShaderActive()
+				var particleBudget = MAX_CLIENT_PARTICLES_PER_TICK
+				val startIdx = particleTickCursor % activeCount
+				particleTickCursor = (particleTickCursor + 1) % activeCount
+				for (offset in 0 until activeCount) {
+					val b = blasts[(startIdx + offset) % activeCount]
+					if (b.dimension != dimension) continue
+					if (particleBudget > 0) {
+						val base = b.shockCenter()
+						val plumePuffs = ClientEffectMath.plume(b.ticks, base, b.power, b.size)
+						for (puff in plumePuffs) {
+							if (particleBudget <= 0) break
+							val count = if (!gpuShader || puff.kind == PuffKind.LAVA) {
+								puff.count
+							} else if (b.ticks % 3 == 0) {
+								if (puff.count > 1) max(1, puff.count / 2) else puff.count
+							} else {
+								0
+							}
+							if (count != 0 || puff.count <= 0) {
+								val requested = if (count != puff.count) puff.copy(count = count) else puff
+								particleBudget -= spawnPuff(level, requested, particleBudget)
+							}
+						}
+						if (particleBudget > 0 && b.ground != null) {
+							particleBudget -= emitDustRing(level, b, base, gpuShader, particleBudget)
+						}
+					}
+					particleBudget -= tickTrails(level, b.trails, particleBudget)
 				}
 			}
-			if (b.ground != null) {
-				emitDustRing(level, b, base, gpuShader)
+			syncCloudScars(dimension, now)
+			if (tsunamis.isNotEmpty()) {
+				tsunamis.removeIf { w ->
+					(w.finished && w.fadeAt(now) <= 0.0f) || syncLost(w.lastSyncNanos, now)
+				}
 			}
-			tickTrails(level, b.trails)
+		} finally {
+			ClientPerfProfiler.recordClientBlastTickNs(System.nanoTime() - t0)
 		}
-		if (toRemove.isNotEmpty()) {
-			blasts.removeAll(toRemove.toSet())
+		var fallingCount = 0
+		for (e in level.entitiesForRendering()) {
+			if (e is FallingBlockEntity) fallingCount++
 		}
-		syncCloudScars(dimension, now)
-		if (tsunamis.isNotEmpty()) {
-			tsunamis.removeIf { w ->
-				(w.finished && w.fadeAt(now) <= 0.0f) || syncLost(w.lastSyncNanos, now)
-			}
-		}
+		ClientPerfProfiler.recordFallingCount(fallingCount)
 	}
 
 	// Probe nearby geometry once on arrival. Keep the cost independent of blast radius.
@@ -627,9 +662,10 @@ object ClientBlastManager {
 		}
 	}
 
-	private fun emitDustRing(level: ClientLevel, blast: ClientBlast, base: DoubleArray, gpuShader: Boolean) {
+	private fun emitDustRing(level: ClientLevel, blast: ClientBlast, base: DoubleArray, gpuShader: Boolean, maxParticles: Int): Int {
+		if (maxParticles <= 0) return 0
 		val secs = blast.ticks.toDouble() / 20.0
-		if (secs > 1.3 * BlastMath.timeScale(blast.size).toDouble()) return
+		if (secs > 1.3 * BlastMath.timeScale(blast.size).toDouble()) return 0
 		val radius = ClientEffectMath.dustRingRadius(blast.size, secs)
 		val points = if (gpuShader) {
 			(4.0 + radius * 0.6).toInt().coerceIn(5, 11)
@@ -642,7 +678,9 @@ object ClientBlastManager {
 		val look: (Int3) -> String = { p -> clientBlockName(level, p.x, p.y, p.z, mpos) }
 		val crumbleCount = if (gpuShader) 2 else 4
 		val poofCount = if (gpuShader) 1 else 2
+		var used = 0
 		for (i in 0 until points) {
+			if (used >= maxParticles) break
 			val angle = 2.0 * PI * (i.toDouble() + turn) / points.toDouble()
 			val x = base[0] + radius * cos(angle)
 			val z = base[2] + radius * sin(angle)
@@ -650,16 +688,19 @@ object ClientBlastManager {
 			val (y, name) = found
 			if (name.contains("water") || name.contains("lava")) continue
 			val atY = y.toDouble() + 0.35
-			spawnPuff(level, ParticlePuff(PuffKind.BLOCK_CRUMBLE, x, atY, z, 0.35, 0.1, 0.35, 0.04, crumbleCount, name))
-			if (i % 2 == 0) {
-				spawnPuff(level, ParticlePuff(PuffKind.POOF, x, atY + 0.25, z, 0.35, 0.15, 0.35, 0.04, poofCount))
+			used += spawnPuff(level, ParticlePuff(PuffKind.BLOCK_CRUMBLE, x, atY, z, 0.35, 0.1, 0.35, 0.04, crumbleCount, name), maxParticles - used)
+			if (i % 2 == 0 && used < maxParticles) {
+				used += spawnPuff(level, ParticlePuff(PuffKind.POOF, x, atY + 0.25, z, 0.35, 0.15, 0.35, 0.04, poofCount), maxParticles - used)
 			}
 		}
+		return used
 	}
 
-	private fun tickTrails(level: ClientLevel, trails: MutableList<Trail>) {
+	private fun tickTrails(level: ClientLevel, trails: MutableList<Trail>, maxParticles: Int): Int {
+		if (trails.isEmpty()) return 0
 		val mpos = BlockPos.MutableBlockPos()
 		val it = trails.iterator()
+		var used = 0
 		while (it.hasNext()) {
 			val trail = it.next()
 			trail.advance()
@@ -667,6 +708,7 @@ object ClientBlastManager {
 				it.remove()
 				continue
 			}
+			if (used >= maxParticles) continue
 			if (trail.age > 2) {
 				val cell = BlastMath.cellOf(doubleArrayOf(trail.x, trail.y, trail.z))
 				val name = clientBlockName(level, cell.x, cell.y, cell.z, mpos)
@@ -675,11 +717,12 @@ object ClientBlastManager {
 					continue
 				}
 			}
-			spawnPuff(level, ParticlePuff(PuffKind.SMOKE, trail.x, trail.y, trail.z, 0.08, 0.08, 0.08, 0.01, 2))
-			if (trail.age <= 14 && trail.age % 2 == 0) {
-				spawnPuff(level, ParticlePuff(PuffKind.FLAME, trail.x, trail.y, trail.z, 0.05, 0.05, 0.05, 0.0, 1))
+			used += spawnPuff(level, ParticlePuff(PuffKind.SMOKE, trail.x, trail.y, trail.z, 0.08, 0.08, 0.08, 0.01, 2), maxParticles - used)
+			if (trail.age <= 14 && trail.age % 2 == 0 && used < maxParticles) {
+				used += spawnPuff(level, ParticlePuff(PuffKind.FLAME, trail.x, trail.y, trail.z, 0.05, 0.05, 0.05, 0.0, 1), maxParticles - used)
 			}
 		}
+		return used
 	}
 
 	private fun clientBlockName(level: ClientLevel, x: Int, y: Int, z: Int, mpos: BlockPos.MutableBlockPos): String {
@@ -698,7 +741,8 @@ object ClientBlastManager {
 		}
 	}
 
-	private fun spawnPuff(level: ClientLevel, puff: ParticlePuff) {
+	private fun spawnPuff(level: ClientLevel, puff: ParticlePuff, maxAllowed: Int = Int.MAX_VALUE): Int {
+		if (maxAllowed <= 0) return 0
 		val options: ParticleOptions = when (puff.kind) {
 			PuffKind.LAVA -> ParticleTypes.LAVA
 			PuffKind.FLAME -> ParticleTypes.FLAME
@@ -709,11 +753,11 @@ object ClientBlastManager {
 			PuffKind.ASH -> ParticleTypes.ASH
 			PuffKind.SMOKE -> ParticleTypes.SMOKE
 			PuffKind.DUST_PILLAR -> {
-				val state = resolveBlockState(puff.blockId) ?: return
+				val state = resolveBlockState(puff.blockId) ?: return 0
 				BlockParticleOption(ParticleTypes.DUST_PILLAR, state)
 			}
 			PuffKind.BLOCK_CRUMBLE -> {
-				val state = resolveBlockState(puff.blockId) ?: return
+				val state = resolveBlockState(puff.blockId) ?: return 0
 				BlockParticleOption(ParticleTypes.BLOCK_CRUMBLE, state)
 			}
 			PuffKind.SPLASH -> ParticleTypes.SPLASH
@@ -732,9 +776,10 @@ object ClientBlastManager {
 				puff.sy * puff.speed,
 				puff.sz * puff.speed,
 			)
-			return
+			return 1
 		}
-		for (i in 0 until puff.count) {
+		val count = min(puff.count, maxAllowed)
+		for (i in 0 until count) {
 			val px = puff.x + rand.nextGaussian() * puff.sx
 			val py = puff.y + rand.nextGaussian() * puff.sy
 			val pz = puff.z + rand.nextGaussian() * puff.sz
@@ -743,6 +788,7 @@ object ClientBlastManager {
 			val vz = rand.nextGaussian() * puff.speed
 			level.addAlwaysVisibleParticle(options, true, px, py, pz, vx, vy, vz)
 		}
+		return count
 	}
 
 	@JvmStatic
@@ -885,22 +931,60 @@ object ClientBlastManager {
 	}
 
 	fun activeSlots(dimension: String, camX: Double = 0.0, camY: Double = 0.0, camZ: Double = 0.0): Array<FloatArray> {
+		for (arr in slotOut) {
+			arr[0] = 0.0f
+			arr[1] = 0.0f
+			arr[2] = 0.0f
+			arr[3] = 0.0f
+		}
+		if (blasts.isEmpty()) return slotOut
+		for (k in 0 until BlastConstants.WAVE_SLOTS) {
+			topSlotBlasts[k] = null
+			topSlotScores[k] = -1.0f
+		}
 		val now = currentNanos(Minecraft.getInstance().isPaused)
-		val shown = blasts
-			.filter { it.dimension == dimension }
-			.map { b ->
-				ShownBlast(
-					origin = b.origin(),
-					age = b.ageSecs(now),
-					size = b.size,
-					seed = b.seed,
-					grounded = b.ground != null,
-					flashCovered = b.flashCovered,
-					front = b.visibleFront(now).toFloat(),
-					thermobaric = b.thermobaric,
-				)
+		for (b in blasts) {
+			if (b.dimension != dimension || b.size <= 0.0f) continue
+			val age = b.ageSecs(now)
+			if (age < 0.0f) continue
+			val life = max(BlastMath.lifeSecs(b.size), 1e-3f)
+			val front = b.visibleFront(now).toFloat()
+			val range = BlastMath.shockRange(b.size)
+			if (age >= life && front >= range) continue
+			val dx = b.center[0] - camX
+			val dy = b.originY() - camY
+			val dz = b.center[2] - camZ
+			val maxReach = max(range.toDouble(), b.size.toDouble() * 7.5) + 128.0
+			if (dx * dx + dy * dy + dz * dz > maxReach * maxReach) continue
+			val score = b.size * (1.0f - (age / life).coerceIn(0.0f, 0.99f))
+			for (k in 0 until BlastConstants.WAVE_SLOTS) {
+				if (score > topSlotScores[k]) {
+					for (j in BlastConstants.WAVE_SLOTS - 1 downTo k + 1) {
+						topSlotBlasts[j] = topSlotBlasts[j - 1]
+						topSlotScores[j] = topSlotScores[j - 1]
+					}
+					topSlotBlasts[k] = b
+					topSlotScores[k] = score
+					break
+				}
 			}
-		return ClientEffectMath.slotsRelative(shown, camX, camY, camZ)
+		}
+		for (slot in 0 until BlastConstants.WAVE_SLOTS) {
+			val b = topSlotBlasts[slot] ?: break
+			val age = b.ageSecs(now)
+			val front = b.visibleFront(now).toFloat()
+			val p0 = slotOut[slot * 2]
+			p0[0] = (b.center[0] - camX).toFloat()
+			p0[1] = (b.originY() - camY).toFloat()
+			p0[2] = (b.center[2] - camZ).toFloat()
+			p0[3] = age
+			val p1 = slotOut[slot * 2 + 1]
+			p1[0] = b.size
+			p1[1] = b.seed
+			p1[2] = (if (b.ground != null) 1.0f else 0.0f) + (if (b.flashCovered) 2.0f else 0.0f) + (if (b.thermobaric) 4.0f else 0.0f)
+			p1[3] = 1.0f + front
+		}
+		return slotOut
 	}
 
 	private fun liveCloudInputs(dimension: String, nowNanos: Long): List<CloudBlastInput> {

@@ -3,9 +3,11 @@ package dev.realistictnt
 import dev.realistictnt.core.BlastConfig
 import dev.realistictnt.core.BlastConstants
 import dev.realistictnt.core.BlastMath
+import dev.realistictnt.core.BlastPerfProfiler
 import dev.realistictnt.core.BlastProfile
 import dev.realistictnt.core.BlastState
 import dev.realistictnt.core.DeferredBlastMath
+import dev.realistictnt.core.GlobalBlastBudget
 import dev.realistictnt.core.OrdnanceRegistry
 import dev.realistictnt.core.OrdnanceSpec
 import dev.realistictnt.core.ShockProfile
@@ -143,18 +145,27 @@ object BlastEngine {
 			}
 		}
 		val cell = BlastMath.cellOf(centerArr)
-
-		val (folded, foldedWorth) = BlastMath.tntCluster(cell, BlastConfig.get().maxFold) { p ->
-			WorldOps.blockName(level, p.x, p.y, p.z)
+		val chunkSource = level.chunkSource
+		val mPos = BlockPos.MutableBlockPos()
+		var cachedChunkKey = Long.MIN_VALUE
+		var cachedChunk: LevelChunk? = null
+		val fastBlockName: (Int3) -> String = { p ->
+			val ck = net.minecraft.world.level.ChunkPos.pack(p.x shr 4, p.z shr 4)
+			val ch = if (ck == cachedChunkKey) cachedChunk else {
+				cachedChunkKey = ck
+				chunkSource.getChunkNow(p.x shr 4, p.z shr 4).also { cachedChunk = it }
+			}
+			if (ch == null || p.y !in level.minY..level.maxY) ""
+			else WorldOps.blockName(ch.getBlockState(mPos.set(p.x, p.y, p.z)))
 		}
+
+		val (folded, foldedWorth) = BlastMath.tntCluster(cell, BlastConfig.get().maxFold, fastBlockName)
 		val clusterTopY = if (folded.isNotEmpty()) {
 			BlastMath.boundsOf(folded, cell).second.y
 		} else {
 			cell.y
 		}
-		val buried = BlastMath.isBuriedBlast(cell, clusterTopY) { p ->
-			WorldOps.blockName(level, p.x, p.y, p.z)
-		}
+		val buried = BlastMath.isBuriedBlast(cell, clusterTopY, fastBlockName)
 		if (folded.isNotEmpty()) {
 			WorldOps.removeBlocksNoNotify(level, folded)
 		}
@@ -262,13 +273,17 @@ object BlastEngine {
 		var groundDustCount = 0
 
 		if (!big) {
+			val seenCols = HashSet<Long>()
 			for (pos in mutableBlocks) {
-				BlastDestruction.recordBaselineIfAbsent(level, pos.x, pos.z)
+				val colKey = (pos.x.toLong() shl 32) or (pos.z.toLong() and 0xFFFF_FFFFL)
+				if (seenCols.add(colKey)) {
+					BlastDestruction.recordBaselineIfAbsent(level, pos.x, pos.z)
+				}
+				if (crumbs.size >= 3) continue
 				val st = WorldOps.blockState(level, pos.x, pos.y, pos.z) ?: continue
 				if (st.isAir || !st.fluidState.isEmpty || WorldOps.isIndestructible(st)) continue
 				if (!crumbs.contains(st)) {
 					crumbs.add(st)
-					if (crumbs.size >= 3) break
 				}
 			}
 		} else if (!noCraterMode) {
@@ -436,7 +451,9 @@ object BlastEngine {
 	fun followedTntIds(): Set<Int> = FuseController.followedTntIds()
 
 	fun onLevelTick(level: ServerLevel, deadlineNs: Long = System.nanoTime() + BlastConstants.TOTAL_MOD_TICK_BUDGET_NS) {
-		BlastDestruction.tickShardSounds(level)
+		BlastPerfProfiler.measure(BlastPerfProfiler.Stage.GLASS) {
+			BlastDestruction.tickShardSounds(level)
+		}
 		WorldOps.tickTrackedDebrisImpacts(level)
 		val dimension = WorldOps.dimensionId(level)
 		val tuning = BlastConfig.get()
@@ -451,10 +468,15 @@ object BlastEngine {
 
 		val viewers = level.players().map { CinematicSessions.viewPos(it).let { v -> doubleArrayOf(v.x, v.y, v.z) } }
 		val followedTnt = followedTntIds()
+		val budget = GlobalBlastBudget.beginTick(deadlineNs)
 		val busyBig = active.count { it.big && !it.passesDone }.coerceAtLeast(1)
-		val budgetMs = BlastConstants.BLAST_TICK_BUDGET_MS / busyBig
+		val budgetMs = tuning.tickBudgetMs.toDouble() / busyBig
+		val startOffset = GlobalBlastBudget.nextOffset(dimension, active.size)
+		var processedBlasts = 0
 
-		for (b in active) {
+		for (stepIdx in active.indices) {
+			val b = active[(startOffset + stepIdx) % active.size]
+			processedBlasts++
 			val jobStart = System.nanoTime()
 			val lap = LongArray(8)
 			var lapAt = jobStart
@@ -465,7 +487,7 @@ object BlastEngine {
 				lapAt = now
 			}
 
-			val scorchCols = if (b.ticks >= 3 && b.scorch.isNotEmpty()) {
+			val scorchCols = if (b.ticks >= 3 && b.scorch.isNotEmpty() && budget.hasTime()) {
 				val take = min(b.scorch.size, BlastConstants.SCORCH_PER_TICK)
 				val fromIdx = b.scorch.size - take
 				val slice = b.scorch.subList(fromIdx, b.scorch.size).toList()
@@ -481,7 +503,11 @@ object BlastEngine {
 				BlastEffects.onDustRing(level, b.id, b.ticks, base, b.size)
 			}
 			BlastEffects.onTrailTick(level, b.trails)
-			BlastDestruction.scorchColumns(level, b, scorchCols)
+			if (scorchCols.isNotEmpty()) {
+				BlastPerfProfiler.measure(BlastPerfProfiler.Stage.SCORCH) {
+					BlastDestruction.scorchColumns(level, b, scorchCols, budget.deadlineNs)
+				}
+			}
 			lap(0)
 
 			val speed = BlastMath.shockSpeed(b.size).toDouble()
@@ -501,77 +527,109 @@ object BlastEngine {
 			if (b.noCrater) {
 				b.carved = carveEnd
 				b.rimmed = rimTo
-			} else if (b.big && b.carved < carveEnd) {
+			} else if (b.big && b.carved < carveEnd && budget.ringColumnsRemaining > 0.0 && budget.hasTime()) {
 				val prev = b.carved
-				val to = BlastMath.cappedRing(prev, min(front, carveEnd), BlastConstants.CARVE_PER_TICK * b.workScale)
+				val cap = GlobalBlastBudget.carveColumnsCap(radius, budget.ringColumnsRemaining, b.workScale)
+				val to = BlastMath.cappedRing(prev, min(front, carveEnd), cap)
 				b.carved = to
 				if (to > prev) {
 					ranRingWork = true
-					val thrown = BlastDestruction.ejecta(level, b, prev, to)
-					addImpacts(b, thrown)
-					BlastDestruction.carve(level, dimension, b, prev, to)
+					budget.consumeRingColumns(prev, to)
+					if (budget.ejectaRemaining > 0) {
+						val thrown = BlastPerfProfiler.measure(BlastPerfProfiler.Stage.EJECTA) {
+							BlastDestruction.ejecta(level, b, prev, to, budget.ejectaRemaining)
+						}
+						budget.ejectaRemaining = max(0, budget.ejectaRemaining - 1)
+						addImpacts(b, thrown)
+					}
+					BlastPerfProfiler.measure(BlastPerfProfiler.Stage.CARVE) {
+						BlastDestruction.carve(level, dimension, b, prev, to)
+					}
 					DeferredBlastEngine.onLivePassAdvanced(level, b, DeferredBlastMath.PASS_CARVE, prev, to, 0.0, carveEnd)
 				}
 			}
 			lap(1)
 
-			if (tuning.scorch && b.big && b.scorched < scorchEnd && System.nanoTime() < deadlineNs) {
+			if (tuning.scorch && b.big && b.scorched < scorchEnd && budget.ringColumnsRemaining > 0.0 && budget.hasTime()) {
 				val prev = b.scorched
 				val from = max(prev, scorchStart)
-				val to = BlastMath.cappedRing(prev, min(front, scorchEnd), BlastConstants.CARVE_PER_TICK * b.workScale)
+				val cap = GlobalBlastBudget.passColumnsCap(budget.ringColumnsRemaining, b.workScale)
+				val to = BlastMath.cappedRing(prev, min(front, scorchEnd), cap)
 				b.scorched = to
 				if (to > from) {
 					ranRingWork = true
-					BlastDestruction.scorchRing(level, b, from, to)
+					budget.consumeRingColumns(from, to)
+					BlastPerfProfiler.measure(BlastPerfProfiler.Stage.SCORCH) {
+						BlastDestruction.scorchRing(level, b, from, to)
+					}
 					DeferredBlastEngine.onLivePassAdvanced(level, b, DeferredBlastMath.PASS_SCORCH, prev, to, scorchStart, scorchEnd)
 				}
 			}
 			lap(2)
 
 			val dug = if (b.carved >= carveEnd) Double.POSITIVE_INFINITY else b.carved
-			if (!b.noCrater && b.big && b.rimmed < rimTo && System.nanoTime() < deadlineNs) {
+			if (!b.noCrater && b.big && b.rimmed < rimTo && budget.ringColumnsRemaining > 0.0 && budget.hasTime()) {
 				val prev = b.rimmed
 				val from = max(prev, rimStart)
-				val to = BlastMath.cappedRing(from, min(min(front, dug), rimTo), BlastConstants.CARVE_PER_TICK * b.workScale)
+				val cap = GlobalBlastBudget.passColumnsCap(budget.ringColumnsRemaining, b.workScale)
+				val to = BlastMath.cappedRing(from, min(min(front, dug), rimTo), cap)
 				b.rimmed = to
 				if (to > from) {
 					ranRingWork = true
-					BlastDestruction.rim(level, b, from, to)
+					budget.consumeRingColumns(from, to)
+					BlastPerfProfiler.measure(BlastPerfProfiler.Stage.RIM) {
+						BlastDestruction.rim(level, b, from, to)
+					}
 					DeferredBlastEngine.onLivePassAdvanced(level, b, DeferredBlastMath.PASS_RIM, prev, to, rimStart, rimTo)
 				}
 			}
 			lap(3)
 
-			val slump = !b.noCrater && b.big && dug.isInfinite() && radius >= 6.0 && b.slumped < BlastMath.slumpTicks(radius)
+			val slump = !b.noCrater && b.big && dug.isInfinite() && radius >= 6.0 &&
+				b.slumped < BlastMath.slumpTicks(radius) && budget.slumpTriesRemaining > 0 && budget.hasTime()
 			if (slump) {
 				b.slumped += 1
-				BlastDestruction.slump(level, b)
+				val used = BlastPerfProfiler.measure(BlastPerfProfiler.Stage.SLUMP) {
+					BlastDestruction.slump(level, b, budget.slumpTriesRemaining, budget.deadlineNs)
+				}
+				budget.slumpTriesRemaining = max(0, budget.slumpTriesRemaining - used)
 			}
 			lap(4)
 
-			val carveDone = b.carved >= carveEnd
-			if (b.big && b.yieldTnt >= tuning.liftYield && b.lifted < liftTo && (carveDone || System.nanoTime() < deadlineNs)) {
+			if (b.big && b.yieldTnt >= tuning.liftYield && b.lifted < liftTo &&
+				budget.liftColumnsRemaining > 0.0 && budget.hasTime()
+			) {
 				val prev = b.lifted
 				val from = max(prev, liftStart)
-				val to = BlastMath.cappedRing(from, min(front, liftTo), BlastConstants.LIFT_PER_TICK * b.workScale)
+				val cap = GlobalBlastBudget.liftColumnsCap(budget.liftColumnsRemaining, b.workScale)
+				val to = BlastMath.cappedRing(from, min(front, liftTo), cap)
 				b.lifted = to
 				if (to > from) {
 					ranRingWork = true
-					val thrown = BlastDestruction.lift(level, viewers, b, from, to)
+					budget.consumeLiftColumns(from, to)
+					val thrown = BlastPerfProfiler.measure(BlastPerfProfiler.Stage.LIFT) {
+						BlastDestruction.lift(level, viewers, b, from, to)
+					}
 					addImpacts(b, thrown)
 					DeferredBlastEngine.onLivePassAdvanced(level, b, DeferredBlastMath.PASS_LIFT, prev, to, liftStart, liftTo)
 				}
 			}
 			lap(5)
 
-			if (tuning.fire && b.big && b.yieldTnt >= BlastConstants.FIRE_YIELD && b.fired < fireTo && System.nanoTime() < deadlineNs) {
+			if (tuning.fire && b.big && b.yieldTnt >= BlastConstants.FIRE_YIELD && b.fired < fireTo &&
+				budget.fireColumnsRemaining > 0.0 && budget.hasTime()
+			) {
 				val prev = b.fired
 				val from = max(prev, fireStart)
-				val to = BlastMath.cappedRing(from, min(front, fireTo), BlastConstants.CARVE_PER_TICK * b.workScale)
+				val cap = GlobalBlastBudget.fireColumnsCap(budget.fireColumnsRemaining, b.workScale)
+				val to = BlastMath.cappedRing(from, min(front, fireTo), cap)
 				b.fired = to
 				if (to > from) {
 					ranRingWork = true
-					BlastDestruction.ignite(level, b, from, to)
+					budget.consumeFireColumns(from, to)
+					BlastPerfProfiler.measure(BlastPerfProfiler.Stage.FIRE) {
+						BlastDestruction.ignite(level, b, from, to, budget.deadlineNs)
+					}
 					DeferredBlastEngine.onLivePassAdvanced(level, b, DeferredBlastMath.PASS_IGNITE, prev, to, fireStart, fireTo)
 				}
 			}
@@ -599,15 +657,19 @@ object BlastEngine {
 
 			val range = BlastMath.destructionShockRange(b.yieldTnt, b.size, b.shock, tuning)
 			val shockFront = ShockSync.entityShockFront(speed, b.ticks, b.destructionFront, range, b.shockReached)
-			if (shockFront != null) {
-				val previousShockFront = b.shockReached
-				val reached = BlastDestruction.shockwave(level, b, shockFront, followedTnt)
-				b.hit.addAll(reached)
-				WaveReactions.advance(level, b, previousShockFront, shockFront, followedTnt)
-				b.shockReached = shockFront
+			if (shockFront != null && budget.hasTime()) {
+				BlastPerfProfiler.measure(BlastPerfProfiler.Stage.SHOCKWAVE) {
+					val previousShockFront = b.shockReached
+					val reached = BlastDestruction.shockwave(level, b, shockFront, followedTnt)
+					b.hit.addAll(reached)
+					WaveReactions.advance(level, b, previousShockFront, shockFront, followedTnt, budget.deadlineNs)
+					b.shockReached = shockFront
+				}
 			}
 			if (b.profile == BlastProfile.THERMOBARIC && b.suctions.isNotEmpty()) {
-				BlastDestruction.tickSuction(level, b)
+				BlastPerfProfiler.measure(BlastPerfProfiler.Stage.SHOCKWAVE) {
+					BlastDestruction.tickSuction(level, b)
+				}
 			}
 			// Claude M31: windows shatter with the shock front, out to the end of the shock range.
 			// A calibrated profile (the MOAB) keeps the window front running past the structural shock range.
@@ -616,8 +678,19 @@ object BlastEngine {
 			} else {
 				min(BlastMath.glassRange(b.yieldTnt, b.size, b.shock, tuning), max(b.shockReached, front))
 			}
-			if (b.glassReached < glassTo) {
-				b.glassReached = BlastDestruction.shatterWindows(level, b, b.glassReached, glassTo)
+			if (b.glassReached < glassTo && budget.glassSectionsRemaining > 0 && budget.hasTime()) {
+				val prevGlass = b.glassReached
+				val nextGlass = BlastPerfProfiler.measure(BlastPerfProfiler.Stage.GLASS) {
+					BlastDestruction.shatterWindows(
+						level, b, prevGlass, glassTo, budget.deadlineNs, budget.glassSectionsRemaining
+					)
+				}
+				b.glassReached = nextGlass
+				if (nextGlass <= prevGlass) {
+					budget.glassSectionsRemaining = 0
+				} else {
+					budget.glassSectionsRemaining = max(0, budget.glassSectionsRemaining - 16)
+				}
 			}
 			lap(7)
 
@@ -633,9 +706,15 @@ object BlastEngine {
 					)
 				}
 			}
+			if (!budget.hasTime()) break
 		}
+		GlobalBlastBudget.advanceOffset(dimension, processedBlasts, active.size)
 
-		processDueImpacts(level, active)
+		if (budget.hasTime()) {
+			BlastPerfProfiler.measure(BlastPerfProfiler.Stage.IMPACTS) {
+				processDueImpacts(level, active, budget.impactsRemaining, budget.deadlineNs)
+			}
+		}
 		BlastEffects.sendSync(level, active)
 		val expired = blasts.filter {
 			val destRange = BlastMath.destructionShockRange(it.yieldTnt, it.size, it.shock, tuning)
@@ -704,12 +783,17 @@ object BlastEngine {
 		blasts.firstOrNull { it.id == blastId && it.dimension == dimension }?.impacts?.removeAll { it === pending }
 	}
 
-	private fun processDueImpacts(level: ServerLevel, active: List<BlastState>) {
-		if (active.isEmpty()) return
-		var remaining = BlastConstants.MAX_IMPACTS_PER_LEVEL_TICK
+	private fun processDueImpacts(
+		level: ServerLevel,
+		active: List<BlastState>,
+		maxImpacts: Int = BlastConstants.MAX_IMPACTS_PER_LEVEL_TICK,
+		deadlineNs: Long = Long.MAX_VALUE,
+	) {
+		if (active.isEmpty() || maxImpacts <= 0 || System.nanoTime() >= deadlineNs) return
+		var remaining = min(BlastConstants.MAX_IMPACTS_PER_LEVEL_TICK, maxImpacts)
 		val start = (level.gameTime % active.size).toInt()
 		for (offset in active.indices) {
-			if (remaining <= 0) break
+			if (remaining <= 0 || System.nanoTime() >= deadlineNs) break
 			val blast = active[(start + offset) % active.size]
 			val due = ArrayList<dev.realistictnt.core.Impact>(BlastConstants.MAX_IMPACTS_PER_BLAST_TICK)
 			val waiting = ArrayList<dev.realistictnt.core.Impact>(blast.impacts.size)
@@ -735,6 +819,7 @@ object BlastEngine {
 		}
 		UnderwaterBlastEffects.onLevelUnload(level)
 		BlastDestruction.clearLevel(level)
+		GlobalBlastBudget.clearDimension(dim)
 		WorldOps.clearDimension(dim)
 	}
 
@@ -743,6 +828,7 @@ object BlastEngine {
 		blasts.clear()
 		UnderwaterBlastEffects.onServerStopping()
 		BlastDestruction.clearAll()
+		GlobalBlastBudget.clear()
 		WorldOps.clearAll()
 	}
 

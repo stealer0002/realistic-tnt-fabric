@@ -228,6 +228,7 @@ object ShockwaveRenderer {
 			RealisticTnt.LOGGER.info("Realistic TNT shockwave post-processing shader active")
 		}
 
+		val t0 = System.nanoTime()
 		try {
 			renderInternal(gameRenderer, levelState, effectiveProj, dimension, compiled)
 		} catch (t: Throwable) {
@@ -235,6 +236,8 @@ object ShockwaveRenderer {
 				failedLogged = true
 				RealisticTnt.LOGGER.warn("Shockwave post-processing error; falling back to Layer 1 effects", t)
 			}
+		} finally {
+			ClientPerfProfiler.recordShockwaveNs(System.nanoTime() - t0)
 		}
 	}
 
@@ -277,21 +280,24 @@ object ShockwaveRenderer {
 		val zZeroToOne = if (device.deviceInfo.isZZeroToOne) 1.0f else 0.0f
 		val tuning = BlastConfig.get()
 		val skyState = levelState.skyRenderState
-		val cloudProfile = IrisCloudCompat.snapshot(
-			levelState.cloudHeight,
-			skyState.skybox == DimensionType.Skybox.OVERWORLD,
-		)
-		val (sunX, sunY, sunZ) = if (skyState.skybox == DimensionType.Skybox.OVERWORLD) {
+		val isOverworld = skyState.skybox == DimensionType.Skybox.OVERWORLD
+		val cloudProfile = IrisCloudCompat.snapshot(levelState.cloudHeight, isOverworld)
+		val sunX: Float
+		val sunY: Float
+		val sunZ: Float
+		if (isOverworld) {
 			val a = skyState.sunAngle.toDouble()
-			Triple(-sin(a).toFloat(), cos(a).toFloat(), 0.0f)
+			sunX = (-sin(a)).toFloat()
+			sunY = cos(a).toFloat()
+			sunZ = 0.0f
 		} else {
-			Triple(0.0f, 0.35f, 0.0f)
+			sunX = 0.0f
+			sunY = 0.35f
+			sunZ = 0.0f
 		}
-		val (lightX, lightY, lightZ) = if (sunY >= 0.0f) {
-			Triple(sunX, sunY, sunZ)
-		} else {
-			Triple(-sunX, -sunY, -sunZ)
-		}
+		val lightX = if (sunY >= 0.0f) sunX else -sunX
+		val lightY = if (sunY >= 0.0f) sunY else -sunY
+		val lightZ = if (sunY >= 0.0f) sunZ else -sunZ
 		val skyColor = skyState.skyColor
 		val slots = ClientBlastManager.activeSlots(dimension, camPos.x, camPos.y, camPos.z)
 		val activeWaves = if (tuning.tsunamiShader) {
@@ -407,10 +413,12 @@ object ShockwaveRenderer {
 			scratchWidth = w
 			scratchHeight = h
 			scratchFormat = format
+			ClientPerfProfiler.recordShockwaveAlloc()
 		}
 		if (uboRing == null) {
 			val usage = GpuBuffer.USAGE_UNIFORM or GpuBuffer.USAGE_MAP_WRITE
 			uboRing = MappableRingBuffer({ "realistic_tnt:shockwave_ubo" }, usage, UBO_SIZE)
+			ClientPerfProfiler.recordShockwaveAlloc()
 		}
 	}
 

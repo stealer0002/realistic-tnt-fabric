@@ -1,5 +1,6 @@
 package dev.realistictnt
 
+import dev.realistictnt.core.GlobalBlastBudget
 import net.minecraft.network.protocol.game.ClientboundLightUpdatePacket
 import net.minecraft.server.level.ServerLevel
 import net.minecraft.world.level.ChunkPos
@@ -15,9 +16,9 @@ object ChunkRelightQueue {
 		val firstTick: Long,
 	)
 
-	private const val DEBOUNCE_TICKS: Long = 6L
-	private const val MAX_DEFER_TICKS: Long = 25L
-	private const val MAX_CHUNKS_PER_TICK: Int = 4
+	private const val DEBOUNCE_TICKS: Long = 10L
+	private const val MAX_DEFER_TICKS: Long = 35L
+	private const val MAX_CHUNKS_PER_TICK: Int = GlobalBlastBudget.DEFAULT_RELIGHT_CHUNKS_PER_TICK
 
 	private val dirtyByDim: HashMap<String, LinkedHashMap<Long, DirtyEntry>> = HashMap()
 
@@ -33,18 +34,18 @@ object ChunkRelightQueue {
 		}
 	}
 
-	fun tick(level: ServerLevel, budgetNs: Long) {
+	fun tick(level: ServerLevel, deadlineNs: Long) {
+		if (System.nanoTime() >= deadlineNs) return
 		val dim = WorldOps.dimensionId(level)
 		val map = dirtyByDim[dim] ?: return
 		if (map.isEmpty()) return
 
 		val now = level.gameTime
-		val startNs = System.nanoTime()
 		val lightEngine = level.chunkSource.lightEngine
 		var processed = 0
 		val it = map.entries.iterator()
 		while (it.hasNext() && processed < MAX_CHUNKS_PER_TICK) {
-			if (processed > 0 && (System.nanoTime() - startNs) >= budgetNs) break
+			if (System.nanoTime() >= deadlineNs) break
 			val entry = it.next()
 			if (entry.value.dueTick > now) continue
 			val chunkKey = entry.key

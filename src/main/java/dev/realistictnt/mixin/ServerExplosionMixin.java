@@ -4,6 +4,7 @@ import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import dev.realistictnt.BlastEngine;
 import dev.realistictnt.FuseController;
+import dev.realistictnt.core.BlastPerfProfiler;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Entity;
@@ -49,12 +50,29 @@ public abstract class ServerExplosionMixin {
 	@Unique
 	private boolean realisticTnt$pendingDeferVanilla = false;
 
+	@Unique
+	private long realisticTnt$explodeStartNs = 0L;
+
+	@Unique
+	private boolean realisticTnt$inExplode = false;
+
+	@Unique
+	private long realisticTnt$hurtStartNs = 0L;
+
 	@Inject(method = "explode()I", at = @At("HEAD"))
 	private void realisticTnt$onExplodeHead(CallbackInfoReturnable<Integer> cir) {
+		this.realisticTnt$inExplode = true;
+		this.realisticTnt$explodeStartNs = BlastPerfProfiler.beginAuto();
 		float yieldTnt = BlastEngine.INSTANCE.onExplosionStart(this.level, this.source, this.center, this.radius);
 		this.realisticTnt$pendingYield = yieldTnt;
 		this.realisticTnt$pendingBig = BlastEngine.INSTANCE.isBigYield(yieldTnt);
 		this.realisticTnt$pendingDeferVanilla = BlastEngine.INSTANCE.shouldDeferVanillaHit(this.source, yieldTnt);
+	}
+
+	@Inject(method = "explode()I", at = @At("RETURN"))
+	private void realisticTnt$onExplodeReturn(CallbackInfoReturnable<Integer> cir) {
+		this.realisticTnt$inExplode = false;
+		BlastPerfProfiler.endAuto(BlastPerfProfiler.Stage.DETONATE, this.realisticTnt$explodeStartNs);
 	}
 
 	@WrapOperation(
@@ -86,14 +104,24 @@ public abstract class ServerExplosionMixin {
 	 * their own shockwave), so BlastEngine.allowDamage must know how far this explosion reaches,
 	 * otherwise e.g. /tnt 1000 (radius 40) still hits everything from 10 to 80 blocks twice.
 	 */
-	@Inject(method = "hurtEntities()V", at = @At("HEAD"))
+	@Inject(method = "hurtEntities()V", at = @At("HEAD"), cancellable = true)
 	private void realisticTnt$hurtEntitiesHead(CallbackInfo ci) {
+		if (this.realisticTnt$pendingDeferVanilla) {
+			ci.cancel();
+			return;
+		}
+		if (!this.realisticTnt$inExplode) {
+			this.realisticTnt$hurtStartNs = BlastPerfProfiler.beginAuto();
+		}
 		BlastEngine.INSTANCE.getVanillaReach().set((double) (this.radius * 2.0f));
 	}
 
 	@Inject(method = "hurtEntities()V", at = @At("RETURN"))
 	private void realisticTnt$hurtEntitiesReturn(CallbackInfo ci) {
 		BlastEngine.INSTANCE.getVanillaReach().set(0.0);
+		if (!this.realisticTnt$inExplode) {
+			BlastPerfProfiler.endAuto(BlastPerfProfiler.Stage.DETONATE, this.realisticTnt$hurtStartNs);
+		}
 	}
 
 	/**

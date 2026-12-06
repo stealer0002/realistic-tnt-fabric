@@ -19,7 +19,10 @@ object BlastConstants {
 
 	/** Claude M18: milliseconds per tick all live big blasts together aim to spend on their ring passes. */
 	const val BLAST_TICK_BUDGET_MS: Double = 12.0
-	const val TOTAL_MOD_TICK_BUDGET_NS: Long = 14_000_000L
+	const val DEFAULT_TICK_BUDGET_MS: Int = 15
+	const val MIN_TICK_BUDGET_MS: Int = 2
+	const val MAX_TICK_BUDGET_MS: Int = 100
+	const val TOTAL_MOD_TICK_BUDGET_NS: Long = 15_000_000L
 	const val MIN_WORK_SCALE: Double = 0.02
 	const val EJECTA_PER_TICK: Int = 5
 	const val LIFT_YIELD: Float = 4.0f
