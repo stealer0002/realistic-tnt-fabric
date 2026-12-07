@@ -54,6 +54,7 @@ object CargoPlaneEffects {
 		ContrailRibbonRenderer.tick()
 		val aliveDrones = HashSet<UUID>()
 		val aliveJerichos = HashSet<UUID>()
+		val listener = if (CinematicClient.isActive()) client.gameRenderer.mainCamera().position() else player.position()
 
 		for (entity in level.entitiesForRendering()) {
 			if (entity.isRemoved) continue
@@ -92,7 +93,7 @@ object CargoPlaneEffects {
 					ensureDrone(client, entity, OrdnanceRegistry.SC500.sounds.enginePitch)
 					val phase = entity.phase()
 					// Only nearby planes play the siren: a big formation would otherwise start dozens of loops.
-					val sirenActive = entity.sirenEnabled() && player.distanceToSqr(entity) <= JERICHO_RANGE * JERICHO_RANGE && (
+					val sirenActive = entity.sirenEnabled() && entity.distanceToSqr(listener) <= JERICHO_RANGE * JERICHO_RANGE && (
 						phase == StukaEntity.Phase.ROLL_IN ||
 							phase == StukaEntity.Phase.DIVE ||
 							phase == StukaEntity.Phase.PULL_OUT
@@ -132,7 +133,12 @@ object CargoPlaneEffects {
 			}
 		}
 		drones.keys.retainAll(aliveDrones)
-		jerichos.keys.retainAll(aliveJerichos)
+		jerichos.entries.removeIf { (id, sound) ->
+			if (id in aliveJerichos) false else {
+				sound.endLoop()
+				true
+			}
+		}
 	}
 
 	private fun ensureDrone(client: Minecraft, entity: Entity, enginePitch: Float) {
@@ -231,6 +237,8 @@ object CargoPlaneEffects {
 			}
 			updateFromStuka()
 		}
+
+		fun endLoop() = stop()
 
 		private fun updateFromStuka() {
 			x = stuka.x

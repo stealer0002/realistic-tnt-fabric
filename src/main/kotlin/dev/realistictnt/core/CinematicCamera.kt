@@ -362,6 +362,7 @@ object CinematicShots {
 			val hi = min(max(s * 2.6, 260.0), maxAllowed)
 			return desired.coerceIn(min(lo, hi), hi)
 		}
+		if (known(plan.id) == MOAB) return min(max(plan.size * 2.4, 36.0), maxAllowed)
 		val desired = if (known(plan.id) == SC500) max(s * 1.18, 36.0) else max(s * 0.95, 36.0)
 		val lo = max(s * 0.6, 26.0)
 		val hi = min(max(s * 1.2, 40.0), maxAllowed)
@@ -383,16 +384,8 @@ object CinematicShots {
 				CinePhase.EFFECT -> effect
 			}
 		}
-		if (id == RDS37 || id == TROCANO) {
-			return when (phase) {
-				CinePhase.FLIGHT -> s.lead ?: plan.target
-				CinePhase.DESCENT -> s.payload ?: s.lead ?: plan.target
-				CinePhase.LINE, CinePhase.EFFECT -> plan.base.lerp(effect, 0.5)
-			}
-		}
-		// MOAB: low wide ground view for flight & effect; tracks parachute during descent.
 		return when (phase) {
-			CinePhase.FLIGHT -> plan.base.lerp(plan.target, 0.5)
+			CinePhase.FLIGHT -> s.lead ?: plan.target
 			CinePhase.DESCENT -> s.payload ?: s.lead ?: plan.target
 			CinePhase.LINE, CinePhase.EFFECT -> plan.base.lerp(effect, 0.5)
 		}
@@ -665,24 +658,7 @@ class CinematicDirector(val plan: CinePlan) {
 	}
 
 	private fun moabShot(phase: CinePhase, s: SceneSample, t: Double, effAgeSecs: Double, size: Double): RawTarget = when (phase) {
-		CinePhase.FLIGHT, CinePhase.LINE -> {
-			val u = CineMath.clamp01(t / 12.0)
-			val path = CatmullRom3(
-				worldPoint(plan.base, fwd = -12.0, right = 6.0, up = 0.5),
-				worldPoint(plan.base, fwd = -4.0, right = 2.0, up = 1.5),
-				worldPoint(plan.base, fwd = 6.0, right = -4.0, up = 2.5),
-				worldPoint(plan.base, fwd = 16.0, right = -10.0, up = 3.5),
-			)
-			val lead = resolveLead(s)
-			RawTarget(
-				eye = path.at(u),
-				look = lead,
-				subject = lead,
-				fov = 56.0 - 8.0 * CineMath.smooth(u),
-				eyeOmega = 6.0,
-				lookOmega = 14.0,
-			)
-		}
+		CinePhase.FLIGHT, CinePhase.LINE -> cargoFlightShot(s, t)
 		CinePhase.DESCENT -> {
 			val chute = resolvePayload(s)
 			val u = CineMath.clamp01(t / 12.0)
@@ -705,7 +681,11 @@ class CinematicDirector(val plan: CinePlan) {
 		CinePhase.EFFECT -> {
 			val eff = resolveEffect(s)
 			val dist = CinematicShots.effectDistance(plan)
-			val orbitPath = orbitArc(eff, plan.base, dist, baseHeight = 16.0, endHeight = 36.0, sweepDeg = 28.0)
+			// A short horizontal view distance still leaves room above the visible cloud.
+			val bounds = CinematicShots.effectVisualBounds(plan.size, effAgeSecs, thermobaric = false)
+			val height = bounds.centerYOffset + (bounds.maxYOffset + bounds.radius - bounds.centerYOffset) *
+				CineMath.smooth((2.0 - dist / bounds.radius).coerceIn(0.0, 1.0))
+			val orbitPath = orbitArc(eff, plan.base, dist, baseHeight = height, endHeight = height + 20.0, sweepDeg = 28.0)
 			val orbitU = CineMath.clamp01(effAgeSecs / 18.0)
 			val riseU = CineMath.smooth((effAgeSecs - 0.25) / 14.0)
 			val cloudFocus = eff + V3(0.0, size * (0.04 + 1.15 * riseU), 0.0)
@@ -778,25 +758,27 @@ class CinematicDirector(val plan: CinePlan) {
 		}
 	}
 
+	private fun cargoFlightShot(s: SceneSample, t: Double): RawTarget {
+		val plane = resolveLead(s)
+		val u = CineMath.clamp01(t / 10.0)
+		val rel = CatmullRom3(
+			V3(14.0, 4.0, 28.0),
+			V3(4.0, 2.0, 32.0),
+			V3(-6.0, 0.0, 30.0),
+			V3(-14.0, -2.0, 27.0),
+		).at(u)
+		return RawTarget(
+			eye = worldPoint(plane, fwd = rel.x, right = rel.z, up = rel.y),
+			look = plane,
+			subject = plane,
+			fov = 60.0 - 4.0 * CineMath.smooth(u),
+			eyeOmega = 16.0,
+			lookOmega = 18.0,
+		)
+	}
+
 	private fun trocanoShot(phase: CinePhase, s: SceneSample, t: Double, effAgeSecs: Double, size: Double): RawTarget = when (phase) {
-		CinePhase.FLIGHT, CinePhase.LINE -> {
-			val plane = resolveLead(s)
-			val u = CineMath.clamp01(t / 10.0)
-			val rel = CatmullRom3(
-				V3(14.0, 4.0, 28.0),
-				V3(4.0, 2.0, 32.0),
-				V3(-6.0, 0.0, 30.0),
-				V3(-14.0, -2.0, 27.0),
-			).at(u)
-			RawTarget(
-				eye = worldPoint(plane, fwd = rel.x, right = rel.z, up = rel.y),
-				look = plane,
-				subject = plane,
-				fov = 60.0 - 4.0 * CineMath.smooth(u),
-				eyeOmega = 16.0,
-				lookOmega = 18.0,
-			)
-		}
+		CinePhase.FLIGHT, CinePhase.LINE -> cargoFlightShot(s, t)
 		CinePhase.DESCENT -> {
 			val chute = resolvePayload(s)
 			val u = CineMath.clamp01(t / 12.0)
@@ -914,7 +896,7 @@ class CinematicDirector(val plan: CinePlan) {
 				worldPoint(plan.target, fwd = -98.0, right = 48.0, up = 125.0),
 				worldPoint(plan.target, fwd = -90.0, right = 44.0, up = 118.0),
 			)
-			val activeSubject = s.lead ?: lastKnownLead ?: s.formationCenter ?: lastKnownFormation ?: resolveEffect(s)
+			val activeSubject = s.payload ?: resolveEffect(s)
 			RawTarget(
 				eye = sweep.at(u),
 				look = activeSubject,
@@ -927,8 +909,9 @@ class CinematicDirector(val plan: CinePlan) {
 		CinePhase.EFFECT -> {
 			val eff = resolveEffect(s)
 			val dist = CinematicShots.effectDistance(plan)
-			val startEye = worldPoint(eff, fwd = dist * 0.78, right = dist * 0.62, up = 12.0)
-			val orbitPath = orbitArc(eff, startEye, dist, baseHeight = 12.0, endHeight = 16.0, sweepDeg = 40.0)
+			val wide = max(dist, 90.0).coerceAtMost(plan.viewSpan * 0.9)
+			val startEye = worldPoint(eff, fwd = -wide, right = wide * 0.48, up = wide)
+			val orbitPath = orbitArc(eff, startEye, wide, baseHeight = wide, endHeight = wide * 1.15, sweepDeg = 40.0)
 			val orbitU = CineMath.clamp01(effAgeSecs / 12.0)
 			val riseU = CineMath.smooth(effAgeSecs / 6.0)
 			val focus = eff + V3(0.0, size * (0.08 + 0.22 * riseU), 0.0)

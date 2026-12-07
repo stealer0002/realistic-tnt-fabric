@@ -66,7 +66,7 @@ object GlobalBlastBudget {
 		val depthEst = max(16.0, radius * 0.75)
 		val depthScaled = (32_000.0 / depthEst).coerceIn(100.0, 600.0)
 		val scaled = depthScaled * workScale.coerceIn(BlastConstants.MIN_WORK_SCALE, 1.0)
-		return min(remainingCols, max(100.0, scaled))
+		return min(remainingCols, scaled)
 	}
 
 	fun passColumnsCap(remainingCols: Double, workScale: Double): Double {

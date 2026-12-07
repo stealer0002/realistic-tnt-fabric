@@ -199,6 +199,34 @@ class CinematicCameraTest {
 	}
 
 	@Test
+	fun ivyCameraStaysOutsideTheCloudWithShortAndLongViewDistances() {
+		for (view in listOf(2, 8, 12, 32)) {
+			val p = plan("moab", size = 400.0, view = view)
+			val director = CinematicDirector(p)
+			repeat(400) { tick ->
+				val age = tick / 20.0
+				val pose = director.step(SceneSample(effect = target, detonated = true), 0.05, age)
+				val bounds = CinematicShots.effectVisualBounds(p.size, age, false)
+				assertTrue(pose.eye.horizontalDistance(target) > bounds.radius || pose.eye.y > target.y + bounds.maxYOffset,
+					"view=$view age=$age eye=${pose.eye}")
+			}
+		}
+	}
+
+	@Test
+	fun formationKeepsFallingPayloadAndImpactInViewDuringPullout() {
+		val p = plan("sc500", formation = 9, size = 29.0)
+		val dir = CinematicDirector(p)
+		val departing = target + V3(180.0, 200.0, 0.0)
+		val bomb = target + V3(2.0, 12.0, 4.0)
+		val impact = target + V3(-4.0, 2.0, -2.0)
+		assertEquals(bomb, dir.step(SceneSample(lead = departing, payload = bomb, released = true, pending = 4), 0.05).subjectPos)
+		assertEquals(impact, dir.step(SceneSample(lead = departing, effect = impact, released = true, detonated = true, pending = 3), 0.05).subjectPos)
+		val last = dir.step(SceneSample(effect = impact, released = true, detonated = true), 0.05)
+		assertTrue(last.eye.y > impact.y + 60.0)
+	}
+
+	@Test
 	fun plannerSurvivesBadInput() {
 		val p = CinematicPlanner.plan("moab", target, 0.0, 0.0, Double.NaN, -5.0, 3, 0)
 		assertTrue(p.base.x.isFinite() && p.base.z.isFinite())
@@ -209,9 +237,9 @@ class CinematicCameraTest {
 	@Test
 	fun anchorsKeepCameraAndSubjectsLoaded() {
 		val moab = plan("moab")
-		val a = CinematicShots.anchor(moab, CinePhase.FLIGHT, SceneSample(lead = V3(0.0, 200.0, 0.0)))
-		assertEquals(moab.base.lerp(target, 0.5), a)
-		assertTrue(a.horizontalDistance(moab.base) <= moab.viewSpan / 2 + 1e-6)
+		val aircraft = V3(0.0, 200.0, 0.0)
+		assertEquals(aircraft, CinematicShots.anchor(moab, CinePhase.FLIGHT, SceneSample(lead = aircraft)))
+		assertTrue(CinematicDirector(moab).step(SceneSample(lead = aircraft), 0.05).eye.distance(aircraft) in 25.0..40.0)
 		val chute = V3(980.0, 140.0, -2000.0)
 		assertEquals(chute, CinematicShots.anchor(moab, CinePhase.DESCENT, SceneSample(payload = chute)))
 

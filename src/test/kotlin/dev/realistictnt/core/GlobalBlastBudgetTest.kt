@@ -8,6 +8,14 @@ import kotlin.test.assertTrue
 
 class GlobalBlastBudgetTest {
 	@Test
+	fun deepCraterRespondsToAnOverBudgetTick() {
+		val full = GlobalBlastBudget.carveColumnsCap(600.0, 1200.0, 1.0)
+		val reduced = GlobalBlastBudget.carveColumnsCap(600.0, 1200.0, BlastConstants.MIN_WORK_SCALE)
+		assertTrue(reduced > 0.0)
+		assertEquals(full * BlastConstants.MIN_WORK_SCALE, reduced, 1e-9)
+	}
+
+	@Test
 	fun roundRobinDistributesProgressFairlyAcrossManyBlasts() {
 		GlobalBlastBudget.clear()
 		val dim = "minecraft:overworld"

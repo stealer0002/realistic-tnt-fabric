@@ -19,13 +19,13 @@ object StrikeChunkHolds {
 
 	// Vanilla coalesces equal tickets. Keep each owner's position so overlapping flights share safely.
 	private data class TicketKey(val level: ServerLevel, val chunk: ChunkPos, val radius: Int)
-	private val aircraft = mutableMapOf<Entity, TicketKey>()
+	private val entityTickets = mutableMapOf<Entity, TicketKey>()
 	private val ticketCounts = HashMap<TicketKey, Int>()
 
 	private fun ticketRadiusFor(plane: Entity): Int =
 		if (plane is StukaEntity) 2 else CargoPlaneEntity.TICKET_RADIUS
 
-	private fun acquireAircraftTicket(key: TicketKey) {
+	private fun acquireTicket(key: TicketKey) {
 		val prev = ticketCounts[key] ?: 0
 		ticketCounts[key] = prev + 1
 		if (prev == 0) {
@@ -33,7 +33,7 @@ object StrikeChunkHolds {
 		}
 	}
 
-	private fun releaseAircraftTicket(key: TicketKey) {
+	private fun releaseTicket(key: TicketKey) {
 		val prev = ticketCounts[key] ?: return
 		if (prev <= 1) {
 			ticketCounts.remove(key)
@@ -43,22 +43,27 @@ object StrikeChunkHolds {
 		}
 	}
 
-	fun followAircraft(level: ServerLevel, plane: Entity) = BlastPerfProfiler.measureAuto(BlastPerfProfiler.Stage.TICKETS) {
-		// A Stuka may finish its departure and discard itself in the middle of its movement tick.
-		if (plane.isRemoved) return@measureAuto
-		val chunk = plane.chunkPosition()
-		val radius = ticketRadiusFor(plane)
-		val prev = aircraft[plane]
+	fun followAircraft(level: ServerLevel, plane: Entity) = trackEntity(level, plane, ticketRadiusFor(plane))
+
+	/** Keep a remotely armed fuse ticking even when its operator leaves simulation distance. */
+	fun holdRemoteFuse(level: ServerLevel, bomb: Entity) = trackEntity(level, bomb, 2)
+
+	private fun trackEntity(level: ServerLevel, entity: Entity, radius: Int) = BlastPerfProfiler.measureAuto(BlastPerfProfiler.Stage.TICKETS) {
+		if (entity.isRemoved) return@measureAuto
+		val chunk = entity.chunkPosition()
+		val prev = entityTickets[entity]
 		if (prev != null && prev.chunk == chunk && prev.radius == radius && prev.level === level) return@measureAuto
 		val next = TicketKey(level, chunk, radius)
-		aircraft[plane] = next
-		acquireAircraftTicket(next)
-		if (prev != null) releaseAircraftTicket(prev)
+		entityTickets[entity] = next
+		acquireTicket(next)
+		if (prev != null) releaseTicket(prev)
 	}
 
-	fun forgetAircraft(plane: Entity) = BlastPerfProfiler.measureAuto(BlastPerfProfiler.Stage.TICKETS) {
-		val previous = aircraft.remove(plane) ?: return@measureAuto
-		releaseAircraftTicket(previous)
+	fun forgetAircraft(plane: Entity) = releaseEntityTicket(plane)
+
+	private fun releaseEntityTicket(entity: Entity) = BlastPerfProfiler.measureAuto(BlastPerfProfiler.Stage.TICKETS) {
+		val previous = entityTickets.remove(entity) ?: return@measureAuto
+		releaseTicket(previous)
 	}
 
 	// Bound outstanding ticket work even when an item has zero cooldown.
@@ -96,7 +101,11 @@ object StrikeChunkHolds {
 
 	fun onLevelTick(level: ServerLevel) {
 		// Some world removals call setRemoved directly, bypassing the entity's remove override.
-		aircraft.keys.filter { it.level() === level && it.isRemoved }.forEach(::forgetAircraft)
+		for ((entity, ticket) in entityTickets.entries.toList()) {
+			if (ticket.level !== level) continue
+			if (entity.isRemoved || entity.level() !== level) releaseEntityTicket(entity)
+			else if (entity.chunkPosition() != ticket.chunk) trackEntity(level, entity, ticket.radius)
+		}
 		if (holds.isEmpty()) return
 		val live = BlastEngine.blasts.mapTo(HashSet()) { it.id }
 		holds.removeAll { hold ->
@@ -110,7 +119,7 @@ object StrikeChunkHolds {
 
 	fun onLevelUnload(level: ServerLevel) {
 		TargetPreload.onLevelUnload(level)
-		aircraft.keys.filter { it.level() === level }.forEach(::forgetAircraft)
+		entityTickets.filterValues { it.level === level }.keys.forEach(::releaseEntityTicket)
 		val it = ticketCounts.entries.iterator()
 		while (it.hasNext()) {
 			val (key, _) = it.next()
@@ -127,6 +136,6 @@ object StrikeChunkHolds {
 	}
 
 	fun onServerStopping() {
-		for (level in (aircraft.keys.map { it.level() as ServerLevel } + holds.map { it.level }).toSet()) onLevelUnload(level)
+		for (level in (entityTickets.values.map { it.level } + holds.map { it.level }).toSet()) onLevelUnload(level)
 	}
 }

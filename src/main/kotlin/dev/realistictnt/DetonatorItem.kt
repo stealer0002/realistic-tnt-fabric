@@ -190,6 +190,7 @@ class DetonatorItem(properties: Properties) : Item(properties) {
 						fuseTicks = BlastConstants.DETONATOR_FUSE_TICKS,
 					)
 					if (ordnance != null) {
+						StrikeChunkHolds.holdRemoteFuse(targetLevel, ordnance)
 						lit++
 					} else {
 						unloaded++
