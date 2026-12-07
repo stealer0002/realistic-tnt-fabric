@@ -5,7 +5,7 @@
 	"name": "Realistic TNT",
 	"description": "Explosions with real craters, flying debris, shockwaves, remote detonator, and unlimited TNT mass scaling. Java Edition (Fabric) port of stealer0002/horizon-realistic-tnt.",
 	"authors": [
-		"Antonio (stealer0002): original mod and Java/Fabric port"
+		"stealer0002 (original mod and Java/Fabric port)"
 	],
 	"contributors": [
 		"Gemini 4 Neon via Antigravity (helped with the Java/Fabric port)"

@@ -205,8 +205,8 @@ There are also expert keys (`ESCAPE_SPEED`, `MAX_FOLD`, `BREAKS_AT`). Leave them
 
 ## ❤️ Credits & license
 
-- Original mod by **Antonio (stealer0002)**: [horizon-realistic-tnt](https://github.com/stealer0002/horizon-realistic-tnt)
-- Java Edition / Fabric port by **Antonio (stealer0002)**, built with the help of **Gemini 4 Neon** (Antigravity)
+- Original mod by **stealer0002**: [horizon-realistic-tnt](https://github.com/stealer0002/horizon-realistic-tnt)
+- Java Edition / Fabric port by **stealer0002**, built with the help of **Gemini 4 Neon** (Antigravity)
 - Released under the **[MIT License](LICENSE)**
 
 <p align="center"><sub>Light the fuse responsibly. 🧨</sub></p>
