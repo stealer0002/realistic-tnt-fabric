@@ -163,6 +163,8 @@ See the [0.1.3 release notes](https://github.com/stealer0002/realistic-tnt-fabri
 
 Everything lives in `config/realistic_tnt.conf` as `KEY = value` lines. The file is created automatically at `config/realistic_tnt.conf` the first time the game (or server) starts.
 
+**In-game screen:** with [Mod Menu](https://modrinth.com/mod/modmenu) installed, open *Mods → Realistic TNT → Config* to change the common settings with sliders and toggles. Saving writes the same file and applies right away in singleplayer. On a dedicated server, the server's own file decides destruction and tsunamis. Expert keys stay file-only.
+
 | Key | Default | What it does |
 |---|:---:|---|
 | `TNT_FLASH` | `1.0` | Screen flash and afterimage strength. **Set to `0` for photosensitivity.** |
@@ -203,8 +205,8 @@ There are also expert keys (`ESCAPE_SPEED`, `MAX_FOLD`, `BREAKS_AT`). Leave them
 
 ## ❤️ Credits & license
 
-- Original mod by **stealer0002**: [horizon-realistic-tnt](https://github.com/stealer0002/horizon-realistic-tnt)
-- Java Edition / Fabric port by **Gemini 4 Neon**
+- Original mod by **Antonio (stealer0002)**: [horizon-realistic-tnt](https://github.com/stealer0002/horizon-realistic-tnt)
+- Java Edition / Fabric port by **Antonio (stealer0002)**, built with the help of **Gemini 4 Neon** (Antigravity)
 - Released under the **[MIT License](LICENSE)**
 
 <p align="center"><sub>Light the fuse responsibly. 🧨</sub></p>

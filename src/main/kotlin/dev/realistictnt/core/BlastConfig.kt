@@ -3,6 +3,8 @@ package dev.realistictnt.core
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
 import java.nio.file.Path
+import java.nio.file.AtomicMoveNotSupportedException
+import java.nio.file.StandardCopyOption
 import java.nio.file.StandardOpenOption
 
 data class Tuning(
@@ -85,9 +87,35 @@ object BlastConfig {
 		}
 	}
 
+	/**
+	 * Saves [tuning] to the config file (used by the in-game config screen) and makes it the
+	 * live config right away. Writes to a temp file first so a crash never leaves half a file.
+	 */
+	fun save(configDir: Path, tuning: Tuning, warn: (String) -> Unit = {}): Boolean {
+		current = tuning
+		val path = configDir.resolve(FILE_NAME)
+		return try {
+			Files.createDirectories(configDir)
+			val tmp = configDir.resolve("$FILE_NAME.tmp")
+			Files.writeString(tmp, fileText(tuning), StandardCharsets.UTF_8)
+			try {
+				Files.move(tmp, path, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
+			} catch (_: AtomicMoveNotSupportedException) {
+				Files.move(tmp, path, StandardCopyOption.REPLACE_EXISTING)
+			}
+			true
+		} catch (e: Exception) {
+			warn("Could not save $path: ${e.message}")
+			false
+		}
+	}
+
 	/** The commented first-launch config file. Every value is taken from [DEFAULTS]. */
-	fun defaultFileText(): String {
-		val d = DEFAULTS
+	fun defaultFileText(): String = fileText(DEFAULTS)
+
+	/** The commented config file for [d]. Parsing it gives back [d]. */
+	fun fileText(d: Tuning): String {
+		val isDefault = d == DEFAULTS
 		val sections = listOf(
 			"Visuals" to listOf(
 				Setting("TNT_FLASH", d.tntFlash, "screen flash strength, 0 to 2 (0 for photosensitivity)"),
@@ -133,9 +161,13 @@ object BlastConfig {
 			),
 		)
 		val out = StringBuilder()
-		out.append("# Realistic TNT config. Edit a value and restart the game.\n")
+		out.append("# Realistic TNT config. Edit a value and restart the game, or use the in-game screen (Mod Menu).\n")
 		out.append("# Format: KEY = value. Lines starting with # are ignored.\n")
-		out.append("# Every value below is the default. Delete this file to go back to defaults.\n")
+		if (isDefault) {
+			out.append("# Every value below is the default. Delete this file to go back to defaults.\n")
+		} else {
+			out.append("# Saved from the in-game config screen. Delete this file to go back to defaults.\n")
+		}
 		sections.forEach { (title, settings) ->
 			out.append('\n').append("# --- $title ---\n")
 			settings.forEach { out.append(it.line()).append('\n') }

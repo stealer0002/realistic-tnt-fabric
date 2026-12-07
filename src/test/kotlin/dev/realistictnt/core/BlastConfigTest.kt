@@ -173,4 +173,25 @@ class BlastConfigTest {
 			BlastConfig.setForTest(BlastConfig.DEFAULTS)
 		}
 	}
+
+	@Test
+	fun savedFileParsesBackToTheSameTuning() {
+		val dir = Files.createTempDirectory("rtnt-save")
+		try {
+			val tuning = BlastConfig.DEFAULTS.copy(
+				tntFlash = 0.35f, tntDetail = 2, scorch = false, debrisPercent = 40,
+				tsunamiMaxHeight = 30, anthem = false, craterMaxRadius = 128, breaksAt = listOf(0.5, 1.5, 2.5, 3.5),
+			)
+			assertTrue(BlastConfig.save(dir, tuning))
+			assertEquals(tuning, BlastConfig.get())
+			val text = Files.readString(dir.resolve(BlastConfig.FILE_NAME), StandardCharsets.UTF_8)
+			val warnings = mutableListOf<String>()
+			assertEquals(tuning, BlastConfig.parse(text) { warnings += it })
+			assertTrue(warnings.isEmpty(), warnings.toString())
+			assertFalse(Files.exists(dir.resolve(BlastConfig.FILE_NAME + ".tmp")))
+		} finally {
+			BlastConfig.setForTest(BlastConfig.DEFAULTS)
+			dir.toFile().deleteRecursively()
+		}
+	}
 }
