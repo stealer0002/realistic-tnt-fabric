@@ -368,6 +368,21 @@ data class ShockImpactPayload(val strength: Float) : CustomPacketPayload {
 	}
 }
 
+/** Claude M32: how dark the nuclear winter of [dimension] is, 0 (clear) to 1. */
+data class NuclearWinterPayload(val dimension: String, val intensity: Float) : CustomPacketPayload {
+	override fun type() = TYPE
+	companion object {
+		val TYPE = CustomPacketPayload.Type<NuclearWinterPayload>(Identifier.fromNamespaceAndPath(RealisticTnt.MOD_ID, "nuclear_winter"))
+		val CODEC: StreamCodec<RegistryFriendlyByteBuf, NuclearWinterPayload> = StreamCodec.of(
+			{ buf, p ->
+				buf.writeUtf(p.dimension)
+				buf.writeFloat(p.intensity)
+			},
+			{ buf -> NuclearWinterPayload(buf.readUtf(), buf.readFloat()) },
+		)
+	}
+}
+
 data class OpenAssemblyScreenPayload(val pos: BlockPos) : CustomPacketPayload {
 	override fun type(): CustomPacketPayload.Type<OpenAssemblyScreenPayload> = TYPE
 
@@ -656,6 +671,7 @@ object ModNetworking {
 		PayloadTypeRegistry.clientboundPlay().register(CinematicStartPayload.TYPE, CinematicStartPayload.CODEC)
 		PayloadTypeRegistry.clientboundPlay().register(CinematicSyncPayload.TYPE, CinematicSyncPayload.CODEC)
 		PayloadTypeRegistry.clientboundPlay().register(CinematicStopPayload.TYPE, CinematicStopPayload.CODEC)
+		PayloadTypeRegistry.clientboundPlay().register(NuclearWinterPayload.TYPE, NuclearWinterPayload.CODEC)
 		PayloadTypeRegistry.serverboundPlay().register(CinematicEndPayload.TYPE, CinematicEndPayload.CODEC)
 
 		PayloadTypeRegistry.serverboundPlay().register(SaveTacticalRemotePayload.TYPE, SaveTacticalRemotePayload.CODEC)

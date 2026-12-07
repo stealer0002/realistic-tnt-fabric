@@ -170,6 +170,11 @@ Everything lives in `config/realistic_tnt.conf` as `KEY = value` lines. The file
 | `TNT_DETAIL` | `1` | Shader quality: `0` low, `1` normal, `2` high |
 | `MUSHROOM_MIN_YIELD` | `1000` | TNT count where the mushroom cloud starts to form |
 | `MUSHROOM_FULL_YIELD` | `5000` | TNT count for a fully formed mushroom cloud |
+| `CLOUD_LINGER_SECS` | `240` | Seconds a full mushroom cloud stays in the sky after the blast (`0` turns it off, max `1800`) |
+| `NUCLEAR_WINTER` | `true` | Huge blasts darken the overworld sky for days, with ash, snow, ice and cold |
+| `WINTER_MIN_YIELD` | `100000` | Smallest TNT count that starts a nuclear winter |
+| `WINTER_HALF_LIFE_DAYS` | `3` | In-game days for the winter to fade by half (`0.1–100`) |
+| `WINTER_FREEZE` | `true` | Players out under a dark winter sky slowly freeze (leather armour keeps them warm) |
 | `DEBRIS_PERCENT` | `5` | Share of destroyed blocks thrown as flying debris |
 | `LIFT_YIELD` | `4.0` | Yield where blasts start lifting the surface |
 | `LIFT_THROWS` | `20` | Max lifted blocks launched as flying debris |

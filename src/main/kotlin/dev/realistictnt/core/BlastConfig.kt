@@ -25,6 +25,11 @@ data class Tuning(
 	val maxThrowSpeed: Double = BlastConstants.DEFAULT_MAX_THROW_SPEED,
 	val mushroomMinYield: Float = BlastConstants.MUSHROOM_MIN_YIELD,
 	val mushroomFullYield: Float = BlastConstants.MUSHROOM_FULL_YIELD,
+	val cloudLingerSecs: Float = BlastConstants.CLOUD_LINGER_SECS,
+	val nuclearWinter: Boolean = BlastConstants.DEFAULT_NUCLEAR_WINTER,
+	val winterMinYield: Float = BlastConstants.WINTER_MIN_YIELD,
+	val winterHalfLifeDays: Float = BlastConstants.WINTER_HALF_LIFE_DAYS,
+	val winterFreeze: Boolean = BlastConstants.DEFAULT_WINTER_FREEZE,
 	val tsunami: Boolean = BlastConstants.DEFAULT_TSUNAMI,
 	val tsunamiMinYield: Float = BlastConstants.TSUNAMI_MIN_YIELD,
 	val tsunamiMaxHeight: Int = BlastConstants.TSUNAMI_MAX_HEIGHT,
@@ -95,6 +100,13 @@ object BlastConfig {
 				Setting("TNT_DETAIL", d.tntDetail, "shader quality: 0 low, 1 normal, 2 high"),
 				Setting("MUSHROOM_MIN_YIELD", d.mushroomMinYield, "TNT count where the mushroom cloud starts to form"),
 				Setting("MUSHROOM_FULL_YIELD", d.mushroomFullYield, "TNT count for a fully formed mushroom cloud"),
+				Setting("CLOUD_LINGER_SECS", d.cloudLingerSecs, "seconds a full mushroom cloud stays in the sky, 0 to 1800"),
+			),
+			"Nuclear winter" to listOf(
+				Setting("NUCLEAR_WINTER", d.nuclearWinter, "huge blasts darken the sky and bring ash, snow and ice"),
+				Setting("WINTER_MIN_YIELD", d.winterMinYield, "smallest TNT count that starts a nuclear winter"),
+				Setting("WINTER_HALF_LIFE_DAYS", d.winterHalfLifeDays, "in-game days for the winter to fade by half, 0.1 to 100"),
+				Setting("WINTER_FREEZE", d.winterFreeze, "players out under a dark winter sky slowly freeze"),
 			),
 			"Destruction" to listOf(
 				Setting("DEBRIS_PERCENT", d.debrisPercent, "% of destroyed blocks thrown as flying debris, 0 to 100"),
@@ -193,6 +205,11 @@ object BlastConfig {
 		"MAX_THROW_SPEED" -> value.toDoubleOrNull()?.takeIf { it.isFinite() && it > 0.0 && it <= 3.9 }?.let { config.copy(maxThrowSpeed = it) }
 		"MUSHROOM_MIN_YIELD" -> value.toFloatOrNull()?.takeIf { it.isFinite() && it > 0.0f }?.let { config.copy(mushroomMinYield = it) }
 		"MUSHROOM_FULL_YIELD" -> value.toFloatOrNull()?.takeIf { it.isFinite() && it > 0.0f }?.let { config.copy(mushroomFullYield = it) }
+		"CLOUD_LINGER_SECS" -> value.toFloatOrNull()?.takeIf { it.isFinite() && it in 0.0f..1800.0f }?.let { config.copy(cloudLingerSecs = it) }
+		"NUCLEAR_WINTER" -> value.toBooleanStrictOrNull()?.let { config.copy(nuclearWinter = it) }
+		"WINTER_MIN_YIELD" -> value.toFloatOrNull()?.takeIf { it.isFinite() && it > 0.0f }?.let { config.copy(winterMinYield = it) }
+		"WINTER_HALF_LIFE_DAYS" -> value.toFloatOrNull()?.takeIf { it.isFinite() && it in 0.1f..100.0f }?.let { config.copy(winterHalfLifeDays = it) }
+		"WINTER_FREEZE" -> value.toBooleanStrictOrNull()?.let { config.copy(winterFreeze = it) }
 		"TSUNAMI" -> value.toBooleanStrictOrNull()?.let { config.copy(tsunami = it) }
 		"TSUNAMI_MIN_YIELD" -> value.toFloatOrNull()?.takeIf { it.isFinite() && it > 0.0f }?.let { config.copy(tsunamiMinYield = it) }
 		"TSUNAMI_MAX_HEIGHT" -> value.toIntOrNull()?.takeIf { it in 2..64 }?.let { config.copy(tsunamiMaxHeight = it) }

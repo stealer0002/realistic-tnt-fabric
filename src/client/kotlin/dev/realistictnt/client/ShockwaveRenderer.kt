@@ -16,6 +16,7 @@ import com.mojang.renderpearl.api.textures.GpuTextureView
 import dev.realistictnt.RealisticTnt
 import dev.realistictnt.core.BlastConfig
 import dev.realistictnt.core.BlastMath
+import dev.realistictnt.core.NuclearWinterMath
 import net.minecraft.client.CloudStatus
 import net.minecraft.client.Minecraft
 import net.minecraft.client.renderer.GameRenderer
@@ -47,10 +48,10 @@ object ShockwaveRenderer {
 		)
 		.build()
 
-	// 4x mat4 (256 B) + 35x vec4 (560 B) = 816 bytes. The vec4 count, the write order in renderInternal
+	// 4x mat4 (256 B) + 39x vec4 (624 B) = 880 bytes. The vec4 count, the write order in renderInternal
 	// and the ShockwaveUniforms block in shockwave.fsh must change together (a mismatch fails silently:
 	// the pipeline just falls back to the Layer 1 effects).
-	private const val UBO_VEC4S: Int = 35
+	private const val UBO_VEC4S: Int = 39
 	private val UBO_SIZE: Int = Std140SizeCalculator().apply {
 		repeat(4) { putMat4f() }
 		repeat(UBO_VEC4S) { putVec4() }
@@ -202,7 +203,9 @@ object ShockwaveRenderer {
 		// (and its full-screen colour copy) is skipped entirely and vanilla clouds draw as usual.
 		val hasBlasts = ClientBlastManager.hasActiveBlasts(dimension)
 		val hasTsunamis = tuning.tsunamiShader && ClientBlastManager.hasActiveTsunamis(dimension)
-		if (!hasBlasts && !hasTsunamis && ClientBlastManager.impactIntensity() * tuning.tntDistortion <= 0.001f) return
+		// Claude M32: a nuclear winter keeps the pass on to darken the sky, even with nothing exploding.
+		val hasWinter = isOverworldSky && NuclearWinterClient.isVisible(dimension)
+		if (!hasBlasts && !hasTsunamis && !hasWinter && ClientBlastManager.impactIntensity() * tuning.tntDistortion <= 0.001f) return
 
 		val compiled: CompiledRenderPipeline = try {
 			RenderSystem.getCompiledPipelineNullable(PIPELINE)
@@ -386,6 +389,14 @@ object ShockwaveRenderer {
 			// CloudDrift (vec4 #35): w = frame index for the per-frame jitter of the marches.
 			frameIndex = (frameIndex + 1) and 1023
 			builder.putVec4(levelState.cloudHeight - camPos.y.toFloat(), if (IrisCloudCompat.active()) 1.0f else 0.0f, 0.0f, frameIndex.toFloat())
+			// Claude M32: Blast0Drift..Blast2Drift (vec4 #36..#38): xz = wind drift of the cap, w = cloud life secs.
+			for (i in 6 until 9) {
+				val v = slots[i]
+				builder.putVec4(v[0], v[1], v[2], v[3])
+			}
+			// WinterParams (vec4 #39): x = nuclear winter intensity, y = sunlight let through.
+			val winter = if (isOverworld) NuclearWinterClient.intensity(dimension) else 0.0f
+			builder.putVec4(winter, NuclearWinterMath.sunlight(winter), 0.0f, 0.0f)
 			builder.get()
 		}
 

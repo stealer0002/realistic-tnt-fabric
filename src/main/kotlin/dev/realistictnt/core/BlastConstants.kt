@@ -34,6 +34,13 @@ object BlastConstants {
 	const val DEFAULT_MAX_THROW_SPEED: Double = 1.6
 	const val MUSHROOM_MIN_YIELD: Float = 1000.0f
 	const val MUSHROOM_FULL_YIELD: Float = 5000.0f
+	/** Claude M32: seconds a full mushroom cloud stays in the sky after the blast itself is over. */
+	const val CLOUD_LINGER_SECS: Float = 240.0f
+	const val DEFAULT_NUCLEAR_WINTER: Boolean = true
+	/** Claude M32: smallest yield whose soot reaches the upper sky (100k TNT). */
+	const val WINTER_MIN_YIELD: Float = 100_000.0f
+	const val WINTER_HALF_LIFE_DAYS: Float = 3.0f
+	const val DEFAULT_WINTER_FREEZE: Boolean = true
 	const val DEFAULT_TSUNAMI: Boolean = true
 	const val DEFAULT_TSUNAMI_FLOOD: Boolean = true
 	const val DEFAULT_TSUNAMI_SHADER: Boolean = true
