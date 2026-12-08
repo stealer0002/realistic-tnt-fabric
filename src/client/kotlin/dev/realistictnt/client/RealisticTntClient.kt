@@ -188,6 +188,7 @@ object RealisticTntClient : ClientModInitializer {
 		ClientPlayConnectionEvents.DISCONNECT.register { _, _ ->
 			ExploredMap.disconnect()
 			TacticalRemotePanel.clearTargets()
+			dev.realistictnt.client.holo.StrikeLog.clear()
 			HoloPanelController.close()
 			ClientBlastManager.clear()
 			NuclearWinterClient.clear()

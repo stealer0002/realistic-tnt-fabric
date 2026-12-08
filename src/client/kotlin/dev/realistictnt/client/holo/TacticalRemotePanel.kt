@@ -12,6 +12,7 @@ import dev.realistictnt.core.DeliveryType
 import dev.realistictnt.core.OrdnanceEntry
 import dev.realistictnt.core.PowerMemory
 import dev.realistictnt.core.StrikeFormation
+import dev.realistictnt.core.StrikePreview
 import dev.realistictnt.core.OrdnanceRegistry
 import dev.realistictnt.core.TacticalRemoteState
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking
@@ -146,6 +147,10 @@ class TacticalRemotePanel(
 	}
 
 	private var refreshIndex = 0
+	private var hoverOnMap = false
+
+	/** Damage rings, predicted plume and earlier strikes on the map. */
+	private var showOverlay = true
 	private var pointerX = 0f
 	private var pointerY = 0f
 
@@ -154,11 +159,17 @@ class TacticalRemotePanel(
 			pointerX = hit.x
 			pointerY = hit.y
 		}
+		hoverOnMap = hit != null && mapMode && mapView.contains(MAP_X, MAP_Y, hit.x, hit.y)
 		if (!mapMode) return
 		val click = mapView.pointer(hit, leftDown) ?: return
 		val (wx, wz) = mapView.worldAt(MAP_X, MAP_Y, click.first, click.second)
-		val bx = kotlin.math.floor(wx).toInt()
-		val bz = kotlin.math.floor(wz).toInt()
+		// A click right next to an earlier strike re-targets that exact spot.
+		val snapBlocks = 4.0 * StrikeMapView.TEX * mapView.blocksPerTexel / StrikeMapView.SIZE_PX
+		val snap = StrikeLog.of(targetKey).lastOrNull {
+			kotlin.math.abs(it.x + 0.5 - wx) <= snapBlocks && kotlin.math.abs(it.z + 0.5 - wz) <= snapBlocks
+		}
+		val bx = snap?.x ?: kotlin.math.floor(wx).toInt()
+		val bz = snap?.z ?: kotlin.math.floor(wz).toInt()
 		val player = Minecraft.getInstance().player
 		if (ExploredMap.cache.get(bx shr 4, bz shr 4) == null) {
 			player?.sendOverlayMessage(Component.literal("Unexplored area: pick a point you have seen"))
@@ -277,17 +288,31 @@ class TacticalRemotePanel(
 			textColor = if (resetArmed) HoloColors.AMBER else HoloColors.TEXT,
 		) { onResetClick() }
 
-		launchButton(ui, RX + 108, 158 + below, RW - 108)
+		val player = Minecraft.getInstance().player
+		launchButton(ui, RX + 108, 158 + below, RW - 108, dangerText(preview(), player?.x ?: 0.0, player?.z ?: 0.0) != null)
+		val danger = preview().dangerRadius
+		if (danger > 0.0) {
+			ui.text(RX + 8, 184 + below, "Danger radius ${distLabel(danger)} (estimate)", HoloColors.DIM)
+		}
 
 		ui.text(RX + RW / 2, 272, "LMB select / + · RMB - · K close", HoloColors.DIM, HoloUi.Align.CENTER)
 	}
 
-	/** Right column in map mode: the map, zoom and centre buttons, the way back to the settings, LAUNCH. */
+	/** Right column in map mode: the map with its overlays, the view buttons, the way back to the settings, LAUNCH. */
 	private fun mapColumn(ui: HoloUi) {
 		val player = Minecraft.getInstance().player
 		val px = player?.x ?: 0.0
 		val pz = player?.z ?: 0.0
-		mapView.draw(ui, tick, MAP_X, MAP_Y, px, pz, target)
+		val preview = preview()
+		val t = target
+		mapView.draw(ui, tick, MAP_X, MAP_Y, px, pz, t)
+		if (showOverlay) {
+			mapView.drawHistory(ui, MAP_X, MAP_Y, StrikeLog.of(targetKey))
+			if (t != null) {
+				mapView.drawRings(ui, MAP_X, MAP_Y, t.first + 0.5, t.second + 0.5, preview.rings)
+				mapView.drawPredictedPlume(ui, MAP_X, MAP_Y, t.first + 0.5, t.second + 0.5, preview, FalloutMapClient.windHeading)
+			}
+		}
 		addRegion(MAP_X, MAP_Y, StrikeMapView.SIZE_PX, StrikeMapView.SIZE_PX, true, "map") { btn ->
 			// The crosshair position comes from the pointer hook, which runs just before the click.
 			if (btn == 0) mapView.press(pointerX, pointerY)
@@ -296,19 +321,89 @@ class TacticalRemotePanel(
 		val y = MAP_Y + StrikeMapView.SIZE_PX + 4
 		ui.button(RX, y, 18, 16, "-", HoloColors.BTN, id = "map zoom out") { mapView.zoomBy(-1) }
 		ui.button(RX + 22, y, 18, 16, "+", HoloColors.BTN, id = "map zoom in") { mapView.zoomBy(1) }
-		ui.button(RX + 44, y, 30, 16, "ME", HoloColors.BTN, id = "map center") {
-			mapView.centerX = px
-			mapView.centerZ = pz
+		ui.button(RX + 44, y, 24, 16, "ME", HoloColors.BTN, id = "map center") { mapView.centerOn(px, pz) }
+		ui.button(RX + 72, y, 28, 16, "TGT", HoloColors.BTN, enabled = t != null, id = "map target") {
+			val tt = target ?: return@button
+			mapView.centerOn(tt.first + 0.5, tt.second + 0.5)
+			mapView.fitRadius(maxOf(preview.rings.lastOrNull()?.radius ?: 0.0, preview.plumeLength))
 		}
-		val km = StrikeMapView.TEX * mapView.blocksPerTexel / 1000.0
-		ui.text(RX + 80, y + 4, String.format(Locale.ROOT, "%.2g km", km), HoloColors.DIM)
-		ui.button(RX + RW - 70, y, 70, 16, "SETTINGS", HoloColors.BTN, id = "settings") { mapMode = false }
+		ui.button(
+			RX + 104, y, 38, 16, "RINGS", if (showOverlay) HoloColors.BTN_ORANGE else HoloColors.BTN, id = "map overlay",
+		) { showOverlay = !showOverlay }
+		val span = StrikeMapView.TEX * mapView.blocksPerTexel
+		val scale = if (span < 1000) "$span m" else String.format(Locale.ROOT, "%.1f km", span / 1000.0)
+		ui.text(RX + 163, y + 4, scale, HoloColors.DIM, HoloUi.Align.CENTER)
+		ui.button(RX + RW - 56, y, 56, 16, "SETTINGS", HoloColors.BTN, id = "settings") { mapMode = false }
 
-		launchButton(ui, RX, y + 20, RW)
-		ui.text(RX + 4, y + 42, "Target: ${targetLabel()}", HoloColors.AMBER)
+		val danger = dangerText(preview, px, pz)
+		launchButton(ui, RX, y + 20, RW, danger != null)
+		if (danger != null && (tick / 8) % 2 == 0L) {
+			ui.text(RX + 4, y + 42, danger, HoloColors.RED, bold = true)
+		} else if (danger == null) {
+			ui.text(RX + 4, y + 42, "Target: ${targetLabel()}", HoloColors.AMBER)
+		}
 		falloutLegend(ui)
-		ui.text(RX + RW / 2, y + 54, "Click map: target · drag: pan · K close", HoloColors.DIM, HoloUi.Align.CENTER)
+		if (showOverlay && t != null) ringLegend(ui, preview)
+		hoverReadout(ui, preview, px, pz)
+		ui.text(RX + RW / 2, y + 54, "Click: target · drag: pan · near X: re-target", HoloColors.DIM, HoloUi.Align.CENTER)
 	}
+
+	/** Damage preview of the current bomb and power, from the same formulas as the blast. */
+	private fun preview(): StrikePreview.Preview = StrikePreview.of(selectedEntry(), state.effectiveYield())
+
+	/** Warning when the player would be inside the blast or under the plume of their own strike, else null. */
+	private fun dangerText(preview: StrikePreview.Preview, px: Double, pz: Double): String? {
+		val t = target ?: return null
+		val tx = t.first + 0.5
+		val tz = t.second + 0.5
+		val dist = kotlin.math.hypot(px - tx, pz - tz)
+		val zone = StrikePreview.zoneAt(preview, dist)
+		if (zone != null && zone != StrikePreview.Zone.GLASS) return "DANGER CLOSE: you're in the ${zone.label.lowercase()} zone"
+		if (StrikePreview.underPlume(preview, tx, tz, FalloutMapClient.windHeading, px, pz)) return "DANGER: you're downwind of the fallout"
+		return null
+	}
+
+	/** Ring radii in their colours over the map's top-left corner, under the wind line. */
+	private fun ringLegend(ui: HoloUi, preview: StrikePreview.Preview) {
+		var ly = MAP_Y + 14
+		for (ring in preview.rings.asReversed()) {
+			ui.text(MAP_X + 3, ly, "${ring.zone.label} ${distLabel(ring.radius)}", StrikeMapView.ringColor(ring.zone))
+			ly += 9
+		}
+		if (preview.plumeLength > 0.0) {
+			ui.text(MAP_X + 3, ly, "Plume ${distLabel(preview.plumeLength)}", 0xFFD070FF.toInt())
+		}
+	}
+
+	/** Coordinates, distance and danger under the pointer, at the bottom of the map. */
+	private fun hoverReadout(ui: HoloUi, preview: StrikePreview.Preview, px: Double, pz: Double) {
+		if (!hoverOnMap) return
+		val (wx, wz) = mapView.worldAt(MAP_X, MAP_Y, pointerX, pointerY)
+		val bx = kotlin.math.floor(wx).toInt()
+		val bz = kotlin.math.floor(wz).toInt()
+		val parts = ArrayList<String>()
+		parts += "$bx, $bz"
+		parts += distLabel(kotlin.math.hypot(wx - px, wz - pz))
+		var color = HoloColors.TEXT
+		if (ExploredMap.cache.get(bx shr 4, bz shr 4) == null) {
+			parts += "unexplored"
+			color = HoloColors.DIM
+		} else {
+			val t = target
+			if (t != null) {
+				StrikePreview.zoneAt(preview, kotlin.math.hypot(wx - t.first - 0.5, wz - t.second - 0.5))?.let {
+					parts += it.label.lowercase()
+					color = StrikeMapView.ringColor(it)
+				}
+			}
+			val r = FalloutMapClient.rateAt(bx, bz).toDouble()
+			if (r >= 0.1) parts += FalloutMath.formatRate(r)
+		}
+		ui.text(MAP_X + StrikeMapView.SIZE_PX / 2, MAP_Y + StrikeMapView.SIZE_PX - 20, parts.joinToString(" · "), color, HoloUi.Align.CENTER)
+	}
+
+	private fun distLabel(blocks: Double): String =
+		if (blocks >= 1000.0) String.format(Locale.ROOT, "%.1f km", blocks / 1000.0) else "${blocks.roundToInt()} m"
 
 	/** Wind and fallout legend over the map's top edge, plus the rate at the target when it is hot. */
 	private fun falloutLegend(ui: HoloUi) {
@@ -339,15 +434,19 @@ class TacticalRemotePanel(
 		val dx = t.first + 0.5 - player.x
 		val dz = t.second + 0.5 - player.z
 		val dist = kotlin.math.sqrt(dx * dx + dz * dz)
-		val far = if (dist >= 1000.0) String.format(Locale.ROOT, "%.1f km", dist / 1000.0) else "${dist.toInt()} m"
-		return "${t.first}, ${t.second} ($far)"
+		return "${t.first}, ${t.second} (${distLabel(dist)})"
 	}
 
 	/** Primary action: taller, red, bold. Disabled until a target is picked on the map. */
-	private fun launchButton(ui: HoloUi, x: Int, y: Int, w: Int) {
+	private fun launchButton(ui: HoloUi, x: Int, y: Int, w: Int, dangerClose: Boolean = false) {
 		val ready = target != null
+		val label = when {
+			!ready -> "PICK A TARGET"
+			dangerClose -> "! LAUNCH - DANGER CLOSE !"
+			else -> "> LAUNCH STRIKE <"
+		}
 		ui.button(
-			x, y, w, 18, if (ready) "> LAUNCH STRIKE <" else "PICK A TARGET", HoloColors.BTN_RED,
+			x, y, w, 18, label, HoloColors.BTN_RED,
 			enabled = ready, id = "LAUNCH STRIKE", bold = true,
 		) { launch() }
 	}
@@ -542,6 +641,8 @@ class TacticalRemotePanel(
 	private fun launch() {
 		val t = target ?: return
 		applyState(state)
+		val entry = selectedEntry()
+		StrikeLog.add(targetKey, StrikeLog.Entry(t.first, t.second, entry.code, BlastMath.formatYield(state.effectiveYield())))
 		ClientPlayNetworking.send(FireTacticalStrikePayload(offHand, dimension, t.first + 0.5, t.second + 0.5))
 		HoloPanelController.close()
 	}
