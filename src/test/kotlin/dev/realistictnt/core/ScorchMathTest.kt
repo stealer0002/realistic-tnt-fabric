@@ -29,4 +29,13 @@ class ScorchMathTest {
 		assertEquals(0.0, ScorchMath.magmaChance(radius, radius))
 		assertEquals(0.0, ScorchMath.magmaChance(1.0, 0.0))
 	}
+
+	@Test
+	fun bigFireDiscsLightAtMostMaxFires() {
+		for (reach in listOf(100.0, 250.0, 512.0)) {
+			var sum = 0.0
+			for (r in 0 until reach.toInt()) sum += 2.0 * Math.PI * (r + 0.5) * ScorchMath.fireChance(r + 0.5, reach)
+			assertTrue(sum <= ScorchMath.MAX_FIRES * 1.02, "reach $reach lights $sum")
+		}
+	}
 }
