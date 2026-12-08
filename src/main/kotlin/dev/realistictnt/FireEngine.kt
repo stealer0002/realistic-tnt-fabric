@@ -38,6 +38,12 @@ object FireEngine {
 	private const val SMOKE_BUDGET = 24
 
 	private const val STORM_TICKS = 10
+
+	/** Most firestorm cores that pull mobs and raise a column per [STORM_TICKS]; the rest wait their turn. */
+	private const val STORM_BUDGET = 6
+
+	/** A firestorm core only pulls mobs and smokes while a player is this close (blocks). */
+	private const val STORM_PLAYER_RANGE = 128.0
 	private const val PRUNE_TICKS = 1200L
 
 	private class LevelFire {
@@ -48,7 +54,12 @@ object FireEngine {
 		var smokes = 0
 		var burnRate = 0.0
 		var burnsThisSecond = 0
+		/** Firestorm cores (chunk keys), refreshed every [STORM_TICKS] so fire ticks only do a set lookup. */
+		var storms: Set<Long> = emptySet()
+		var stormCursor = 0
 	}
+
+	private fun key(cx: Int, cz: Int): Long = (cx.toLong() shl 32) or (cz.toLong() and 0xffffffffL)
 
 	private val levels = HashMap<ResourceKey<Level>, LevelFire>()
 
@@ -69,15 +80,14 @@ object FireEngine {
 	fun burnRate(level: ServerLevel): Double = levels[level.dimension()]?.burnRate ?: 0.0
 
 	fun isFirestorm(level: ServerLevel, pos: BlockPos): Boolean =
-		levels[level.dimension()]?.heat?.isFirestorm(pos.x shr 4, pos.z shr 4, level.gameTime) ?: false
+		levels[level.dimension()]?.storms?.contains(key(pos.x shr 4, pos.z shr 4)) ?: false
 
 	/** A fire block at [pos] just ticked and spread the vanilla way. */
 	@JvmStatic
 	fun onFireTick(level: ServerLevel, pos: BlockPos, random: RandomSource) {
 		if (!enabled()) return
 		val s = state(level)
-		val now = level.gameTime
-		val storm = s.heat.isFirestorm(pos.x shr 4, pos.z shr 4, now)
+		val storm = key(pos.x shr 4, pos.z shr 4) in s.storms
 
 		if (s.smokes < SMOKE_BUDGET && random.nextDouble() < FireMath.SMOKE_CHANCE * (if (storm) 2.0 else 1.0)) {
 			s.smokes++
@@ -135,7 +145,7 @@ object FireEngine {
 		val s = state(level)
 		s.heat.add(pos.x shr 4, pos.z shr 4, now)
 		s.burnsThisSecond++
-		val storm = s.heat.isFirestorm(pos.x shr 4, pos.z shr 4, now)
+		val storm = key(pos.x shr 4, pos.z shr 4) in s.storms
 		if (enabled() && after.isAir) char(level, pos, before)
 		FireEvents.fire(level, pos, before, storm)
 	}
@@ -172,8 +182,26 @@ object FireEngine {
 			s.burnsThisSecond = 0
 		}
 		if (now % PRUNE_TICKS == 0L) s.heat.prune(now)
-		if (!enabled() || now % STORM_TICKS != 0L || s.heat.size == 0) return
-		for (core in s.heat.firestorms(now)) storm(level, core[0], core[1])
+		if (now % STORM_TICKS != 0L) return
+		if (s.heat.size == 0) {
+			s.storms = emptySet()
+			return
+		}
+		val cores = s.heat.firestorms(now)
+		s.storms = cores.mapTo(HashSet(cores.size)) { key(it[0], it[1]) }
+		if (!enabled() || cores.isEmpty() || level.players().isEmpty()) return
+		// Big nukes light thousands of chunks: only work the cores near players, a few per cycle, round-robin.
+		var done = 0
+		for (i in cores.indices) {
+			if (done >= STORM_BUDGET) break
+			val core = cores[(s.stormCursor + i) % cores.size]
+			val x = (core[0] shl 4) + 8.0
+			val z = (core[1] shl 4) + 8.0
+			if (level.players().none { (it.x - x) * (it.x - x) + (it.z - z) * (it.z - z) < STORM_PLAYER_RANGE * STORM_PLAYER_RANGE }) continue
+			storm(level, core[0], core[1])
+			done++
+		}
+		s.stormCursor = (s.stormCursor + STORM_BUDGET) % cores.size
 	}
 
 	/** Inflow winds and searing heat around a firestorm core chunk. */
