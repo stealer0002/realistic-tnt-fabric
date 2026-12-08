@@ -22,8 +22,8 @@ import net.minecraft.world.entity.player.Player
  *  - I   (0.4 Sv+) nausea waves, a little extra hunger
  *  - II  (1 Sv+)   fatigue: weaker, slower, burns food fast
  *  - III (2 Sv+)   bone marrow failing: radiation damage now and then
- *  - IV  (4 Sv+)   gut failing: frequent radiation damage
- *  - V   (8 Sv+)   lethal: steady radiation damage, the body gives out
+ *  - IV  (4 Sv+)   marrow collapse, around the LD50 (~3.5-4 Gy untreated): frequent radiation damage
+ *  - V   (8 Sv+)   gut failing too (GI syndrome from ~6-10 Gy, LD100 ~10 Gy): steady damage, the body gives out
  * Milk clears the icon but not the dose: the server puts it back while the dose stays high.
  */
 class RadiationSicknessEffect : MobEffect(MobEffectCategory.HARMFUL, COLOR) {
