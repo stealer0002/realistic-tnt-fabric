@@ -46,7 +46,7 @@ class OrdnanceSpecTest {
 
 	@Test
 	fun everyOrdnanceEntryIsCompleteAndWithinBounds() {
-		assertEquals(listOf("moab", "rds37", "sc500", "trocano", "castle_bravo"), OrdnanceRegistry.ALL.map { it.id })
+		assertEquals(listOf("moab", "rds37", "sc500", "trocano", "castle_bravo", "gbu43"), OrdnanceRegistry.ALL.map { it.id })
 		for (entry in OrdnanceRegistry.ALL) {
 			assertTrue(entry.country.isNotBlank(), "blank country for ${entry.id}")
 			assertTrue(entry.countryLabel.isNotBlank(), "blank countryLabel for ${entry.id}")
@@ -119,8 +119,9 @@ class OrdnanceSpecTest {
 		assertEquals("sc500", OrdnanceRegistry.next("rds37").id)
 		assertEquals("trocano", OrdnanceRegistry.next("sc500").id)
 		assertEquals("castle_bravo", OrdnanceRegistry.next("trocano").id)
-		assertEquals("moab", OrdnanceRegistry.next("castle_bravo").id)
-		assertEquals("castle_bravo", OrdnanceRegistry.prev("moab").id)
+		assertEquals("gbu43", OrdnanceRegistry.next("castle_bravo").id)
+		assertEquals("moab", OrdnanceRegistry.next("gbu43").id)
+		assertEquals("gbu43", OrdnanceRegistry.prev("moab").id)
 	}
 
 	@Test
@@ -263,5 +264,19 @@ class OrdnanceSpecTest {
 		assertFalse(plan.airburst)
 		assertFalse(plan.noCrater)
 		assertTrue(OrdnanceSpec.effectiveYield(bravo, 2.0f) <= BlastConstants.MAX_YIELD)
+	}
+
+	@Test
+	fun gbu43IsAConventionalMoabWithoutFallout() {
+		val moab = OrdnanceRegistry.GBU43
+		assertEquals(11_000.0f, moab.baseYield)
+		assertEquals(1.8, moab.burstHeight)
+		assertEquals(ShockProfile.STANDARD, moab.shockProfile)
+		assertEquals(BlastProfile.STANDARD, moab.blastProfile)
+		// The extraction chute only pulls the cradle out; the bomb itself falls free.
+		assertFalse(moab.supportsParachute)
+		val plan = OrdnanceSpec.detonationPlan(moab, 1.0f)
+		assertFalse(plan.airburst)
+		assertFalse(plan.noCrater)
 	}
 }

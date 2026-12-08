@@ -47,6 +47,7 @@ class MoabCradleRenderer(context: EntityRendererProvider.Context) : EntityRender
 			OrdnanceRegistry.TROCANO.id -> ModContent.TROCANO
 			OrdnanceRegistry.RDS37.id -> ModContent.RDS37
 			OrdnanceRegistry.CASTLE_BRAVO.id -> ModContent.CASTLE_BRAVO
+			OrdnanceRegistry.GBU43.id -> ModContent.GBU43
 			else -> ModContent.MOAB
 		}
 		val chute = block.defaultBlockState()
