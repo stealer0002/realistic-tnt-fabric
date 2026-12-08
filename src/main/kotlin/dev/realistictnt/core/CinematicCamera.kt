@@ -306,11 +306,14 @@ object CinematicShots {
 	const val SC500 = "sc500"
 	const val TROCANO = "trocano"
 
+	/** A device fired in place (Ivy Mike): the camera pushes in on it during the countdown, then films the cloud like [MOAB]. */
+	const val SURFACE = "surface"
+
 	/** Number of frames for the cut fade overlay (within 4-6 frames). */
 	const val CUT_FADE_FRAMES: Int = 5
 
 	/** Sequences are chosen by id; an id the camera does not know shoots like the MOAB. */
-	fun known(id: String): String = if (id == RDS37 || id == SC500 || id == TROCANO) id else MOAB
+	fun known(id: String): String = if (id == RDS37 || id == SC500 || id == TROCANO || id == SURFACE) id else MOAB
 
 	fun phase(plan: CinePlan, s: SceneSample): CinePhase = when {
 		known(plan.id) == SC500 && plan.formation > 1 && s.released && (s.pending > 0 || s.payload != null) -> CinePhase.LINE
@@ -362,7 +365,7 @@ object CinematicShots {
 			val hi = min(max(s * 2.6, 260.0), maxAllowed)
 			return desired.coerceIn(min(lo, hi), hi)
 		}
-		if (known(plan.id) == MOAB) return min(max(plan.size * 2.4, 36.0), maxAllowed)
+		if (known(plan.id) == MOAB || known(plan.id) == SURFACE) return min(max(plan.size * 2.4, 36.0), maxAllowed)
 		val desired = if (known(plan.id) == SC500) max(s * 1.18, 36.0) else max(s * 0.95, 36.0)
 		val lo = max(s * 0.6, 26.0)
 		val hi = min(max(s * 1.2, 40.0), maxAllowed)
@@ -653,6 +656,7 @@ class CinematicDirector(val plan: CinePlan) {
 			CinematicShots.RDS37 -> rds37Shot(phase, s, t, effAgeSecs, size)
 			CinematicShots.SC500 -> if (plan.formation > 1) sc500FormationShot(phase, s, t, effAgeSecs, size) else sc500SingleShot(phase, s, t, effAgeSecs, size)
 			CinematicShots.TROCANO -> trocanoShot(phase, s, t, effAgeSecs, size)
+			CinematicShots.SURFACE -> surfaceShot(phase, s, t, effAgeSecs, size)
 			else -> moabShot(phase, s, t, effAgeSecs, size)
 		}
 	}
@@ -756,6 +760,29 @@ class CinematicDirector(val plan: CinePlan) {
 				fovPunchOnCut = 11.0,
 			)
 		}
+	}
+
+	/**
+	 * Countdown of a device fired in place: a slow, low push-in on the device from wide (70 blocks off,
+	 * 24 up) to close (16 off, 4 up) over the 10 s count, so the player sees what is about to go off. The
+	 * detonation then cuts to the same cloud shot as the MOAB.
+	 */
+	private fun surfaceShot(phase: CinePhase, s: SceneSample, t: Double, effAgeSecs: Double, size: Double): RawTarget {
+		if (phase == CinePhase.EFFECT) return moabShot(phase, s, t, effAgeSecs, size)
+		val device = resolveLead(s)
+		val u = CineMath.smooth(t / 10.0)
+		val back = 50.0 + (10.0 - 50.0) * u
+		val side = 48.0 + (12.0 - 48.0) * u
+		val up = 24.0 + (4.0 - 24.0) * u
+		val look = device + V3(0.0, 1.0, 0.0)
+		return RawTarget(
+			eye = worldPoint(device, fwd = -back, right = side, up = up),
+			look = look,
+			subject = look,
+			fov = 50.0 - 10.0 * u,
+			eyeOmega = 8.0,
+			lookOmega = 12.0,
+		)
 	}
 
 	private fun cargoFlightShot(s: SceneSample, t: Double): RawTarget {
