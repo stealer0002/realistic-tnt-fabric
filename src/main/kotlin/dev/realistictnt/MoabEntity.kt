@@ -1,5 +1,6 @@
 package dev.realistictnt
 
+import dev.realistictnt.core.DetonationMode
 import dev.realistictnt.core.MoabDelivery
 import dev.realistictnt.core.OrdnanceRegistry
 import dev.realistictnt.core.OrdnanceSpec
@@ -247,14 +248,19 @@ class MoabEntity(type: EntityType<MoabEntity>, level: Level) : Entity(type, leve
 	}
 
 	/**
-	 * The single MOAB detonation path, used by placed and air-dropped bombs alike. The fuze fires at
-	 * [burstY], by default [OrdnanceSpec.MOAB_BURST_HEIGHT] above the bomb. That height counts as a
-	 * surface burst (see [OrdnanceSpec.detonationPlan]): the engine digs a full crater. The entity is the source.
+	 * The single detonation path, used by placed and air-dropped devices alike. The fuze fires at
+	 * [burstY], by default [OrdnanceSpec.MOAB_BURST_HEIGHT] above the device, or on the ground for a
+	 * contact device (Ivy Mike, a surface shot). Both count as a surface burst (see
+	 * [OrdnanceSpec.detonationPlan]): the engine digs a full crater. The entity is the source.
 	 */
-	fun detonate(level: ServerLevel, burstY: Double = y + OrdnanceSpec.MOAB_BURST_HEIGHT) {
+	fun detonate(level: ServerLevel, burstY: Double = y + placedBurstHeight()) {
 		val entry = OrdnanceRegistry.resolveOrDefault(ordnanceId)
 		OrdnanceEntitySupport.detonateWithPlan(this, level, entry, powerMult(), burstY)
 	}
+
+	private fun placedBurstHeight(): Double =
+		if (OrdnanceRegistry.resolveOrDefault(ordnanceId).detonationMode == DetonationMode.CONTACT) 0.0
+		else OrdnanceSpec.MOAB_BURST_HEIGHT
 
 	override fun readAdditionalSaveData(input: ValueInput) {
 		setAerial(input.getBooleanOr(TAG_AERIAL, false))

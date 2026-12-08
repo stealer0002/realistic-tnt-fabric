@@ -78,10 +78,10 @@
 
 ### 💣 Heavy ordnance: Ivy Mike, RDS-37, Stuka and Trocano
 - **3-block cradle:** place it on the ground and light it with redstone, Flint & Steel, a Fire Charge, a nearby explosion, or a linked Remote Detonator.
-- **Ivy Mike, 10.4 Mt real yield:** the bomb is the Ivy Mike, and its real 10.4 Mt yield is what it delivers in game. The Tactical Notebook's power setting scales it from `×0.5` to `×4.0` (5.2 Mt to 41.6 Mt). One yield unit is one kilogram of TNT.
+- **Ivy Mike, 10.4 Mt real yield:** the first thermonuclear device, and its real 10.4 Mt yield is what it delivers in game. The Tactical Notebook's power setting scales it from `×0.5` to `×4.0` (5.2 Mt to 41.6 Mt). One yield unit is one kilogram of TNT.
 - **Scale limits:** Minecraft cannot simulate kilometres, so the reach is capped: destruction at 512 blocks (`DESTRUCTION_MAX_RADIUS`), craters at 250 blocks (`CRATER_MAX_RADIUS`) and shockwave visuals at 1500 blocks (`VISUAL_MAX_RADIUS`).
-- **Airburst 1.8 m, like the real bomb:** a placed or air-dropped Ivy Mike fires 1.8 m above the ground, low enough to act as a surface burst: it digs a full crater up to the 250-block cap. Its shock reaches the 512-block destruction cap: structural damage and window breakage reach it (no fires: only the thermobaric Trocano sets fires), and a bare player takes lethal shock damage out to 500 blocks.
-- **Air-raid siren:** a real siren wails at the target and on the falling bomb, and whenever a placed bomb is lit. Audible up to about 256 blocks.
+- **A test device, not a bomb:** the real Ivy Mike was a ~74 t cryogenic device fired in a shot cab on Elugelab, too heavy for any aircraft. So no plane brings it: you place it, or the Tactical Notebook sets it on the target and fires it after a 10 s countdown. It is a surface burst, like the real shot: it digs a full crater up to the 250-block cap. Its shock reaches the 512-block destruction cap: structural damage and window breakage reach it (no fires: only the thermobaric Trocano sets fires), and a bare player takes lethal shock damage out to 500 blocks.
+- **Air-raid siren:** a real siren wails at the target and on the falling bomb, and whenever a placed bomb is lit (not the Ivy Mike: it was a test shot on an evacuated atoll). Audible up to about 256 blocks.
 
 </td>
 <td width="50%" valign="top">
@@ -103,7 +103,7 @@ On the RDS-37, SC 500 and Trocano items the nose colour tells the class at a gla
 
 | | Bomb | Class | Yield | Delivery |
 |:---:|---|---|---|---|
-| <img src="src/main/resources/assets/realistic_tnt/textures/gui/moab_thumb.png" width="160" alt="Ivy Mike" /> | **Ivy Mike** (US, 1952) | 🔴 Nuclear | 10.4 Mt, `×0.5` to `×4.0` | C-130, parachute |
+| <img src="src/main/resources/assets/realistic_tnt/textures/gui/moab_thumb.png" width="160" alt="Ivy Mike" /> | **Ivy Mike** (US, 1952) | 🔴 Nuclear | 10.4 Mt, `×0.5` to `×4.0` | None: fired in place (surface shot) |
 | <img src="src/main/resources/assets/realistic_tnt/textures/gui/rds37_thumb.png" width="160" alt="RDS-37" /> | **RDS-37** (USSR, 1955) | 🔴 Nuclear | 1.6 Mt | Tu-16, parachute, high airburst |
 | <img src="src/main/resources/assets/realistic_tnt/textures/gui/sc500_thumb.png" width="160" alt="Stuka SC 500" /> | **SC 500** (Germany) | ⚫ Conventional | ~220 kg of explosive | Ju 87 dive, up to 90 in formation |
 | <img src="src/main/resources/assets/realistic_tnt/textures/gui/trocano_thumb.png" width="160" alt="Trocano" /> | **Trocano** (Brazil) | 🟠 Thermobaric | ~9.5 t, the only bomb that sets fires | C-130, parachute |
