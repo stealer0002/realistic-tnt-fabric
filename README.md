@@ -99,7 +99,7 @@ See [docs/README-0.1.4.md](docs/README-0.1.4.md) for the 0.1.4 release notes: or
 
 ## 🎯 Arsenal
 
-The nose colour tells the class at a glance, on the item, the placed bomb and the notebook: **red = nuclear**, **orange = thermobaric**, **black = conventional**.
+On the RDS-37, SC 500 and Trocano items the nose colour tells the class at a glance: **red = nuclear**, **orange = thermobaric**, **black = conventional**.
 
 | | Bomb | Class | Yield | Delivery |
 |:---:|---|---|---|---|
