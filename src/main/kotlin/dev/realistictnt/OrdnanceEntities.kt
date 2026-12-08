@@ -474,6 +474,21 @@ class Gbu43Entity(
 }
 
 /**
+ * Mk 16 (EC-16): the weaponized Ivy Mike, dropped by parachute from a B-36 like the RDS-37 from its Tu-16.
+ */
+class Mk16Entity(
+	type: EntityType<Mk16Entity>,
+	level: Level,
+) : Rds37Entity(type, level) {
+	override val entry: OrdnanceEntry
+		get() = OrdnanceRegistry.MK16
+
+	constructor(level: Level, x: Double, y: Double, z: Double) : this(ModContent.MK16_ENTITY, level) {
+		setPos(x, y, z)
+	}
+}
+
+/**
  * Deterministic ballistics/drag helper shared by [Tu16BomberEntity] (to compute release lead)
  * and [Rds37Entity] (for guided parachute descent).
  */
@@ -549,8 +564,8 @@ object Rds37Ballistics {
  * detonating at high-altitude airburst (>= 150 m above surface, clamped below build ceiling) with
  * no crater.
  */
-class Rds37Entity(
-	type: EntityType<Rds37Entity>,
+open class Rds37Entity(
+	type: EntityType<out Rds37Entity>,
 	level: Level,
 ) : AbstractOrdnanceEntity(type, level) {
 	override val entry: OrdnanceEntry

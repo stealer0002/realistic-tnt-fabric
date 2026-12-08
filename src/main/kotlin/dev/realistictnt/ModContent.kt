@@ -105,6 +105,10 @@ object ModContent {
 		Gbu43Block(ordnanceBlockProperties(key, strength = 2.0f))
 	}
 
+	val MK16: Mk16Block = registerBlock("mk16") { key ->
+		Mk16Block(ordnanceBlockProperties(key, strength = 2.0f))
+	}
+
 	val BOMB_ASSEMBLY_TABLE: BombAssemblyBlock = registerBlock("bomb_assembly_table") { key ->
 		BombAssemblyBlock(
 			BlockBehaviour.Properties.of()
@@ -229,6 +233,23 @@ object ModContent {
 			.build(key)
 	}
 
+	val MK16_ENTITY: EntityType<Mk16Entity> = registerEntityType("mk16") { key ->
+		EntityType.Builder.of(::Mk16Entity, MobCategory.MISC)
+			.sized(1.4f, 1.0f)
+			.clientTrackingRange(12)
+			.updateInterval(1)
+			.build(key)
+	}
+
+	val B36_ENTITY: EntityType<B36BomberEntity> = registerEntityType("b36") { key ->
+		EntityType.Builder.of(::B36BomberEntity, MobCategory.MISC)
+			.sized(50.0f, 12.0f)
+			.clientTrackingRange(40)
+			.updateInterval(1)
+			.noSave()
+			.build(key)
+	}
+
 	val TU16_ENTITY: EntityType<Tu16BomberEntity> = registerEntityType("tu16") { key ->
 		EntityType.Builder.of(::Tu16BomberEntity, MobCategory.MISC)
 			.sized(35.0f, 10.0f)
@@ -293,6 +314,7 @@ object ModContent {
 				output.accept(TROCANO)
 				output.accept(CASTLE_BRAVO)
 				output.accept(GBU43)
+				output.accept(MK16)
 				output.accept(BOMB_ASSEMBLY_TABLE)
 				output.accept(CHARRED_LOG)
 				output.accept(CHARRED_PLANKS)

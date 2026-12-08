@@ -5,7 +5,7 @@
 <h1 align="center">Realistic TNT</h1>
 
 <p align="center">
-  <b>Progressive craters · synced shockwaves · mushroom clouds · real-water tsunamis · Ivy Mike · Castle Bravo · MOAB · RDS-37 · Stuka · Trocano · TNT up to x1,000,000</b><br/>
+  <b>Progressive craters · synced shockwaves · mushroom clouds · real-water tsunamis · Ivy Mike · Mk 16 · Castle Bravo · MOAB · RDS-37 · Stuka · Trocano · TNT up to x1,000,000</b><br/>
   A Fabric mod for Minecraft Java Edition that keeps megablasts smooth at 20 TPS.
 </p>
 
@@ -76,7 +76,7 @@
 <tr>
 <td width="50%" valign="top">
 
-### 💣 Heavy ordnance: Ivy Mike, Castle Bravo, MOAB, RDS-37, Stuka and Trocano
+### 💣 Heavy ordnance: Ivy Mike, Mk 16, Castle Bravo, MOAB, RDS-37, Stuka and Trocano
 - **3-block cradle:** place it on the ground and light it with redstone, Flint & Steel, a Fire Charge, a nearby explosion, or a linked Remote Detonator.
 - **Ivy Mike, 10.4 Mt real yield:** the first thermonuclear device, and its real 10.4 Mt yield is what it delivers in game. The Tactical Notebook's power setting scales it from `×0.5` to `×4.0` (5.2 Mt to 41.6 Mt). One yield unit is one kilogram of TNT.
 - **Scale limits:** Minecraft cannot simulate kilometres, so the reach is capped: destruction at 512 blocks (`DESTRUCTION_MAX_RADIUS`), craters at 250 blocks (`CRATER_MAX_RADIUS`) and shockwave visuals at 1500 blocks (`VISUAL_MAX_RADIUS`).
@@ -99,7 +99,7 @@ See [docs/README-0.1.4.md](docs/README-0.1.4.md) for the 0.1.4 release notes: or
 
 ## 🎯 Arsenal
 
-On the RDS-37, Castle Bravo, MOAB, SC 500 and Trocano items the nose colour tells the class at a glance: **red = nuclear**, **orange = large blast with fires**, **black = conventional**.
+On the RDS-37, Mk 16, Castle Bravo, MOAB, SC 500 and Trocano items the nose colour tells the class at a glance: **red = nuclear**, **orange = large blast with fires**, **black = conventional**.
 
 | | Bomb | Class | Yield | Delivery |
 |:---:|---|---|---|---|
@@ -109,6 +109,7 @@ On the RDS-37, Castle Bravo, MOAB, SC 500 and Trocano items the nose colour tell
 | <img src="src/main/resources/assets/realistic_tnt/textures/gui/trocano_thumb.png" width="160" alt="Trocano" /> | **Trocano** (Brazil) | 🟠 Large blast | ~9.5 t (estimate, official data is restricted), sets fires even below the 1 kt thermal pulse | C-130, parachute |
 | <img src="src/main/resources/assets/realistic_tnt/textures/gui/castle_bravo_thumb.png" width="160" alt="Castle Bravo" /> | **Castle Bravo** (US, 1954) | 🔴 Nuclear | 15 Mt surface burst, the heaviest fallout | C-130, parachute |
 | <img src="src/main/resources/assets/realistic_tnt/textures/gui/gbu43_thumb.png" width="160" alt="GBU-43/B MOAB" /> | **GBU-43/B MOAB** (US, 2017) | ⚫ Conventional | ~8.5 t of H6 (~11 t TNT, est.) | MC-130 extraction, GPS-guided freefall |
+| <img src="src/main/resources/assets/realistic_tnt/textures/gui/mk16_thumb.png" width="160" alt="Mk 16" /> | **Mk 16 / EC-16** (US, 1954) | 🔴 Nuclear | 7 Mt (design 6-8 Mt, est.), the weaponized Ivy Mike | B-36, parachute, high airburst |
 
 
 ---
@@ -227,7 +228,7 @@ There are also expert keys (`ESCAPE_SPEED`, `MAX_FOLD`, `BREAKS_AT`). Leave them
 
 - Original mod by **stealer0002**: [horizon-realistic-tnt](https://github.com/stealer0002/horizon-realistic-tnt)
 - Java Edition / Fabric port by **stealer0002**, built with the help of **Gemini 4 Neon** (Antigravity)
-- Anthems of the newer bombs, both public domain: *The Star-Spangled Banner*, U.S. Marine Band, c. 1953 (Library of Congress) for the Castle Bravo; *The Star-Spangled Banner*, U.S. Navy Band, 2022 for the GBU-43/B MOAB
+- Anthems of the newer bombs, both public domain: *The Star-Spangled Banner*, U.S. Marine Band, c. 1953 (Library of Congress) for the Castle Bravo and the Mk 16; *The Star-Spangled Banner*, U.S. Navy Band, 2022 for the GBU-43/B MOAB
 - Released under the **[MIT License](LICENSE)**
 
 <p align="center"><sub>Light the fuse responsibly. 🧨</sub></p>

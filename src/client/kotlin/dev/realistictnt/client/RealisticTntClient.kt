@@ -68,9 +68,12 @@ object RealisticTntClient : ClientModInitializer {
 		EntityRendererRegistry.register(ModContent.CASTLE_BRAVO_ENTITY) { TrocanoRenderer(it, ModContent.CASTLE_BRAVO) }
 		EntityRendererRegistry.register(ModContent.GBU43_ENTITY) { TrocanoRenderer(it, ModContent.GBU43) }
 		EntityRendererRegistry.register(ModContent.TU16_ENTITY, ::Tu16Renderer)
+		EntityRendererRegistry.register(ModContent.B36_ENTITY, ::B36Renderer)
+		EntityRendererRegistry.register(ModContent.MK16_ENTITY) { Rds37Renderer(it, ModContent.MK16) }
 		EntityRendererRegistry.register(ModContent.JU87_ENTITY, ::StukaRenderer)
 		ModelLayerRegistry.registerModelLayer(CargoPlaneModel.LAYER) { CargoPlaneModel.createLayerDefinition() }
 		ModelLayerRegistry.registerModelLayer(Tu16Model.LAYER) { Tu16Model.createLayerDefinition() }
+		ModelLayerRegistry.registerModelLayer(B36Model.LAYER) { B36Model.createLayerDefinition() }
 		ModelLayerRegistry.registerModelLayer(StukaModel.LAYER) { StukaModel.createLayerDefinition() }
 		ParticleProviderRegistry.getInstance().register(ModContent.CONTRAIL_PARTICLE) { sprites ->
 			ContrailParticle.Provider(sprites)

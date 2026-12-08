@@ -55,7 +55,7 @@ class OrdnanceSpecTest {
 
 	@Test
 	fun everyOrdnanceEntryIsCompleteAndWithinBounds() {
-		assertEquals(listOf("moab", "rds37", "sc500", "trocano", "castle_bravo", "gbu43"), OrdnanceRegistry.ALL.map { it.id })
+		assertEquals(listOf("moab", "rds37", "sc500", "trocano", "castle_bravo", "gbu43", "mk16"), OrdnanceRegistry.ALL.map { it.id })
 		for (entry in OrdnanceRegistry.ALL) {
 			assertTrue(entry.country.isNotBlank(), "blank country for ${entry.id}")
 			assertTrue(entry.countryLabel.isNotBlank(), "blank countryLabel for ${entry.id}")
@@ -133,8 +133,9 @@ class OrdnanceSpecTest {
 		assertEquals("trocano", OrdnanceRegistry.next("sc500").id)
 		assertEquals("castle_bravo", OrdnanceRegistry.next("trocano").id)
 		assertEquals("gbu43", OrdnanceRegistry.next("castle_bravo").id)
-		assertEquals("moab", OrdnanceRegistry.next("gbu43").id)
-		assertEquals("gbu43", OrdnanceRegistry.prev("moab").id)
+		assertEquals("mk16", OrdnanceRegistry.next("gbu43").id)
+		assertEquals("moab", OrdnanceRegistry.next("mk16").id)
+		assertEquals("mk16", OrdnanceRegistry.prev("moab").id)
 	}
 
 	@Test
@@ -293,5 +294,17 @@ class OrdnanceSpecTest {
 		val plan = OrdnanceSpec.detonationPlan(moab, 1.0f)
 		assertFalse(plan.airburst)
 		assertFalse(plan.noCrater)
+	}
+
+	@Test
+	fun mk16IsABomberDroppedParachuteAirburst() {
+		val mk16 = OrdnanceRegistry.MK16
+		assertEquals(DeliveryType.BOMBER_DROP, mk16.deliveryType)
+		assertEquals(AircraftKind.B36_US, mk16.aircraft.kind)
+		assertTrue(mk16.supportsParachute)
+		assertTrue(OrdnanceSpec.isHighAirburst(mk16.burstHeight))
+		// Placed on the ground it fires where it lies, like the RDS-37.
+		assertEquals(OrdnanceSpec.MOAB_BURST_HEIGHT, OrdnanceSpec.placedBurstHeight(mk16, 64.0, 320.0))
+		assertEquals("realistic_tnt:anthem.us_1954", mk16.sounds.anthemSoundId)
 	}
 }
