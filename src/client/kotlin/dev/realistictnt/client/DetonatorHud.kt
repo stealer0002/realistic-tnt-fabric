@@ -49,15 +49,15 @@ object DetonatorHud : HudElement {
 		val tagText = if (tags.isEmpty()) "" else " (${tags.joinToString("+")})"
 		val dmgStr = "%.1f".format(h.estimatedDamage)
 
-		val (title, accentColor, borderColor) = when {
+		val (title, accentColor) = when {
 			h.tier == DetonatorGpsMath.DANGER_NO_SIGNAL ->
-				Triple("DETONATOR | NO SIGNAL (other dimension)", 0xFFFF77FF.toInt(), 0xCCAA44CC.toInt())
+				Pair("DETONATOR · NO SIGNAL (other dimension)", UiPalette.NO_SIGNAL)
 			h.tier >= DetonatorGpsMath.DANGER_LETHAL ->
-				Triple("DETONATOR | LETHAL ZONE ($distStr)", 0xFFFF5555.toInt(), 0xCCDD3333.toInt())
+				Pair("DETONATOR · LETHAL · $distStr", UiPalette.LETHAL)
 			h.tier >= DetonatorGpsMath.DANGER_CAUTION ->
-				Triple("DETONATOR | CAUTION ZONE ($distStr)", 0xFFFFCC33.toInt(), 0xCCDDAA22.toInt())
+				Pair("DETONATOR · CAUTION · $distStr", UiPalette.CAUTION)
 			else ->
-				Triple("DETONATOR | SAFE ZONE ($distStr)", 0xFF55FF55.toInt(), 0xCC33CC44.toInt())
+				Pair("DETONATOR · SAFE · $distStr", UiPalette.SAFE)
 		}
 
 		val detail = when {
@@ -66,29 +66,27 @@ object DetonatorHud : HudElement {
 			h.tier >= DetonatorGpsMath.DANGER_LETHAL -> {
 				val yellowStep = max(1L, ceil(h.extraDistForCaution).toLong())
 				val safeStep = max(yellowStep, ceil(h.extraDistForSafe).toLong())
-				"Est. dmg: $dmgStr HP$tagText | Back off +${yellowStep}m (safe +${safeStep}m)"
+				"Est. $dmgStr HP$tagText · back off ${yellowStep} m (safe +${safeStep} m)"
 			}
 			h.tier >= DetonatorGpsMath.DANGER_CAUTION -> {
 				val safeStep = max(1L, ceil(h.extraDistForSafe).toLong())
-				"Est. dmg: $dmgStr HP$tagText | Safe +${safeStep}m"
+				"Est. $dmgStr HP$tagText · safe in +${safeStep} m"
 			}
 			else ->
-				"Seismic shake only | Dmg: 0 HP | ${BlastMath.formatYield(h.combinedYield)}"
+				"Seismic shake only · 0 HP · ${BlastMath.formatYield(h.combinedYield)}"
 		}
 
-		val width = gui.guiWidth()
-		val height = gui.guiHeight()
-		val textW = max(font.width(title), font.width(detail))
-		val padX = 7
-		val padY = 5
-		val boxW = textW + padX * 2 + 4
-		val boxH = font.lineHeight * 2 + padY * 2 + 3
-		val x = max(6, width - boxW - 8)
-		val y = max(6, height - boxH - 8)
-
-		gui.fill(x, y, x + boxW, y + boxH, 0xB8101218.toInt())
-		gui.fill(x, y, x + 3, y + boxH, borderColor)
-		gui.text(font, title, x + padX + 3, y + padY, accentColor, true)
-		gui.text(font, detail, x + padX + 3, y + padY + font.lineHeight + 3, 0xFFE6E6E6.toInt(), true)
+		// Meter: how far along the way to the safe distance the player already is (full when safe).
+		val meter: Float? = when {
+			h.tier == DetonatorGpsMath.DANGER_NO_SIGNAL || !h.nearestDist.isFinite() -> null
+			h.tier < DetonatorGpsMath.DANGER_CAUTION -> 1f
+			else -> (h.nearestDist / (h.nearestDist + h.extraDistForSafe.coerceAtLeast(0.0))).toFloat()
+		}
+		val lines = listOf(HudPill.Line(title, accentColor), HudPill.Line(detail, UiPalette.TEXT))
+		val boxW = HudPill.width(font, lines)
+		val boxH = HudPill.height(font, lines, meter)
+		val x = max(6, gui.guiWidth() - boxW - 8)
+		val y = max(6, gui.guiHeight() - boxH - 8)
+		HudPill.draw(gui, font, x, y, accentColor, lines, meter)
 	}
 }
