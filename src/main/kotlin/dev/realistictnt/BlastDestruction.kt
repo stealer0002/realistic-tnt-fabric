@@ -6,6 +6,7 @@ import net.minecraft.world.level.block.state.properties.BlockStateProperties
 import dev.realistictnt.core.BlastConfig
 import dev.realistictnt.core.BlastConstants
 import dev.realistictnt.core.BlastMath
+import dev.realistictnt.core.ScorchMath
 import dev.realistictnt.core.BlastProfile
 import dev.realistictnt.core.FacadeMath
 import dev.realistictnt.core.GlobalBlastBudget
@@ -522,7 +523,7 @@ object BlastDestruction {
 		z: Int,
 	): Pair<Int, Int> {
 		if (BlastMath.columnDistance(center, x, z) > reach) return 0 to 0
-		if (BlastMath.unit(BlastMath.mix(Int3(x, 41, z), blastId), 0uL) >= BlastConstants.FIRE_CHANCE) {
+		if (BlastMath.unit(BlastMath.mix(Int3(x, 41, z), blastId), 0uL) >= ScorchMath.fireChance(BlastMath.columnDistance(center, x, z), reach)) {
 			return 0 to 0
 		}
 		val top = WorldOps.surfaceHeight(level, Heightmap.Types.WORLD_SURFACE, x, z) ?: return 1 to 0
@@ -610,7 +611,7 @@ object BlastDestruction {
 				val melt = BlastMath.unit(BlastMath.mix(Int3(x, 8, z), blastId), 0uL)
 				val core = when {
 					r >= radius * 0.3 -> null
-					melt < 0.3 -> magma
+					melt < ScorchMath.magmaChance(r, radius) -> magma
 					fused && melt < 0.5 -> obsidian
 					else -> null
 				}
@@ -1161,7 +1162,7 @@ object BlastDestruction {
 				val x = cols.x(ci)
 				val z = cols.z(ci)
 				if (BlastMath.columnDistance(blast.center, x, z) > reach) continue
-				if (BlastMath.unit(BlastMath.mix(Int3(x, 41, z), blastId), 0uL) >= BlastConstants.FIRE_CHANCE) continue
+				if (BlastMath.unit(BlastMath.mix(Int3(x, 41, z), blastId), 0uL) >= ScorchMath.fireChance(BlastMath.columnDistance(blast.center, x, z), reach)) continue
 				tried++
 				val lx = x and 15
 				val lz = z and 15
@@ -1253,7 +1254,7 @@ object BlastDestruction {
 				val melt = BlastMath.unit(BlastMath.mix(Int3(x, 8, z), blastId), 0uL)
 				val core = when {
 					r >= radius * 0.3 -> null
-					melt < 0.3 -> magma
+					melt < ScorchMath.magmaChance(r, radius) -> magma
 					fused && melt < 0.5 -> obsidian
 					else -> null
 				}
@@ -1552,7 +1553,7 @@ object BlastDestruction {
 				val r = BlastMath.columnDistance(center, x, z)
 				if (r < minR || r > maxR) continue
 				if (done > 0.0 && r <= done) continue
-				if (BlastMath.unit(BlastMath.mix(Int3(x, 41, z), blastId), 0uL) >= BlastConstants.FIRE_CHANCE) continue
+				if (BlastMath.unit(BlastMath.mix(Int3(x, 41, z), blastId), 0uL) >= ScorchMath.fireChance(BlastMath.columnDistance(center, x, z), reach)) continue
 				val top = chunk.getHeight(Heightmap.Types.WORLD_SURFACE, lx, lz) + 1
 				if (top !in (minY + 1)..maxY) continue
 				val st = sections[chunk.getSectionIndex(top)].getBlockState(lx, top and 15, lz)
