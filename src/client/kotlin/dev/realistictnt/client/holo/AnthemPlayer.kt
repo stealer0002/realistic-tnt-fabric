@@ -2,7 +2,6 @@ package dev.realistictnt.client.holo
 
 import dev.realistictnt.ModSoundEvents
 import dev.realistictnt.core.BlastConfig
-import dev.realistictnt.core.CountryAnthems
 import net.minecraft.client.Minecraft
 import net.minecraft.client.resources.sounds.AbstractSoundInstance
 import net.minecraft.client.resources.sounds.SoundInstance
@@ -27,12 +26,12 @@ object AnthemPlayer {
 		get() = playing
 
 	/**
-	 * Makes the anthem for [countryCode] the one playing. Does nothing if that anthem already plays.
-	 * Stops any other anthem first. Plays nothing when the ANTHEM config is off or the country has none.
+	 * Makes the anthem [soundId] (for example "realistic_tnt:anthem.us") the one playing. Does nothing if
+	 * it already plays. Stops any other anthem first. Plays nothing when the ANTHEM config is off or
+	 * [soundId] is null.
 	 */
-	fun ensure(countryCode: String?) {
+	fun ensure(soundId: String?) {
 		val client = Minecraft.getInstance()
-		val soundId = countryCode?.let { CountryAnthems.soundIdFor(it) }
 		if (!BlastConfig.get().anthem || soundId == null) {
 			stop()
 			return
