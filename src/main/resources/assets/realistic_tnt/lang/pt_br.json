@@ -37,5 +37,16 @@
   "realistic_tnt.formation.3": "Kette (trio)",
   "realistic_tnt.formation.9": "Staffel (esquadrão)",
   "realistic_tnt.formation.27": "Gruppe (grupo)",
-  "realistic_tnt.formation.90": "Geschwader (ala)"
+  "realistic_tnt.formation.90": "Geschwader (ala)",
+  "item.realistic_tnt.geiger_counter": "Contador Geiger",
+  "item.realistic_tnt.geiger_counter.tip1": "Segure para ouvir e ler a taxa de dose",
+  "item.realistic_tnt.geiger_counter.tip2": "Clique direito para uma leitura completa",
+  "subtitles.realistic_tnt.geiger.click": "Contador Geiger estala",
+  "realistic_tnt.radiation.stage.0": "Sem sintomas",
+  "realistic_tnt.radiation.stage.1": "Síndrome de radiação leve",
+  "realistic_tnt.radiation.stage.2": "Síndrome de radiação",
+  "realistic_tnt.radiation.stage.3": "Síndrome de radiação grave",
+  "realistic_tnt.radiation.stage.4": "Crítico: intestino e medula falhando",
+  "realistic_tnt.radiation.stage.5": "Dose letal",
+  "realistic_tnt.geiger.overload": "SATURADO"
 }

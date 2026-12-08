@@ -35,6 +35,10 @@ data class Tuning(
 	val craterMaxRadius: Int = BlastConstants.DEFAULT_CRATER_MAX_RADIUS,
 	val destructionMaxRadius: Int = BlastConstants.DEFAULT_DESTRUCTION_MAX_RADIUS,
 	val visualMaxRadius: Int = BlastConstants.DEFAULT_VISUAL_MAX_RADIUS,
+	/** Nuclear blasts leave wind-blown radioactive fallout on the chunks downwind. */
+	val fallout: Boolean = true,
+	/** Players soak up a radiation dose in fallout and get radiation sickness from it. */
+	val radiationSickness: Boolean = true,
 )
 
 object BlastConfig {
@@ -115,6 +119,10 @@ object BlastConfig {
 			),
 			"Bombs" to listOf(
 				Setting("ANTHEM", d.anthem, "national anthem while the Tactical Remote menu is open"),
+			),
+			"Fallout" to listOf(
+				Setting("FALLOUT", d.fallout, "nuclear blasts leave wind-blown radioactive fallout"),
+				Setting("RADIATION_SICKNESS", d.radiationSickness, "players in fallout get radiation sickness"),
 			),
 			"Performance" to listOf(
 				Setting("DEFERRED_CHUNKS", d.deferredChunks, "finish craters in chunks that load later"),
@@ -199,6 +207,8 @@ object BlastConfig {
 		"TSUNAMI_FLOOD" -> value.toBooleanStrictOrNull()?.let { config.copy(tsunamiFlood = it) }
 		"TSUNAMI_SHADER" -> value.toBooleanStrictOrNull()?.let { config.copy(tsunamiShader = it) }
 		"ANTHEM" -> value.toBooleanStrictOrNull()?.let { config.copy(anthem = it) }
+		"FALLOUT" -> value.toBooleanStrictOrNull()?.let { config.copy(fallout = it) }
+		"RADIATION_SICKNESS" -> value.toBooleanStrictOrNull()?.let { config.copy(radiationSickness = it) }
 		"CRATER_MAX_RADIUS" -> value.toIntOrNull()?.takeIf { it in 16..512 }?.let { config.copy(craterMaxRadius = it) }
 		"DESTRUCTION_MAX_RADIUS" -> value.toIntOrNull()?.takeIf { it in 64..1024 }?.let { config.copy(destructionMaxRadius = it) }
 		"VISUAL_MAX_RADIUS" -> value.toIntOrNull()?.takeIf { it in 256..4000 }?.let { config.copy(visualMaxRadius = it) }
