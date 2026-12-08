@@ -394,9 +394,9 @@ object ShockwaveRenderer {
 				val v = slots[i]
 				builder.putVec4(v[0], v[1], v[2], v[3])
 			}
-			// WinterParams (vec4 #39): x = nuclear winter intensity, y = sunlight let through.
+			// WinterParams (vec4 #39): x = nuclear winter intensity, y = sunlight let through, z = dry lightning flash.
 			val winter = if (isOverworld) NuclearWinterClient.intensity(dimension) else 0.0f
-			builder.putVec4(winter, NuclearWinterMath.sunlight(winter), 0.0f, 0.0f)
+			builder.putVec4(winter, NuclearWinterMath.sunlight(winter), if (isOverworld) NuclearWinterClient.skyFlash() else 0.0f, 0.0f)
 			builder.get()
 		}
 

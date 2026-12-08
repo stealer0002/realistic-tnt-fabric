@@ -50,7 +50,7 @@ layout(std140) uniform ShockwaveUniforms {
     vec4 Blast0Drift;         // Claude M32: xz = wind drift of the mushroom cap (blocks), w = total cloud life (secs)
     vec4 Blast1Drift;
     vec4 Blast2Drift;
-    vec4 WinterParams;        // Claude M32: x = nuclear winter intensity (0..1), y = sunlight let through the soot
+    vec4 WinterParams;        // Claude M32: x = nuclear winter intensity (0..1), y = sunlight let through the soot, z = dry-lightning sky flash (0..1)
 };
 
 layout(location = 0) in vec2 texCoord;
@@ -1182,7 +1182,7 @@ void main() {
         // sickly rust glow along the horizon where the last light leaks in. The land is drained of colour and
         // split-toned: cold blue-grey shadows, dirty sepia lights. A brown murk in the horizon's colour swallows
         // the distance and pools in low ground, the frame darkens at the edges and a fine grain sits over it.
-        // Inputs: WinterParams.x = intensity, WinterParams.y = sunlight let through. The look ramps in fast (sqrt).
+        // Inputs: WinterParams.x = intensity, .y = sunlight let through, .z = sky flash 0..1. The look ramps in fast (sqrt).
         float w = sqrt(winter);
         float wday = tnt_daylight();
         float lit = (0.12 + 0.88 * wday) * mix(1.0, 0.55 + 0.45 * WinterParams.y, w);
@@ -1200,6 +1200,9 @@ void main() {
             vec3 sunDirW = normalize(SunDirAndDetail.xyz + vec3(0.0, 0.001, 0.0));
             float sunGlow = pow(max(dot(dir, sunDirW), 0.0), 24.0) * wday;
             colour = mix(colour, ceiling, 0.98 * w) + vec3(0.42, 0.26, 0.14) * (sunGlow * 0.10 * w * WinterParams.y);
+            // WinterParams.z: dry lightning behind the soot (0..1, fed with the distant rumble). Lights the
+            // underside of the decks, strongest where the noise is thin, never a bolt.
+            colour += vec3(0.55, 0.50, 0.46) * (WinterParams.z * w * (0.35 + 0.65 * layers) * (0.4 + 0.6 * band));
         } else {
             vec3 desat = mix(colour, vec3(luma), 0.82 * w);
             float tt = smoothstep(0.05, 0.60, luma);
