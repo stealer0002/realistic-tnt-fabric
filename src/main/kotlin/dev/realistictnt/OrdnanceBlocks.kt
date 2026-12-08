@@ -427,6 +427,27 @@ class Rds37Block(properties: Properties) : ThreeBlockOrdnanceBlock(properties) {
 	}
 }
 
+class CastleBravoBlock(properties: Properties) : ThreeBlockOrdnanceBlock(properties) {
+	override fun createPrimedEntity(
+		level: ServerLevel,
+		core: BlockPos,
+		yaw: Float,
+		fuseTicks: Int,
+		powerMult: Float,
+	): Entity = CastleBravoEntity(
+		level = level,
+		x = core.x + 0.5,
+		y = core.y.toDouble(),
+		z = core.z + 0.5,
+	).apply {
+		setAerial(false)
+		setParachute(false)
+		setFuse(fuseTicks)
+		setPowerMult(powerMult)
+		setBombYaw(yaw)
+	}
+}
+
 class TrocanoBlock(properties: Properties) : ThreeBlockOrdnanceBlock(properties) {
 	override fun createPrimedEntity(
 		level: ServerLevel,
@@ -628,6 +649,7 @@ object OrdnanceBlocks {
 				ModContent.MOAB -> OrdnanceRegistry.MOAB
 				ModContent.RDS37 -> OrdnanceRegistry.RDS37
 				ModContent.TROCANO -> OrdnanceRegistry.TROCANO
+				ModContent.CASTLE_BRAVO -> OrdnanceRegistry.CASTLE_BRAVO
 				else -> return null
 			}
 			PlacedBlockSpec(

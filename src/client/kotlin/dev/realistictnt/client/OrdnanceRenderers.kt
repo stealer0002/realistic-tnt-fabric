@@ -196,8 +196,10 @@ class Rds37Renderer(context: EntityRendererProvider.Context) :
  * Renders the 3-block Brazilian Trocano thermobaric device across cradle extraction, freefall with
  * optional drogue chute, and placed ignition.
  */
-class TrocanoRenderer(context: EntityRendererProvider.Context) :
-	EntityRenderer<TrocanoEntity, ThreeBlockOrdnanceRenderState>(context) {
+class TrocanoRenderer(
+	context: EntityRendererProvider.Context,
+	private val block: Block = ModContent.TROCANO,
+) : EntityRenderer<TrocanoEntity, ThreeBlockOrdnanceRenderState>(context) {
 
 	private val blockModelResolver: BlockModelResolver = context.blockModelResolver
 	private val parts = MoabDeliveryParts(blockModelResolver)
@@ -225,7 +227,7 @@ class TrocanoRenderer(context: EntityRendererProvider.Context) :
 		OrdnanceRenderHelper.extractThreeBlockModels(
 			resolver = blockModelResolver,
 			parts = parts,
-			block = ModContent.TROCANO,
+			block = block,
 			state = state,
 			useAirModels = state.aerial && state.freefall,
 		)
