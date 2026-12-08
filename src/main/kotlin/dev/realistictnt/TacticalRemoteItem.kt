@@ -3,6 +3,7 @@ package dev.realistictnt
 import dev.realistictnt.core.BlastMath
 import dev.realistictnt.core.BlastPerfProfiler
 import dev.realistictnt.core.CinematicPlanner
+import dev.realistictnt.core.CinematicShots
 import dev.realistictnt.core.V3
 import dev.realistictnt.core.DeliveryType
 import dev.realistictnt.core.DetonationMode
@@ -284,6 +285,7 @@ class TacticalRemoteItem(properties: Properties) : Item(properties) {
 						setFuse(SURFACE_SHOT_COUNTDOWN_TICKS)
 						setPowerMult(state.powerMult)
 						setBombYaw(yaw)
+						launcher = player.uuid
 					}
 					listOf(device)
 				}
@@ -384,7 +386,7 @@ class TacticalRemoteItem(properties: Properties) : Item(properties) {
 					0.0
 				}
 				val plan = CinematicPlanner.plan(
-					id = entry.id,
+					id = if (entry.deliveryType == DeliveryType.SURFACE_SHOT) CinematicShots.SURFACE else entry.id,
 					target = V3(target.x, target.y, target.z),
 					hx = hx,
 					hz = hz,

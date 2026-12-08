@@ -1,10 +1,12 @@
 package dev.realistictnt
 
+import dev.realistictnt.core.DeliveryType
 import dev.realistictnt.core.DetonationMode
 import dev.realistictnt.core.MoabDelivery
 import dev.realistictnt.core.OrdnanceRegistry
 import dev.realistictnt.core.OrdnanceSpec
 import net.minecraft.core.particles.ParticleTypes
+import net.minecraft.network.chat.Component
 import net.minecraft.network.syncher.EntityDataAccessor
 import net.minecraft.network.syncher.EntityDataSerializers
 import net.minecraft.network.syncher.SynchedEntityData
@@ -18,6 +20,7 @@ import net.minecraft.world.level.Level
 import net.minecraft.world.level.storage.ValueInput
 import net.minecraft.world.level.storage.ValueOutput
 import net.minecraft.world.phys.Vec3
+import java.util.UUID
 import kotlin.math.floor
 
 class MoabEntity(type: EntityType<MoabEntity>, level: Level) : Entity(type, level), OrdnanceYieldSource {
@@ -41,6 +44,9 @@ class MoabEntity(type: EntityType<MoabEntity>, level: Level) : Entity(type, leve
 		set(value) {
 			field = OrdnanceRegistry.resolveOrDefault(value).id
 		}
+
+	/** Player who fired a surface shot from the notebook; gets the countdown even from far away. Not saved. */
+	var launcher: UUID? = null
 
 	/** Tick at which an aerial drop that has not landed is forced onto the ground. Not saved. */
 	private var aerialDeadlineTick: Int = -1
@@ -149,6 +155,7 @@ class MoabEntity(type: EntityType<MoabEntity>, level: Level) : Entity(type, leve
 			return
 		}
 
+		if (currentLevel is ServerLevel) tickSurfaceShot(currentLevel)
 		OrdnanceEntitySupport.tickPlacedCommon(
 			entity = this,
 			level = currentLevel,
@@ -156,6 +163,27 @@ class MoabEntity(type: EntityType<MoabEntity>, level: Level) : Entity(type, leve
 			setFuse = ::setFuse,
 			onDetonate = { serverLevel -> detonate(serverLevel) },
 		)
+	}
+
+	/**
+	 * Feedback while a surface-shot device (Ivy Mike) counts down: a column of light over it that can be
+	 * seen from far away, and a T-minus count on the action bar of its launcher and of everyone nearby.
+	 */
+	private fun tickSurfaceShot(level: ServerLevel) {
+		val entry = OrdnanceRegistry.resolveOrDefault(ordnanceId)
+		if (entry.deliveryType != DeliveryType.SURFACE_SHOT) return
+		if (tickCount % 4 == 0) {
+			for (i in 0 until SHOT_BEACON_STEPS) {
+				level.sendParticles(ParticleTypes.END_ROD, true, true, x, y + 2.0 + i * 3.0, z, 1, 0.05, 0.6, 0.05, 0.0)
+			}
+		}
+		val fuse = fuse()
+		if (fuse <= 0 || fuse % 20 != 0) return
+		val text = Component.literal("${entry.code} · T-${fuse / 20} s")
+			.withStyle { it.withColor(0xFF5555).withBold(true) }
+		val near = level.players().filter { it.distanceToSqr(this) <= SHOT_COUNTDOWN_RANGE * SHOT_COUNTDOWN_RANGE }
+		val owner = launcher?.let { level.server.playerList.getPlayer(it) }
+		for (p in (near + listOfNotNull(owner)).distinct()) p.sendOverlayMessage(text)
 	}
 
 	private fun tickAerial(level: ServerLevel) {
@@ -302,6 +330,12 @@ class MoabEntity(type: EntityType<MoabEntity>, level: Level) : Entity(type, leve
 		 * restarts seamlessly on the same pitch phase.
 		 */
 		const val SIREN_INTERVAL_TICKS: Int = 237
+
+		/** Particles in the light column over a counting-down surface shot, 3 blocks apart. */
+		private const val SHOT_BEACON_STEPS: Int = 24
+
+		/** Players this close to a counting-down surface shot see its countdown, in blocks. */
+		private const val SHOT_COUNTDOWN_RANGE: Double = 256.0
 
 		/** An air drop that has not burst by then is forced to burst where it is. Far above any real drop time. */
 		const val MAX_AERIAL_TICKS: Int = 20 * 90
