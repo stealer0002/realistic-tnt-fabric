@@ -452,6 +452,22 @@ class CastleBravoEntity(
 }
 
 /**
+ * GBU-43/B MOAB: the real conventional MOAB, extracted from an MC-130 like the [TrocanoEntity].
+ * (The legacy `moab` id belongs to the Ivy Mike and stays for old saves.)
+ */
+class Gbu43Entity(
+	type: EntityType<Gbu43Entity>,
+	level: Level,
+) : TrocanoEntity(type, level) {
+	override val entry: OrdnanceEntry
+		get() = OrdnanceRegistry.GBU43
+
+	constructor(level: Level, x: Double, y: Double, z: Double) : this(ModContent.GBU43_ENTITY, level) {
+		setPos(x, y, z)
+	}
+}
+
+/**
  * Deterministic ballistics/drag helper shared by [Tu16BomberEntity] (to compute release lead)
  * and [Rds37Entity] (for guided parachute descent).
  */

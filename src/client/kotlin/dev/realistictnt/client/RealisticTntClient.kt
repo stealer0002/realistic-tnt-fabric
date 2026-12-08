@@ -66,6 +66,7 @@ object RealisticTntClient : ClientModInitializer {
 		EntityRendererRegistry.register(ModContent.SC500_ENTITY, ::Sc500Renderer)
 		EntityRendererRegistry.register(ModContent.TROCANO_ENTITY, ::TrocanoRenderer)
 		EntityRendererRegistry.register(ModContent.CASTLE_BRAVO_ENTITY) { TrocanoRenderer(it, ModContent.CASTLE_BRAVO) }
+		EntityRendererRegistry.register(ModContent.GBU43_ENTITY) { TrocanoRenderer(it, ModContent.GBU43) }
 		EntityRendererRegistry.register(ModContent.TU16_ENTITY, ::Tu16Renderer)
 		EntityRendererRegistry.register(ModContent.JU87_ENTITY, ::StukaRenderer)
 		ModelLayerRegistry.registerModelLayer(CargoPlaneModel.LAYER) { CargoPlaneModel.createLayerDefinition() }

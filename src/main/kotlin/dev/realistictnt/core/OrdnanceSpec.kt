@@ -374,12 +374,61 @@ object OrdnanceRegistry {
 		shockProfile = OrdnanceSpec.MOAB_SHOCK,
 	)
 
+	val GBU43 = OrdnanceEntry(
+		id = "gbu43",
+		code = "GBU-43/B",
+		displayName = "MOAB",
+		subtitle = "Massive Ordnance Air Blast · GPS-guided",
+		country = "US",
+		countryLabel = "USA",
+		flagTexture = "textures/gui/flag_us.png",
+		cardTexture = "textures/gui/gbu43_thumb.png",
+		blockId = "realistic_tnt:gbu43",
+		baseYield = 11_000.0f,
+		minPowerMult = 0.5f,
+		maxPowerMult = 2.0f,
+		detonationMode = DetonationMode.AIRBURST,
+		burstHeight = 1.8,
+		opensCrater = true,
+		blastProfile = BlastProfile.STANDARD,
+		deliveryType = DeliveryType.CARGO_DROP,
+		supportsParachute = false,
+		aircraft = AircraftSpec(
+			kind = AircraftKind.MC130_US,
+			modelId = "realistic_tnt:mc130",
+			texturePath = "textures/entity/mc130.png",
+			liveryName = "MC-130 Combat Talon II",
+			engineSoundId = "realistic_tnt:aircraft.drone",
+			enginePitch = 1.0f,
+		),
+		sounds = OrdnanceSounds(
+			engineSoundId = "realistic_tnt:aircraft.drone",
+			enginePitch = 1.0f,
+			warningSirenSoundId = "realistic_tnt:moab.siren",
+			diveSirenSoundId = null,
+			anthemSoundId = "realistic_tnt:anthem.us",
+		),
+		cardSpecs = listOf(
+			CardSpecLine("Type", "Large blast, conventional"),
+			CardSpecLine("Country", "United States"),
+			CardSpecLine("Fill", "~8.5 t H6"),
+			CardSpecLine("Mass", "~9.8 t"),
+			CardSpecLine("Size", "~9.1 m x 1.03 m"),
+			CardSpecLine("Real yield", "~11 t TNT (est.)"),
+			CardSpecLine("Delivery", "MC-130 extraction, freefall"),
+		),
+		contextNote = "First combat use 13 Apr 2017 on ISIS-K tunnels in Achin, Afghanistan. Airburst reportedly ~1.8 m. Not thermobaric. \"Mother of All Bombs\" is a nickname.",
+		warningBadge = true,
+		defaultKeyLabel = "K",
+	)
+
 	val ALL: List<OrdnanceEntry> = listOf(
 		MOAB,
 		RDS37,
 		SC500,
 		TROCANO,
 		CASTLE_BRAVO,
+		GBU43,
 	)
 
 	val ASSEMBLY_RECIPES: List<AssemblyRecipe> = listOf(
@@ -440,6 +489,18 @@ object OrdnanceRegistry {
 				IngredientSpec("minecraft:iron_block", 5),
 				IngredientSpec("realistic_tnt:tnt_x1000", 3),
 				IngredientSpec("minecraft:redstone_block", 4),
+				IngredientSpec("realistic_tnt:detonator", 1),
+			),
+		),
+		AssemblyRecipe(
+			id = "gbu43",
+			outputItemId = "realistic_tnt:gbu43",
+			titleKey = "block.realistic_tnt.gbu43",
+			summary = "GBU-43/B MOAB · ${BlastMath.formatYield(GBU43.baseYield)} · Airburst ~1.8 m, GPS-guided freefall",
+			ingredients = listOf(
+				IngredientSpec("minecraft:iron_block", 2),
+				IngredientSpec("realistic_tnt:tnt_x1000", 1),
+				IngredientSpec("minecraft:redstone_block", 2),
 				IngredientSpec("realistic_tnt:detonator", 1),
 			),
 		),
