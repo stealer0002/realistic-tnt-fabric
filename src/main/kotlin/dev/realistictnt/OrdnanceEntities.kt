@@ -1,5 +1,6 @@
 package dev.realistictnt
 
+import net.minecraft.world.level.gamerules.GameRules
 import dev.realistictnt.core.DiveBombDelivery
 import dev.realistictnt.core.MoabDelivery
 import dev.realistictnt.core.OrdnanceEntry
@@ -63,6 +64,11 @@ object OrdnanceEntitySupport {
 		placed: Boolean = false,
 	) {
 		if (entity.isRemoved) return
+		// Same rule as the TNT blocks: with tntExplodes off a dropped bomb is a dud.
+		if (!level.gameRules.get(GameRules.TNT_EXPLODES)) {
+			entity.discard()
+			return
+		}
 		val plan = OrdnanceSpec.detonationPlan(entry, powerMult, placed)
 		entity.setPos(entity.x, burstY, entity.z)
 		BlastEngine.withBlastOptions(plan.airburst, plan.noCrater, plan.profile) {

@@ -54,6 +54,10 @@ data class Tuning(
 	val radiationSickness: Boolean = true,
 	/** Fire spreads with the wind, leaves charred wood, smokes black and grows into firestorms. */
 	val realisticFire: Boolean = true,
+	/** Multiplayer: only operators may launch notebook strikes (the singleplayer or LAN host always may). */
+	val strikeOpsOnly: Boolean = true,
+	/** Multiplayer: seconds a player waits between notebook strikes, whatever the notebook says (host exempt). */
+	val strikeCooldownSecs: Int = 30,
 )
 
 object BlastConfig {
@@ -178,6 +182,10 @@ object BlastConfig {
 			"Fire" to listOf(
 				Setting("REALISTIC_FIRE", d.realisticFire, "fire spreads with the wind, chars wood, smokes and grows into firestorms"),
 			),
+			"Multiplayer" to listOf(
+				Setting("STRIKE_OPS_ONLY", d.strikeOpsOnly, "only operators launch Tactical Remote strikes (the world host always can)"),
+				Setting("STRIKE_COOLDOWN_SECS", d.strikeCooldownSecs, "seconds between a player's strikes, 0 to 3600 (the world host is exempt)"),
+			),
 			"Performance" to listOf(
 				Setting("DEFERRED_CHUNKS", d.deferredChunks, "finish craters in chunks that load later"),
 				Setting("HOLD_CHUNKS", d.holdChunks, "chunk radius kept loaded around a lit blast, 1 to 32"),
@@ -276,6 +284,8 @@ object BlastConfig {
 		"FALLOUT" -> value.toBooleanStrictOrNull()?.let { config.copy(fallout = it) }
 		"RADIATION_SICKNESS" -> value.toBooleanStrictOrNull()?.let { config.copy(radiationSickness = it) }
 		"REALISTIC_FIRE" -> value.toBooleanStrictOrNull()?.let { config.copy(realisticFire = it) }
+		"STRIKE_OPS_ONLY" -> value.toBooleanStrictOrNull()?.let { config.copy(strikeOpsOnly = it) }
+		"STRIKE_COOLDOWN_SECS" -> value.toIntOrNull()?.takeIf { it in 0..3600 }?.let { config.copy(strikeCooldownSecs = it) }
 		"CRATER_MAX_RADIUS" -> value.toIntOrNull()?.takeIf { it in 16..512 }?.let { config.copy(craterMaxRadius = it) }
 		"DESTRUCTION_MAX_RADIUS" -> value.toIntOrNull()?.takeIf { it in 64..1024 }?.let { config.copy(destructionMaxRadius = it) }
 		"VISUAL_MAX_RADIUS" -> value.toIntOrNull()?.takeIf { it in 256..4000 }?.let { config.copy(visualMaxRadius = it) }

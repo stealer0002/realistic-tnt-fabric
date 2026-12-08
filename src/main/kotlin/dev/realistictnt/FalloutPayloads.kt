@@ -140,6 +140,8 @@ class FalloutMapPayload(
 }
 
 object FalloutNetworking {
+	private val mapGate = dev.realistictnt.core.RateGate<java.util.UUID>(5)
+
 	fun init() {
 		PayloadTypeRegistry.clientboundPlay().register(FalloutStatusPayload.TYPE, FalloutStatusPayload.CODEC)
 		PayloadTypeRegistry.clientboundPlay().register(FalloutMapPayload.TYPE, FalloutMapPayload.CODEC)
@@ -150,6 +152,8 @@ object FalloutNetworking {
 				val player = context.player()
 				if (payload.dimension != WorldOps.dimensionId(player.level())) return@execute
 				if (!payload.x.isFinite() || !payload.z.isFinite() || !payload.radius.isFinite()) return@execute
+				// Each answer scans thousands of chunks of fallout: at most 4 per second per player.
+				if (!mapGate.tryPass(player.uuid, context.server().tickCount.toLong())) return@execute
 				FalloutEngine.sendMap(player, payload.x, payload.z, payload.radius)
 			}
 		}

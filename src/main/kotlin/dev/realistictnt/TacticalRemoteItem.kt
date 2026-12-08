@@ -172,6 +172,7 @@ class TacticalRemoteItem(properties: Properties) : Item(properties) {
 			if (!StrikeChunkHolds.canLaunch(player.uuid) || player.cooldowns.isOnCooldown(stack)) {
 				return false
 			}
+			if (!StrikeRules.tryStrike(player)) return false
 			val state = readState(stack).sanitized()
 			val level = player.level()
 			if (!StrikeTargeting.coordsValid(targetX, targetZ) || !level.worldBorder.isWithinBounds(targetX, targetZ)) {
@@ -343,6 +344,7 @@ class TacticalRemoteItem(properties: Properties) : Item(properties) {
 				level.addFreshEntity(plane).also { if (!it) plane.discard() }
 			}
 			if (flying.isEmpty()) return false
+			StrikeRules.noteStrike(player)
 			// Keep the bomb's path and the blast area ticking until the blast is over (HOLD_CHUNKS sized).
 			var diveStartX = pathX
 			var diveStartZ = pathZ

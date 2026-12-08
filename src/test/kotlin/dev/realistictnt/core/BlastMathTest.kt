@@ -702,4 +702,13 @@ class BlastMathTest {
 		assertEquals("15 kt", BlastMath.formatYield(15_000_000L))
 		assertEquals("10.4 Mt", BlastMath.formatYield(1.04e10f))
 	}
+
+	@Test
+	fun `modded blocks get a tier from their blast resistance`() {
+		assertEquals(Cover.breaks(BlastConstants.FRAGILE), BlastMath.coverByResistance(0.3f))
+		assertEquals(Cover.breaks(BlastConstants.WOOD), BlastMath.coverByResistance(3.0f))
+		assertEquals(Cover.breaks(BlastConstants.MASONRY), BlastMath.coverByResistance(6.0f))
+		assertEquals(Cover.HARD, BlastMath.coverByResistance(1200.0f))
+		assertEquals(Cover.HARD, BlastMath.coverByResistance(Float.NaN))
+	}
 }

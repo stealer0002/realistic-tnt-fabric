@@ -1145,6 +1145,18 @@ object BlastMath {
 
 	fun coverOf(fullName: String): Cover = coverCache.getOrPut(fullName) { coverOfUncached(fullName) }
 
+	/**
+	 * Fallback for a block from another mod that no tag placed: its blast resistance picks the tier, measured
+	 * against vanilla (glass 0.3, planks 3, stone and bricks 6, obsidian 1200).
+	 */
+	fun coverByResistance(resistance: Float): Cover = when {
+		!resistance.isFinite() || resistance < 0.0f -> Cover.HARD
+		resistance < 1.0f -> Cover.breaks(BlastConstants.FRAGILE)
+		resistance <= 3.0f -> Cover.breaks(BlastConstants.WOOD)
+		resistance <= 6.0f -> Cover.breaks(BlastConstants.MASONRY)
+		else -> Cover.HARD
+	}
+
 	private fun coverOfUncached(fullName: String): Cover {
 		if (!fullName.startsWith("minecraft:")) return Cover.HARD
 		val name = fullName.removePrefix("minecraft:")

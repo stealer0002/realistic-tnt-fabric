@@ -10,6 +10,7 @@ import dev.realistictnt.core.DebrisImpactTicket
 import dev.realistictnt.core.Impact
 import dev.realistictnt.core.Int3
 import dev.realistictnt.mixin.FallingBlockEntityInvoker
+import net.fabricmc.fabric.api.tag.convention.v2.ConventionalBlockTags
 import net.minecraft.core.BlockPos
 import net.minecraft.core.SectionPos
 import net.minecraft.core.registries.BuiltInRegistries
@@ -24,6 +25,7 @@ import net.minecraft.world.entity.item.FallingBlockEntity
 import net.minecraft.world.entity.item.PrimedTnt
 import net.minecraft.world.level.block.Block
 import net.minecraft.world.level.block.Blocks
+import net.minecraft.world.level.block.LiquidBlock
 import net.minecraft.world.level.block.state.BlockState
 import net.minecraft.world.level.block.state.properties.BlockStateProperties
 import net.minecraft.world.level.chunk.LevelChunk
@@ -190,7 +192,34 @@ object WorldOps {
 	private val indestructibleBlocks = ConcurrentHashMap<Block, Boolean>()
 
 	fun coverOf(state: BlockState): Cover =
-		blockCovers.getOrPut(state.block) { BlastMath.coverOf(blockName(state)) }
+		blockCovers.getOrPut(state.block) {
+			val name = blockName(state)
+			val cover = BlastMath.coverOf(name)
+			if (cover != Cover.HARD || name.startsWith("minecraft:")) cover else moddedCover(state)
+		}
+
+	/**
+	 * A block from another mod: the name tables only know vanilla, so read its tags (common `c:` and the
+	 * mining tags every mod sets) and fall back to its blast resistance. Strong blocks stay HARD.
+	 */
+	private fun moddedCover(state: BlockState): Cover {
+		if (state.isAir) return Cover.AIR
+		if (state.block is LiquidBlock) return Cover.FLUID
+		// Like the vanilla chests and signs: anything holding data or items is left standing.
+		if (state.block.defaultDestroyTime() < 0.0f || state.hasBlockEntity()) return Cover.HARD
+		val resistance = state.block.explosionResistance
+		if (resistance > 6.0f) return Cover.HARD
+		return when {
+			state.`is`(ConventionalBlockTags.GLASS_BLOCKS) || state.`is`(ConventionalBlockTags.GLASS_PANES) ||
+				state.`is`(BlockTags.LEAVES) -> Cover.breaks(BlastConstants.FRAGILE)
+			state.`is`(BlockTags.LOGS) || state.`is`(BlockTags.PLANKS) || state.`is`(BlockTags.MINEABLE_WITH_AXE) ->
+				Cover.breaks(BlastConstants.WOOD)
+			state.`is`(BlockTags.DIRT) || state.`is`(BlockTags.SAND) || state.`is`(BlockTags.MINEABLE_WITH_SHOVEL) ->
+				Cover.breaks(BlastConstants.SOIL)
+			state.`is`(BlockTags.MINEABLE_WITH_PICKAXE) -> Cover.breaks(BlastConstants.MASONRY)
+			else -> BlastMath.coverByResistance(resistance)
+		}
+	}
 
 	fun isIndestructible(state: BlockState): Boolean =
 		indestructibleBlocks.getOrPut(state.block) { state.block.defaultDestroyTime() < 0.0f }
