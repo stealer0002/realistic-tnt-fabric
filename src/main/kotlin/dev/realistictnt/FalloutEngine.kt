@@ -11,6 +11,11 @@ import net.minecraft.server.level.ServerLevel
 import net.minecraft.server.level.ServerPlayer
 import net.minecraft.world.effect.MobEffectInstance
 import net.minecraft.world.effect.MobEffects
+import net.minecraft.tags.EntityTypeTags
+import net.minecraft.world.entity.Entity
+import net.minecraft.world.entity.LivingEntity
+import net.minecraft.world.entity.player.Player
+import dev.realistictnt.core.FalloutField
 import net.minecraft.world.level.levelgen.Heightmap
 
 /**
@@ -70,6 +75,7 @@ object FalloutEngine {
 		val statusTick = now % STATUS_TICKS == 0L
 		if (!doseTick && !statusTick) return
 		val sickness = BlastConfig.get().radiationSickness
+		if (doseTick && sickness && data != null) exposeMobs(level, data.field, now)
 		for (player in players) {
 			val holdsGeiger = holdsGeiger(player)
 			if (data == null && !holdsGeiger) {
@@ -134,10 +140,32 @@ object FalloutEngine {
 	private fun holdsGeiger(player: ServerPlayer): Boolean =
 		player.mainHandItem.`is`(ModContent.GEIGER_COUNTER) || player.offhandItem.`is`(ModContent.GEIGER_COUNTER)
 
-	private fun shielding(level: ServerLevel, player: ServerPlayer): Double {
-		val pos = BlockPos.containing(player.x, player.eyeY, player.z)
+	private fun shielding(level: ServerLevel, entity: Entity): Double {
+		val pos = BlockPos.containing(entity.x, entity.eyeY, entity.z)
 		val surface = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, pos.x, pos.z)
-		return FalloutMath.shielding(player.y, surface, level.canSeeSky(pos))
+		return FalloutMath.shielding(entity.y, surface, level.canSeeSky(pos))
+	}
+
+	/** Below this outdoor rate (R/h) a clean mob is skipped without any lookup beyond the rate. */
+	private const val MOB_MIN_RATE = 0.01
+
+	/**
+	 * Mobs soak up dose like players (same stages, same shelter factors) and get the same Radiation
+	 * Sickness, so herds in the plume sicken and die. Undead are already dead and do not care.
+	 */
+	private fun exposeMobs(level: ServerLevel, field: FalloutField, now: Long) {
+		for (e in level.getAllEntities()) {
+			if (e !is LivingEntity || e is Player || !e.isAlive) continue
+			if (e.type.builtInRegistryHolder().`is`(EntityTypeTags.UNDEAD)) continue
+			val outdoor = field.rateAt(e.x, e.z, now)
+			val old = e.getAttached(ModAttachments.RADIATION_DOSE) ?: 0.0
+			if (outdoor < MOB_MIN_RATE && old <= 0.0) continue
+			val rate = outdoor * shielding(level, e)
+			val d = (old + FalloutMath.doseOver(rate, DOSE_TICKS) - FalloutMath.REPAIR_SV_PER_TICK * DOSE_TICKS).coerceAtLeast(0.0)
+			if (d <= 0.0) e.removeAttached(ModAttachments.RADIATION_DOSE) else e.setAttached(ModAttachments.RADIATION_DOSE, d)
+			val stage = FalloutMath.sicknessStage(d)
+			if (stage > 0) e.addEffect(MobEffectInstance(RadiationEffects.RADIATION_SICKNESS, 100, stage - 1, false, true, false))
+		}
 	}
 
 	fun dose(player: ServerPlayer): Double = player.getAttached(ModAttachments.RADIATION_DOSE) ?: 0.0
