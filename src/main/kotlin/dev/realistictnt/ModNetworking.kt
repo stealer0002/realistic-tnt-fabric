@@ -707,6 +707,7 @@ object ModNetworking {
 				if (payload.dimension != WorldOps.dimensionId(level)) return@execute
 				if (!StrikeTargeting.coordsValid(payload.x, payload.z) || !level.worldBorder.isWithinBounds(payload.x, payload.z)) return@execute
 				resolveRemoteStack(player, false) ?: return@execute
+				if (!StrikeRules.mayTarget(player)) return@execute
 				TargetPreload.request(player, level, payload.x, payload.z)
 			}
 		}
