@@ -172,5 +172,9 @@
   "realistic_tnt.pill.prussian_blue.taken": "Took Prussian blue: decorporation for half a day",
   "item.realistic_tnt.valued_tnt.yield": "Yield: %s TNT",
   "item.realistic_tnt.valued_tnt.reach": "Crater ~%s blocks · stand back %s+ blocks",
-  "item.realistic_tnt.valued_tnt.tip": "Stacks next to each other add up into one bigger blast"
+  "item.realistic_tnt.valued_tnt.tip": "Stacks next to each other add up into one bigger blast",
+  "block.realistic_tnt.charred_log": "Charred Log",
+  "block.realistic_tnt.charred_planks": "Charred Planks",
+  "realistic_tnt.config.realistic_fire": "Realistic Fire",
+  "realistic_tnt.config.realistic_fire.tip": "Fire spreads downwind with embers, leaves charred wood, pours black smoke and grows into firestorms where a lot burns at once."
 }

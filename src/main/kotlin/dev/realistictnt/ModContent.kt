@@ -21,8 +21,10 @@ import net.minecraft.world.item.ItemStack
 import net.minecraft.world.item.Items
 import net.minecraft.world.level.block.Block
 import net.minecraft.world.level.block.Blocks
+import net.minecraft.world.level.block.RotatedPillarBlock
 import net.minecraft.world.level.block.SoundType
 import net.minecraft.world.level.block.state.BlockBehaviour
+import net.minecraft.world.level.material.MapColor
 
 object ModContent {
 	val TNT_X2: ValuedTntBlock = registerValuedTnt("tnt_x2", 2L)
@@ -103,6 +105,15 @@ object ModContent {
 				.noOcclusion()
 				.sound(SoundType.METAL)
 		)
+	}
+
+	/** Log the fire ate but left standing: black, brittle, drops charcoal. Keeps the log's axis. */
+	val CHARRED_LOG: RotatedPillarBlock = registerBlock("charred_log") { key ->
+		RotatedPillarBlock(charredProperties(key, 1.0f))
+	}
+
+	val CHARRED_PLANKS: Block = registerBlock("charred_planks") { key ->
+		Block(charredProperties(key, 0.8f))
 	}
 
 	private val MOAB_ENTITY_KEY: ResourceKey<EntityType<*>> = ResourceKey.create(
@@ -257,6 +268,8 @@ object ModContent {
 				output.accept(SC500)
 				output.accept(TROCANO)
 				output.accept(BOMB_ASSEMBLY_TABLE)
+				output.accept(CHARRED_LOG)
+				output.accept(CHARRED_PLANKS)
 				for (block in VALUED_BLOCKS) {
 					output.accept(block)
 				}
@@ -307,6 +320,13 @@ object ModContent {
 		val itemKey = ResourceKey.create(Registries.ITEM, id(path))
 		return Registry.register(BuiltInRegistries.ITEM, itemKey, factory(itemKey))
 	}
+
+	private fun charredProperties(key: ResourceKey<Block>, strength: Float): BlockBehaviour.Properties =
+		BlockBehaviour.Properties.of()
+			.setId(key)
+			.mapColor(MapColor.COLOR_BLACK)
+			.strength(strength)
+			.sound(SoundType.WOOD)
 
 	private fun ordnanceBlockProperties(key: ResourceKey<Block>, strength: Float): BlockBehaviour.Properties =
 		BlockBehaviour.Properties.of()

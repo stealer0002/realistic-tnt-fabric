@@ -84,6 +84,7 @@ object RealisticTnt : ModInitializer {
 				}
 				// Fallout runs every tick regardless of the blast budget: it is cheap and the plume must keep moving.
 				FalloutEngine.onLevelTick(level)
+				FireEngine.onLevelTick(level)
 				if (System.nanoTime() < deadlineNs) {
 					BlastPerfProfiler.measure(BlastPerfProfiler.Stage.DEFERRED) {
 						DeferredBlastEngine.onLevelTick(level, deadlineNs)
@@ -113,6 +114,7 @@ object RealisticTnt : ModInitializer {
 			ChunkRelightQueue.onServerStopping()
 			StructuralCollapse.clearAll()
 			NuclearWinter.onServerStopping()
+			FireEngine.onServerStopping()
 		}
 		ServerPlayConnectionEvents.JOIN.register { handler, _, _ ->
 			NuclearWinter.sendTo(handler.player)

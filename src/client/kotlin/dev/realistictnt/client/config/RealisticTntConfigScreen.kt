@@ -181,6 +181,7 @@ class RealisticTntConfigScreen(private val parent: Screen?) :
 					Slider("max_falling", 0.0, 8192.0, 64.0, { it.maxFalling.toDouble() }, { t, v -> t.copy(maxFalling = v.roundToInt()) }),
 					Toggle("scorch", { it.scorch }, { t, v -> t.copy(scorch = v) }),
 					Toggle("fire", { it.fire }, { t, v -> t.copy(fire = v) }),
+					Toggle("realistic_fire", { it.realisticFire }, { t, v -> t.copy(realisticFire = v) }),
 					Toggle("shock_shadow", { it.shockShadow }, { t, v -> t.copy(shockShadow = v) }),
 					Toggle("collapse", { it.collapse }, { t, v -> t.copy(collapse = v) }),
 				)

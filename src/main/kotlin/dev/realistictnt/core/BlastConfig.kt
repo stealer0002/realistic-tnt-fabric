@@ -50,6 +50,8 @@ data class Tuning(
 	val fallout: Boolean = true,
 	/** Players soak up a radiation dose in fallout and get radiation sickness from it. */
 	val radiationSickness: Boolean = true,
+	/** Fire spreads with the wind, leaves charred wood, smokes black and grows into firestorms. */
+	val realisticFire: Boolean = true,
 )
 
 object BlastConfig {
@@ -170,6 +172,9 @@ object BlastConfig {
 				Setting("FALLOUT", d.fallout, "nuclear blasts leave wind-blown radioactive fallout"),
 				Setting("RADIATION_SICKNESS", d.radiationSickness, "players in fallout get radiation sickness"),
 			),
+			"Fire" to listOf(
+				Setting("REALISTIC_FIRE", d.realisticFire, "fire spreads with the wind, chars wood, smokes and grows into firestorms"),
+			),
 			"Performance" to listOf(
 				Setting("DEFERRED_CHUNKS", d.deferredChunks, "finish craters in chunks that load later"),
 				Setting("HOLD_CHUNKS", d.holdChunks, "chunk radius kept loaded around a lit blast, 1 to 32"),
@@ -266,6 +271,7 @@ object BlastConfig {
 		"ANTHEM" -> value.toBooleanStrictOrNull()?.let { config.copy(anthem = it) }
 		"FALLOUT" -> value.toBooleanStrictOrNull()?.let { config.copy(fallout = it) }
 		"RADIATION_SICKNESS" -> value.toBooleanStrictOrNull()?.let { config.copy(radiationSickness = it) }
+		"REALISTIC_FIRE" -> value.toBooleanStrictOrNull()?.let { config.copy(realisticFire = it) }
 		"CRATER_MAX_RADIUS" -> value.toIntOrNull()?.takeIf { it in 16..512 }?.let { config.copy(craterMaxRadius = it) }
 		"DESTRUCTION_MAX_RADIUS" -> value.toIntOrNull()?.takeIf { it in 64..1024 }?.let { config.copy(destructionMaxRadius = it) }
 		"VISUAL_MAX_RADIUS" -> value.toIntOrNull()?.takeIf { it in 256..4000 }?.let { config.copy(visualMaxRadius = it) }

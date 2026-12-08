@@ -1,0 +1,16 @@
+{
+  "variants": {
+    "axis=y": {
+      "model": "realistic_tnt:block/charred_log"
+    },
+    "axis=z": {
+      "model": "realistic_tnt:block/charred_log",
+      "x": 90
+    },
+    "axis=x": {
+      "model": "realistic_tnt:block/charred_log",
+      "x": 90,
+      "y": 90
+    }
+  }
+}

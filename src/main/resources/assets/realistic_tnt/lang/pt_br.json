@@ -172,5 +172,9 @@
   "realistic_tnt.pill.prussian_blue.taken": "Tomou azul da Prússia: descontaminação por meio dia",
   "item.realistic_tnt.valued_tnt.yield": "Potência: %s de TNT",
   "item.realistic_tnt.valued_tnt.reach": "Cratera ~%s blocos · fique a %s+ blocos",
-  "item.realistic_tnt.valued_tnt.tip": "Blocos encostados somam numa explosão maior"
+  "item.realistic_tnt.valued_tnt.tip": "Blocos encostados somam numa explosão maior",
+  "block.realistic_tnt.charred_log": "Tronco Carbonizado",
+  "block.realistic_tnt.charred_planks": "Tábuas Carbonizadas",
+  "realistic_tnt.config.realistic_fire": "Fogo Realista",
+  "realistic_tnt.config.realistic_fire.tip": "O fogo se espalha a favor do vento com brasas, deixa madeira carbonizada, solta fumaça preta e vira tempestade de fogo onde muita coisa queima junto."
 }
