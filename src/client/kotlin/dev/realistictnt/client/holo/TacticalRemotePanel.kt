@@ -147,6 +147,10 @@ class TacticalRemotePanel(
 	}
 
 	private var refreshIndex = 0
+
+	/** True when the map knows the terrain at (x, z): explored, or estimated from the world generator. */
+	private fun mapped(x: Int, z: Int): Boolean =
+		ExploredMap.cache.get(x shr 4, z shr 4) != null || LodMapClient.colorAt(x, z, dev.realistictnt.core.LodMath.stepFor(mapView.blocksPerTexel)) != 0
 	private var hoverOnMap = false
 
 	/** Damage rings, predicted plume and earlier strikes on the map. */
@@ -171,8 +175,8 @@ class TacticalRemotePanel(
 		val bx = snap?.x ?: kotlin.math.floor(wx).toInt()
 		val bz = snap?.z ?: kotlin.math.floor(wz).toInt()
 		val player = Minecraft.getInstance().player
-		if (ExploredMap.cache.get(bx shr 4, bz shr 4) == null) {
-			player?.sendOverlayMessage(Component.literal("Unexplored area: pick a point you have seen"))
+		if (!mapped(bx, bz)) {
+			player?.sendOverlayMessage(Component.literal("Terrain not mapped yet: wait a moment for the map to load"))
 			return
 		}
 		target = bx to bz
@@ -193,6 +197,10 @@ class TacticalRemotePanel(
 				ExploredMap.refreshAround(level, (player.blockX shr 4) + refreshIndex % span - radius,
 					(player.blockZ shr 4) + refreshIndex / span - radius, 0)
 			}
+		}
+		if (mapMode && level != null) {
+			LodMapClient.request(dimension, mapView.centerX, mapView.centerZ, StrikeMapView.TEX * mapView.blocksPerTexel / 2.0,
+				dev.realistictnt.core.LodMath.stepFor(mapView.blocksPerTexel), level.gameTime)
 		}
 		// Fallout moves with the wind: refresh every 5 s, or soon after the view was panned or zoomed.
 		if (mapMode) {
@@ -385,10 +393,11 @@ class TacticalRemotePanel(
 		parts += "$bx, $bz"
 		parts += distLabel(kotlin.math.hypot(wx - px, wz - pz))
 		var color = HoloColors.TEXT
-		if (ExploredMap.cache.get(bx shr 4, bz shr 4) == null) {
-			parts += "unexplored"
+		if (!mapped(bx, bz)) {
+			parts += "loading"
 			color = HoloColors.DIM
 		} else {
+			if (ExploredMap.cache.get(bx shr 4, bz shr 4) == null) parts += "estimated"
 			val t = target
 			if (t != null) {
 				StrikePreview.zoneAt(preview, kotlin.math.hypot(wx - t.first - 0.5, wz - t.second - 0.5))?.let {
