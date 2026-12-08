@@ -6,6 +6,8 @@ import dev.realistictnt.CargoPlaneEntity
 import dev.realistictnt.CinematicStartPayload
 import dev.realistictnt.CinematicStopPayload
 import dev.realistictnt.CinematicSyncPayload
+import dev.realistictnt.FalloutMapPayload
+import dev.realistictnt.FalloutStatusPayload
 import dev.realistictnt.BlastSpawnPayload
 import dev.realistictnt.BlastSyncPayload
 import dev.realistictnt.BlastTrailsPayload
@@ -55,6 +57,7 @@ object RealisticTntClient : ClientModInitializer {
 		RangeSelectItemModelProperties.ID_MAPPER.put(DetonatorGpsProperty.ID, DetonatorGpsProperty.MAP_CODEC)
 		RangeSelectItemModelProperties.ID_MAPPER.put(DetonatorDangerProperty.ID, DetonatorDangerProperty.MAP_CODEC)
 		HudElementRegistry.attachElementAfter(VanillaHudElements.HOTBAR, DetonatorHud.ID, DetonatorHud)
+		HudElementRegistry.attachElementAfter(VanillaHudElements.HOTBAR, GeigerHud.ID, GeigerHud)
 		EntityRendererRegistry.register(ModContent.MOAB_ENTITY, ::MoabRenderer)
 		EntityRendererRegistry.register(ModContent.MOAB_CRADLE_ENTITY, ::MoabCradleRenderer)
 		EntityRendererRegistry.register(ModContent.CARGO_PLANE_ENTITY, ::CargoPlaneRenderer)
@@ -68,6 +71,12 @@ object RealisticTntClient : ClientModInitializer {
 		ModelLayerRegistry.registerModelLayer(StukaModel.LAYER) { StukaModel.createLayerDefinition() }
 		ParticleProviderRegistry.getInstance().register(ModContent.CONTRAIL_PARTICLE) { sprites ->
 			ContrailParticle.Provider(sprites)
+		}
+		ParticleProviderRegistry.getInstance().register(ModContent.BLACK_RAIN_PARTICLE) { sprites ->
+			BlackRainParticle.Provider(sprites)
+		}
+		ParticleProviderRegistry.getInstance().register(ModContent.FALLOUT_ASH_PARTICLE) { sprites ->
+			FalloutAshParticle.Provider(sprites)
 		}
 
 		tacticalMenuKey = KeyMappingHelper.registerKeyMapping(
@@ -142,6 +151,12 @@ object RealisticTntClient : ClientModInitializer {
 		ClientPlayNetworking.registerGlobalReceiver(CinematicStopPayload.TYPE) { _, context ->
 			context.client().execute { CinematicClient.onServerStop() }
 		}
+		ClientPlayNetworking.registerGlobalReceiver(FalloutStatusPayload.TYPE) { payload, context ->
+			context.client().execute { FalloutClient.onStatus(payload) }
+		}
+		ClientPlayNetworking.registerGlobalReceiver(FalloutMapPayload.TYPE) { payload, context ->
+			context.client().execute { FalloutMapClient.onPayload(payload) }
+		}
 		LevelRenderEvents.COLLECT_SUBMITS.register { ctx ->
 			HoloPanelRenderer.onCollectSubmits(ctx)
 		}
@@ -165,6 +180,7 @@ object RealisticTntClient : ClientModInitializer {
 			AutoShot.onClientTick(client)
 			CargoPlaneEffects.onClientTick(client)
 			ExploredMap.onClientTick(client)
+			FalloutClient.onClientTick(client)
 		}
 		ClientChunkEvents.CHUNK_LOAD.register { level, chunk -> ExploredMap.onChunkLoad(level, chunk) }
 		ClientChunkEvents.CHUNK_UNLOAD.register { level, chunk -> ExploredMap.onChunkUnload(level, chunk) }
@@ -176,12 +192,14 @@ object RealisticTntClient : ClientModInitializer {
 			ClientBlastManager.clear()
 			NuclearWinterClient.clear()
 			CinematicClient.end(false)
+			FalloutClient.clear()
 		}
 		ClientLevelEvents.AFTER_CLIENT_LEVEL_CHANGE.register { _, _ ->
 			CinematicClient.end(false)
 			HoloPanelController.close()
 			ClientBlastManager.clear()
 			ExploredMap.onLevelChange()
+			FalloutClient.clear()
 		}
 	}
 }

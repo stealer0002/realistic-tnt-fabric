@@ -3,6 +3,8 @@ package dev.realistictnt.client.holo
 import com.mojang.blaze3d.platform.NativeImage
 import dev.realistictnt.RealisticTnt
 import dev.realistictnt.client.ClientPerfProfiler
+import dev.realistictnt.client.FalloutMapClient
+import dev.realistictnt.core.FalloutMath
 import dev.realistictnt.core.ExploredMapCache
 import net.minecraft.client.Minecraft
 import net.minecraft.client.renderer.texture.DynamicTexture
@@ -35,6 +37,7 @@ class StrikeMapView(var centerX: Double, var centerZ: Double) {
 	private var drawnCacheRef: ExploredMapCache? = null
 	private var drawnRevision = -1L
 	private var drawnTick = 0L
+	private var drawnFallout = -1L
 
 	val blocksPerTexel: Int get() = ZOOMS[zoom]
 
@@ -96,6 +99,7 @@ class StrikeMapView(var centerX: Double, var centerZ: Double) {
 			ui.fill(px - 2, py - 2, 5, 5, HoloColors.TEXT, HoloUi.Z_TEXT)
 			ui.fill(px - 1, py - 1, 3, 3, HoloColors.CYAN, HoloUi.Z_TEXT + 0.05f)
 		}
+		drawPlume(ui, x0, y0)
 		if (target != null) {
 			pixelOf(x0, y0, target.first + 0.5, target.second + 0.5)?.let { (px, py) ->
 				ui.fill(px - 5, py, 11, 1, HoloColors.RED, HoloUi.Z_TEXT)
@@ -105,11 +109,23 @@ class StrikeMapView(var centerX: Double, var centerZ: Double) {
 		}
 	}
 
+	/** Fallout puffs still in the air, as small violet markers, so the player sees where the cloud is heading. */
+	private fun drawPlume(ui: HoloUi, x0: Int, y0: Int) {
+		val puffs = FalloutMapClient.puffs
+		var i = 0
+		while (i + 2 < puffs.size) {
+			pixelOf(x0, y0, puffs[i].toDouble(), puffs[i + 1].toDouble())?.let { (px, py) ->
+				ui.fill(px - 1, py - 1, 3, 3, PUFF_COLOR, HoloUi.Z_TEXT)
+			}
+			i += 3
+		}
+	}
+
 	/** Refills the texture when the view moved, or the explored data changed (at most twice a second). */
 	private fun redraw(tick: Long) {
 		val cache = ExploredMap.cache
 		val viewChanged = centerX != drawnCenterX || centerZ != drawnCenterZ || zoom != drawnZoom ||
-			cache !== drawnCacheRef || texture == null
+			cache !== drawnCacheRef || texture == null || FalloutMapClient.revision != drawnFallout
 		val dataChanged = cache.revision != drawnRevision && tick - drawnTick >= 10
 		if (!viewChanged && !dataChanged) return
 		val tex = texture()
@@ -117,11 +133,19 @@ class StrikeMapView(var centerX: Double, var centerZ: Double) {
 		val bpt = blocksPerTexel
 		val minX = floor(centerX - TEX / 2.0 * bpt).toInt()
 		val minZ = floor(centerZ - TEX / 2.0 * bpt).toInt()
+		val fallout = FalloutMapClient.rates.isNotEmpty()
 		for (ty in 0 until TEX) {
 			for (tx in 0 until TEX) {
-				val packed = cache.colorAt(minX + tx * bpt + bpt / 2, minZ + ty * bpt + bpt / 2).toInt() and 0xFF
+				val wx = minX + tx * bpt + bpt / 2
+				val wz = minZ + ty * bpt + bpt / 2
+				val packed = cache.colorAt(wx, wz).toInt() and 0xFF
 				val argb = if (packed == 0) UNEXPLORED else MapColor.getColorFromPackedId(packed)
-				image.setPixel(tx, ty, if (argb == 0) UNEXPLORED else argb)
+				var out = if (argb == 0) UNEXPLORED else argb
+				if (fallout) {
+					val tint = FalloutMapClient.tint(FalloutMath.band(FalloutMapClient.rateAt(wx, wz).toDouble()))
+					if (tint != 0) out = blend(out, tint)
+				}
+				image.setPixel(tx, ty, out)
 			}
 		}
 		tex.upload()
@@ -132,6 +156,7 @@ class StrikeMapView(var centerX: Double, var centerZ: Double) {
 		drawnCacheRef = cache
 		drawnRevision = cache.revision
 		drawnTick = tick
+		drawnFallout = FalloutMapClient.revision
 	}
 
 	companion object {
@@ -145,6 +170,18 @@ class StrikeMapView(var centerX: Double, var centerZ: Double) {
 		val ZOOMS = intArrayOf(1, 2, 4, 8, 16, 32, 64)
 
 		private const val DRAG_PX = 3f
+		private val PUFF_COLOR = 0xFFC060FF.toInt()
+
+		/** Alpha-blends ARGB [over] onto opaque ARGB [base]. */
+		private fun blend(base: Int, over: Int): Int {
+			val a = (over ushr 24) and 0xFF
+			fun ch(shift: Int): Int {
+				val b = (base ushr shift) and 0xFF
+				val o = (over ushr shift) and 0xFF
+				return (b * (255 - a) + o * a) / 255
+			}
+			return (0xFF shl 24) or (ch(16) shl 16) or (ch(8) shl 8) or ch(0)
+		}
 		private val UNEXPLORED = 0xFF0B1118.toInt()
 		private val TEXTURE_ID: Identifier = Identifier.fromNamespaceAndPath(RealisticTnt.MOD_ID, "dynamic/notebook_map")
 		private var texture: DynamicTexture? = null

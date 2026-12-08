@@ -395,6 +395,10 @@ object BlastEngine {
 		blasts.add(blast)
 		StrikeChunkHolds.onBlast(source, blast.id)
 		BlastEffects.onBlastCreated(level, blast, crumbs)
+		// Only nuclear devices (Ivy Mike, RDS-37) carry the nuclear shock profile; conventional TNT never leaves fallout.
+		if (shock === OrdnanceSpec.MOAB_SHOCK) {
+			FalloutEngine.onNuclearBlast(level, centerArr, added)
+		}
 		UnderwaterBlastEffects.onBlastCreated(level, blast)
 		TsunamiEngine.trySpawnFromBlast(level, blast)
 		WorldOps.debug { "detonate dim=$dimension yield=$added big=$big buried=$buried folded=${folded.size} thrown=$thrown" }

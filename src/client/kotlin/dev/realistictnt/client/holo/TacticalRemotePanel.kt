@@ -1,6 +1,9 @@
 package dev.realistictnt.client.holo
 
+import dev.realistictnt.FalloutMapRequestPayload
 import dev.realistictnt.FireTacticalStrikePayload
+import dev.realistictnt.client.FalloutMapClient
+import dev.realistictnt.core.FalloutMath
 import dev.realistictnt.PreloadTacticalTargetPayload
 import dev.realistictnt.SaveTacticalRemotePayload
 import dev.realistictnt.TacticalRemoteItem
@@ -118,7 +121,20 @@ class TacticalRemotePanel(
 		}
 	}
 
+	/** Asks the server for the fallout around the map's view, so hot zones are tinted on it. */
+	private fun requestFallout() {
+		if (!ClientPlayNetworking.canSend(FalloutMapRequestPayload.TYPE)) return
+		val radius = (StrikeMapView.TEX * mapView.blocksPerTexel * 0.75).coerceAtLeast(1000.0)
+		ClientPlayNetworking.send(FalloutMapRequestPayload(dimension, mapView.centerX, mapView.centerZ, radius))
+	}
+
+	private var falloutAskedAt = 0L
+	private var falloutAskedX = Double.NaN
+	private var falloutAskedZ = Double.NaN
+	private var falloutAskedZoom = -1
+
 	override fun onOpen() {
+		requestFallout()
 		preloadTarget()
 		AnthemPlayer.ensure(anthemCountry())
 		val mc = Minecraft.getInstance()
@@ -165,6 +181,19 @@ class TacticalRemotePanel(
 				refreshIndex = (refreshIndex + 1) % (span * span)
 				ExploredMap.refreshAround(level, (player.blockX shr 4) + refreshIndex % span - radius,
 					(player.blockZ shr 4) + refreshIndex / span - radius, 0)
+			}
+		}
+		// Fallout moves with the wind: refresh every 5 s, or soon after the view was panned or zoomed.
+		if (mapMode) {
+			val moved = kotlin.math.abs(mapView.centerX - falloutAskedX) > 256.0 * mapView.blocksPerTexel / 4.0 ||
+				kotlin.math.abs(mapView.centerZ - falloutAskedZ) > 256.0 * mapView.blocksPerTexel / 4.0 ||
+				falloutAskedX.isNaN() || mapView.zoom != falloutAskedZoom
+			if (tick - falloutAskedAt >= 100L || (moved && tick - falloutAskedAt >= 10L)) {
+				requestFallout()
+				falloutAskedAt = tick
+				falloutAskedX = mapView.centerX
+				falloutAskedZ = mapView.centerZ
+				falloutAskedZoom = mapView.zoom
 			}
 		}
 		if (resetArmed && tick > resetDeadline) resetArmed = false
@@ -277,7 +306,31 @@ class TacticalRemotePanel(
 
 		launchButton(ui, RX, y + 20, RW)
 		ui.text(RX + 4, y + 42, "Target: ${targetLabel()}", HoloColors.AMBER)
+		falloutLegend(ui)
 		ui.text(RX + RW / 2, y + 54, "Click map: target · drag: pan · K close", HoloColors.DIM, HoloUi.Align.CENTER)
+	}
+
+	/** Wind and fallout legend over the map's top edge, plus the rate at the target when it is hot. */
+	private fun falloutLegend(ui: HoloUi) {
+		val windText = String.format(
+			Locale.ROOT, "Wind %s %.0f km/h", dev.realistictnt.GeigerCounterItem.compass(FalloutMapClient.windHeading),
+			FalloutMapClient.windSpeed * 3.6,
+		)
+		ui.text(MAP_X + 3, MAP_Y + 3, windText, HoloColors.TEXT)
+		if (FalloutMapClient.rates.isEmpty() && FalloutMapClient.puffs.isEmpty()) return
+		ui.text(MAP_X + StrikeMapView.SIZE_PX - 3, MAP_Y + 3, "☢ FALLOUT", HoloColors.AMBER, HoloUi.Align.RIGHT)
+		var lx = MAP_X + 3
+		val ly = MAP_Y + StrikeMapView.SIZE_PX - 9
+		for ((band, label) in listOf(1 to ".1", 2 to "1", 3 to "10", 4 to "100", 5 to "1k R/h")) {
+			ui.fill(lx, ly, 6, 6, FalloutMapClient.tint(band) or (0xFF shl 24), HoloUi.Z_TEXT)
+			ui.text(lx + 8, ly - 1, label, HoloColors.TEXT)
+			lx += 14 + label.length * 6
+		}
+		val t = target ?: return
+		val r = FalloutMapClient.rateAt(t.first, t.second).toDouble()
+		if (r >= 0.1) {
+			ui.text(MAP_X + StrikeMapView.SIZE_PX - 3, MAP_Y + 14, "target ${FalloutMath.formatRate(r)}", HoloColors.RED, HoloUi.Align.RIGHT)
+		}
 	}
 
 	private fun targetLabel(): String {

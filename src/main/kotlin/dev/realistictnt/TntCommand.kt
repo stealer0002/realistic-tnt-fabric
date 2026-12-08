@@ -2,7 +2,9 @@ package dev.realistictnt
 
 import com.mojang.brigadier.CommandDispatcher
 import com.mojang.brigadier.arguments.FloatArgumentType
+import com.mojang.brigadier.arguments.DoubleArgumentType
 import com.mojang.brigadier.arguments.LongArgumentType
+import dev.realistictnt.core.FalloutMath
 import dev.realistictnt.core.BlastConstants
 import dev.realistictnt.core.BlastMath
 import net.minecraft.commands.CommandSourceStack
@@ -58,7 +60,55 @@ object TntCommand {
 							execute(ctx.source, n)
 						}
 				)
+				.then(
+					Commands.literal("fallout")
+						.then(Commands.literal("status").executes { ctx -> falloutStatus(ctx.source) })
+						.then(Commands.literal("clear").executes { ctx ->
+							val n = FalloutEngine.clear(ctx.source.level)
+							ctx.source.sendSuccess({ Component.literal("Cleared $n fallout event(s) in this dimension.") }, true)
+							1
+						})
+						.then(Commands.literal("cure").executes { ctx ->
+							val player = ctx.source.player ?: return@executes 0
+							FalloutEngine.resetDose(player)
+							ctx.source.sendSuccess({ Component.literal("Radiation dose reset.") }, false)
+							1
+						})
+						.then(
+							Commands.literal("test").then(
+								Commands.argument("megatons", DoubleArgumentType.doubleArg(0.001, 50.0))
+									.executes { ctx ->
+										val player = ctx.source.player ?: return@executes 0
+										val mt = DoubleArgumentType.getDouble(ctx, "megatons")
+										FalloutEngine.onNuclearBlast(
+											ctx.source.level,
+											doubleArrayOf(player.x, player.y, player.z),
+											(mt * 1.0e9).toFloat(),
+										)
+										ctx.source.sendSuccess({ Component.literal("Fallout plume of $mt Mt released here (no blast).") }, true)
+										1
+									}
+							)
+						)
+				)
 		)
+	}
+
+	private fun falloutStatus(source: CommandSourceStack): Int {
+		val level = source.level
+		val field = FalloutData.get(level).field
+		val wind = FalloutEngine.wind(level)
+		val now = level.gameTime
+		source.sendSuccess({
+			Component.literal(
+				"Fallout: ${field.events.size} event(s), ${field.events.sumOf { it.cells.size }} contaminated chunks, " +
+					"${field.events.sumOf { it.puffs.size }} puffs airborne. Wind ${GeigerCounterItem.compass(wind.headingDeg())} " +
+					String.format(java.util.Locale.ROOT, "%.1f blocks/s", wind.speed)
+			)
+		}, false)
+		val pos = source.position
+		source.sendSuccess({ Component.literal("Here: ${FalloutMath.formatRate(field.rateAt(pos.x, pos.z, now))} outdoors") }, false)
+		return 1
 	}
 
 	private fun execute(source: CommandSourceStack, n: Long, airburst: Boolean = false): Int {

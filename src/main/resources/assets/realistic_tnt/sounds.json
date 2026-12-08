@@ -190,5 +190,19 @@
         "attenuation_distance": 256
       }
     ]
+  },
+  "geiger.click": {
+    "sounds": [
+      {
+        "name": "realistic_tnt:geiger/click1"
+      },
+      {
+        "name": "realistic_tnt:geiger/click2"
+      },
+      {
+        "name": "realistic_tnt:geiger/click3"
+      }
+    ],
+    "subtitle": "subtitles.realistic_tnt.geiger.click"
   }
 }

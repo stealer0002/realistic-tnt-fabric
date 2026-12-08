@@ -23,6 +23,7 @@ object ModSoundEvents {
 		"blast.wind",
 		"blast.debris",
 		"blast.ringing",
+		"geiger.click",
 	)
 
 	/** Audible range of the MOAB air-raid siren, in blocks. Matches attenuation_distance in sounds.json. */

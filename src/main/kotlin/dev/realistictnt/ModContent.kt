@@ -51,6 +51,10 @@ object ModContent {
 		TacticalRemoteItem(Item.Properties().setId(key).stacksTo(1))
 	}
 
+	val GEIGER_COUNTER: Item = registerItem("geiger_counter") { key ->
+		GeigerCounterItem(Item.Properties().setId(key).stacksTo(1))
+	}
+
 	val MOAB: MoabBlock = registerBlock("moab") { key ->
 		MoabBlock(
 			BlockBehaviour.Properties.of()
@@ -190,6 +194,20 @@ object ModContent {
 			.build(key)
 	}
 
+	/** Black rain streak: soot and fallout washed out of a young nuclear cloud. Client-side only. */
+	val BLACK_RAIN_PARTICLE: SimpleParticleType = Registry.register(
+		BuiltInRegistries.PARTICLE_TYPE,
+		id("black_rain"),
+		FabricParticleTypes.simple()
+	)
+
+	/** Grey fallout ash sifting down from an older cloud. Client-side only. */
+	val FALLOUT_ASH_PARTICLE: SimpleParticleType = Registry.register(
+		BuiltInRegistries.PARTICLE_TYPE,
+		id("fallout_ash"),
+		FabricParticleTypes.simple()
+	)
+
 	/** Soft white puff left behind the MC-130 engines and wingtips. Client-side only. */
 	val CONTRAIL_PARTICLE: SimpleParticleType = Registry.register(
 		BuiltInRegistries.PARTICLE_TYPE,
@@ -212,6 +230,7 @@ object ModContent {
 				output.accept(Items.TNT)
 				output.accept(DETONATOR)
 				output.accept(TACTICAL_REMOTE)
+				output.accept(GEIGER_COUNTER)
 				output.accept(MOAB)
 				output.accept(RDS37)
 				output.accept(SC500)

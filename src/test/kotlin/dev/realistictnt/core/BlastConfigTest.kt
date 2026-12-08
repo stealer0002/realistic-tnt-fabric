@@ -18,7 +18,8 @@ class BlastConfigTest {
 				"MAX_THROW_SPEED = 1.25\nMUSHROOM_MIN_YIELD = 500\nMUSHROOM_FULL_YIELD = 2000\n" +
 				"TSUNAMI = false\nTSUNAMI_MIN_YIELD = 25\nTSUNAMI_MAX_HEIGHT = 12\nTSUNAMI_FLOOD = false\n" +
 				"TSUNAMI_SHADER = false\nVOLUMETRIC_CLOUDS = false\nCLOUD_PUSH_MIN_YIELD = 1500\nANTHEM = false\n" +
-				"CRATER_MAX_RADIUS = 300\nDESTRUCTION_MAX_RADIUS = 768\nVISUAL_MAX_RADIUS = 2500"
+				"CRATER_MAX_RADIUS = 300\nDESTRUCTION_MAX_RADIUS = 768\nVISUAL_MAX_RADIUS = 2500\n" +
+				"FALLOUT = false\nRADIATION_SICKNESS = false"
 		)
 		assertEquals(20.0f, config.escapeSpeed)
 		assertEquals(900, config.maxFold)
@@ -48,6 +49,8 @@ class BlastConfigTest {
 		assertEquals(300, config.craterMaxRadius)
 		assertEquals(768, config.destructionMaxRadius)
 		assertEquals(2500, config.visualMaxRadius)
+		assertFalse(config.fallout)
+		assertFalse(config.radiationSickness)
 	}
 
 	@Test
@@ -125,6 +128,7 @@ class BlastConfigTest {
 		"TSUNAMI", "TSUNAMI_MIN_YIELD", "TSUNAMI_MAX_HEIGHT", "TSUNAMI_FLOOD", "TSUNAMI_SHADER", "ANTHEM",
 		"CRATER_MAX_RADIUS", "DESTRUCTION_MAX_RADIUS", "VISUAL_MAX_RADIUS", "SHOCK_SHADOW", "COLLAPSE",
 		"CLOUD_LINGER_SECS", "NUCLEAR_WINTER", "WINTER_MIN_YIELD", "WINTER_HALF_LIFE_DAYS", "WINTER_FREEZE",
+		"FALLOUT", "RADIATION_SICKNESS",
 	)
 
 	@Test

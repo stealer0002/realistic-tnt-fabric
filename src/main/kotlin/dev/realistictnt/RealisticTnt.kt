@@ -28,6 +28,7 @@ object RealisticTnt : ModInitializer {
 		ModContent.init()
 		ModSoundEvents.init()
 		ModNetworking.init()
+		FalloutNetworking.init()
 		FuseController.initTicketType()
 
 		CommandRegistrationCallback.EVENT.register { dispatcher, _, _ ->
@@ -80,6 +81,8 @@ object RealisticTnt : ModInitializer {
 						ChunkRelightQueue.tick(level, deadlineNs)
 					}
 				}
+				// Fallout runs every tick regardless of the blast budget: it is cheap and the plume must keep moving.
+				FalloutEngine.onLevelTick(level)
 				if (System.nanoTime() < deadlineNs) {
 					BlastPerfProfiler.measure(BlastPerfProfiler.Stage.DEFERRED) {
 						DeferredBlastEngine.onLevelTick(level, deadlineNs)

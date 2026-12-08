@@ -18,6 +18,13 @@ object ModAttachments {
 		Codec.LONG.listOf()
 	)
 
+	/** Whole-body radiation dose in sievert. Not copied on death: a respawn starts clean. */
+	@JvmField
+	val RADIATION_DOSE: AttachmentType<Double> = AttachmentRegistry.createPersistent(
+		Identifier.fromNamespaceAndPath(RealisticTnt.MOD_ID, "radiation_dose"),
+		Codec.DOUBLE
+	)
+
 	fun init() {
 		// Triggers static initialization.
 	}

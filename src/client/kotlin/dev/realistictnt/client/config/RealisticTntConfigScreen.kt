@@ -181,6 +181,19 @@ class RealisticTntConfigScreen(private val parent: Screen?) :
 					Slider("max_falling", 0.0, 8192.0, 64.0, { it.maxFalling.toDouble() }, { t, v -> t.copy(maxFalling = v.roundToInt()) }),
 					Toggle("scorch", { it.scorch }, { t, v -> t.copy(scorch = v) }),
 					Toggle("fire", { it.fire }, { t, v -> t.copy(fire = v) }),
+					Toggle("shock_shadow", { it.shockShadow }, { t, v -> t.copy(shockShadow = v) }),
+					Toggle("collapse", { it.collapse }, { t, v -> t.copy(collapse = v) }),
+				)
+			),
+			Section(
+				"realistic_tnt.config.section.nuclear", listOf(
+					Slider("cloud_linger_secs", 0.0, 1800.0, 10.0, { it.cloudLingerSecs.toDouble() }, { t, v -> t.copy(cloudLingerSecs = v.toFloat()) }),
+					Toggle("nuclear_winter", { it.nuclearWinter }, { t, v -> t.copy(nuclearWinter = v) }),
+					Slider("winter_min_yield", 10000.0, 2000000.0, 10000.0, { it.winterMinYield.toDouble() }, { t, v -> t.copy(winterMinYield = v.toFloat()) }),
+					Slider("winter_half_life_days", 0.5, 30.0, 0.5, { it.winterHalfLifeDays.toDouble() }, { t, v -> t.copy(winterHalfLifeDays = v.toFloat()) }),
+					Toggle("winter_freeze", { it.winterFreeze }, { t, v -> t.copy(winterFreeze = v) }),
+					Toggle("fallout", { it.fallout }, { t, v -> t.copy(fallout = v) }),
+					Toggle("radiation_sickness", { it.radiationSickness }, { t, v -> t.copy(radiationSickness = v) }),
 				)
 			),
 			Section(
