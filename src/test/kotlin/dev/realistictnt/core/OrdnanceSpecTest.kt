@@ -145,7 +145,9 @@ class OrdnanceSpecTest {
 		val defaults = TacticalRemoteState().sanitized()
 		assertEquals("moab", defaults.selectedId)
 		assertTrue(defaults.airburst)
-		assertTrue(defaults.parachute)
+		// The default bomb is the Ivy Mike, a surface shot with no parachute.
+		assertFalse(defaults.parachute)
+		assertTrue(TacticalRemoteState(selectedId = "rds37").sanitized().parachute)
 		assertTrue(defaults.siren)
 		assertEquals(1.0f, defaults.powerMult)
 		assertEquals(10, defaults.burstHeight)
