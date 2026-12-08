@@ -158,7 +158,19 @@ object FalloutMath {
 	const val STRENGTH_PER_MT: Double = 2.0e5
 
 	/** Puffs younger than this rain out as black rain (soot + fallout washed down), older ones as dry ash. */
-	const val BLACK_RAIN_TICKS: Long = 12_000L
+	const val BLACK_RAIN_TICKS: Long = 4_800L
+
+	/**
+	 * A puff that has laid all its activity down keeps drifting as a visible cloud (black rain, then ash)
+	 * until it is this old. Without it the rain stopped the minute the heavy puffs settled.
+	 */
+	const val PUFF_LINGER_TICKS: Long = 18_000L
+
+	/** Least visible intensity of a cloud overhead, so a spent or airburst cloud still rains. */
+	const val PRECIP_FLOOR: Double = 0.45
+
+	/** The rain and ash fall wider than the fallout deposit (in sigmas of the deposit). */
+	const val PRECIP_SPREAD: Double = 1.5
 
 	/** One roentgen per hour is about 0.01 Sv/h of whole-body gamma dose. */
 	const val SV_PER_ROENTGEN: Double = 0.0096
@@ -440,7 +452,8 @@ class FalloutField {
 				if (Math.floorMod(now - e.detonationTick + phase, FalloutMath.STEP_TICKS.toLong()) != 0L) continue
 				val alive = FalloutMath.stepPuff(puff, wind, dt) { cx, cz, v -> e.deposit(cx, cz, v) }
 				changed = true
-				if (!alive) it.remove()
+				// A spent puff keeps drifting as a cloud (rain, then ash) until it is old enough.
+				if (!alive && puff.ageTicks >= FalloutMath.PUFF_LINGER_TICKS) it.remove()
 			}
 		}
 		return changed
@@ -500,9 +513,9 @@ class FalloutField {
 			for (p in e.puffs) {
 				val dx = p.x - x
 				val dz = p.z - z
-				val w = FalloutMath.footprint(dx * dx + dz * dz, p.sigma)
+				val w = FalloutMath.footprint(dx * dx + dz * dz, p.sigma * FalloutMath.PRECIP_SPREAD)
 				if (w < 0.02) continue
-				val v = w * FalloutMath.puffDensity(p, initial)
+				val v = w * max(FalloutMath.PRECIP_FLOOR, FalloutMath.puffDensity(p, initial))
 				if (p.ageTicks < FalloutMath.BLACK_RAIN_TICKS) rain = max(rain, v) else ash = max(ash, v)
 			}
 		}

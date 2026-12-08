@@ -169,6 +169,26 @@ class FalloutMathTest {
 	}
 
 	@Test
+	fun blackRainFollowsTheCloudThenTurnsToAsh() {
+		val field = FalloutField()
+		// A high airburst: almost no fallout, but the cloud still rains.
+		field.add(FalloutMath.detonate(1, 0.0, 0.0, 0L, 1.6, FalloutMath.groundFactor(150.0)))
+		val wind = Wind(1.0, 0.0, 5.0)
+		for (t in 0L until 2400L) field.tick(t, wind)
+		// Two minutes in, it rains black under the cloud downwind.
+		val x2 = field.events[0].puffs.map { it.x }.average()
+		assertTrue(field.precipitationAt(x2, 0.0).first > 0.2)
+		for (t in 2400L until 9000L) field.tick(t, wind)
+		// The heavy fallout is down by now, but the drifting cloud keeps shedding ash.
+		val x7 = field.events[0].puffs.map { it.x }.average()
+		val (rain, ash) = field.precipitationAt(x7, 0.0)
+		assertEquals(0.0, rain)
+		assertTrue(ash > 0.2, "ash $ash")
+		for (t in 9000L until FalloutMath.PUFF_LINGER_TICKS + 200L) field.tick(t, wind)
+		assertTrue(field.events[0].puffs.isEmpty(), "the cloud is gone eventually")
+	}
+
+	@Test
 	fun hotChunksAreFilteredAndCapped() {
 		val field = settled(10.4, 1.8)
 		val hot = field.hotChunks(0.0, 0.0, 4000.0, 1000L, 1.0, 500)

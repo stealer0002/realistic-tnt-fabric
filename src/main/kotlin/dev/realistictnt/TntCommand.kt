@@ -107,7 +107,13 @@ object TntCommand {
 			)
 		}, false)
 		val pos = source.position
-		source.sendSuccess({ Component.literal("Here: ${FalloutMath.formatRate(field.rateAt(pos.x, pos.z, now))} outdoors") }, false)
+		val (rain, ash) = field.precipitationAt(pos.x, pos.z)
+		source.sendSuccess({
+			Component.literal(
+				"Here: ${FalloutMath.formatRate(field.rateAt(pos.x, pos.z, now))} outdoors, " +
+					String.format(java.util.Locale.ROOT, "black rain %.2f, ash %.2f", rain, ash)
+			)
+		}, false)
 		return 1
 	}
 
