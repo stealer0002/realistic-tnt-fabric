@@ -151,7 +151,7 @@ object BlastConfig {
 				Setting("WINTER_SOOT_BLOCKS", d.winterSootBlocks, "blocks burnt in a blast's fire zone that bring the winter to about 63%"),
 				Setting("THERMAL_PULSE_YIELD", d.thermalPulseYield, "smallest TNT count whose thermal pulse sets fires (thermobaric blasts always do)"),
 				Setting("WINTER_HALF_LIFE_DAYS", d.winterHalfLifeDays, "in-game days for the winter to fade by half, 0.1 to 100"),
-				Setting("WINTER_FREEZE", d.winterFreeze, "players out under a dark winter sky slowly freeze"),
+				Setting("WINTER_FREEZE", d.winterFreeze, "players out under a dark winter sky freeze, starve and die of frostbite (a roof or a fire nearby saves them)"),
 			),
 			"Destruction" to listOf(
 				Setting("DEBRIS_PERCENT", d.debrisPercent, "% of destroyed blocks thrown as flying debris, 0 to 100"),

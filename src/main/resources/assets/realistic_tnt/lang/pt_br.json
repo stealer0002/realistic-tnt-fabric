@@ -130,7 +130,7 @@
   "realistic_tnt.config.winter_half_life_days": "Meia-vida do inverno (dias)",
   "realistic_tnt.config.winter_half_life_days.tip": "Dias do jogo para o inverno cair pela metade. O arquivo de config aceita de 0,1 a 100.",
   "realistic_tnt.config.winter_freeze": "Inverno congela",
-  "realistic_tnt.config.winter_freeze.tip": "Jogadores ao ar livre sob o céu escuro do inverno congelam aos poucos.",
+  "realistic_tnt.config.winter_freeze.tip": "Quem fica ao ar livre sob o céu escuro congela, passa fome e morre de ulceração. Um teto ou um fogo por perto te salva; couro ajuda.",
   "realistic_tnt.config.fallout": "Fallout",
   "realistic_tnt.config.fallout.tip": "Explosões nucleares deixam poeira radioativa levada pelo vento nos chunks a favor do vento.",
   "realistic_tnt.config.radiation_sickness": "Síndrome de radiação",
