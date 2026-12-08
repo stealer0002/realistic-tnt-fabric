@@ -94,14 +94,13 @@ object RadiationMath {
 		return hi
 	}
 
-	/** Short game-time string: 45s, 12min, 3.5h, 2.0d (20 ticks = 1 s; 1000 ticks = 1 game hour). */
+	/** Short real-time string for a tick count (20 ticks = 1 s): 45s, 12min, 2.0h. */
 	fun formatTicks(ticks: Long): String {
 		val s = ticks / 20.0
 		return when {
 			s < 60.0 -> String.format(java.util.Locale.ROOT, "%.0fs", s)
 			s < 3600.0 -> String.format(java.util.Locale.ROOT, "%.0fmin", s / 60.0)
-			ticks < 24_000L * 2 -> String.format(java.util.Locale.ROOT, "%.1fh", ticks / FalloutMath.TICKS_PER_HOUR)
-			else -> String.format(java.util.Locale.ROOT, "%.1fd", ticks / 24_000.0)
+			else -> String.format(java.util.Locale.ROOT, "%.1fh", s / 3600.0)
 		}
 	}
 

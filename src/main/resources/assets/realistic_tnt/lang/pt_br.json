@@ -140,7 +140,7 @@
   "realistic_tnt.geiger.survey.stay": "  Aqui fora você chega a %2$s em %1$s",
   "realistic_tnt.geiger.survey.stay_safe": "  Nessa taxa o corpo dá conta: ficar não te deixa doente",
   "realistic_tnt.geiger.survey.safe_in": "  Cai abaixo de 1 mSv/h em %s (se a nuvem já passou)",
-  "realistic_tnt.geiger.survey.safe_never": "  Continua acima de 1 mSv/h por mais de 60 dias",
+  "realistic_tnt.geiger.survey.safe_never": "  Continua acima de 1 mSv/h por mais de 60 dias do jogo",
   "realistic_tnt.geiger.survey.go": "  Mais limpo pro %s (%s)",
   "realistic_tnt.geiger.survey.avoid": "  Mais quente pro %s (%s)",
   "realistic_tnt.geiger.hud.sheltered": "abrigado x%s",

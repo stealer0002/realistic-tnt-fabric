@@ -140,7 +140,7 @@
   "realistic_tnt.geiger.survey.stay": "  Out here you reach %2$s in %1$s",
   "realistic_tnt.geiger.survey.stay_safe": "  At this rate your body keeps up: no sickness from staying",
   "realistic_tnt.geiger.survey.safe_in": "  Decays below 1 mSv/h in %s (if the cloud has passed)",
-  "realistic_tnt.geiger.survey.safe_never": "  Stays above 1 mSv/h for more than 60 days",
+  "realistic_tnt.geiger.survey.safe_never": "  Stays above 1 mSv/h for more than 60 game days",
   "realistic_tnt.geiger.survey.go": "  Cleaner to the %s (%s)",
   "realistic_tnt.geiger.survey.avoid": "  Hotter to the %s (%s)",
   "realistic_tnt.geiger.hud.sheltered": "sheltered x%s",

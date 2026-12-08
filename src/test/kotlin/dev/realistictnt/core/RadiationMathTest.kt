@@ -84,6 +84,7 @@ class RadiationMathTest {
 	fun formatTicks() {
 		assertEquals("45s", RadiationMath.formatTicks(900))
 		assertEquals("12min", RadiationMath.formatTicks(20 * 60 * 12))
-		assertEquals("2.0d", RadiationMath.formatTicks(48_000))
+		assertEquals("40min", RadiationMath.formatTicks(48_000))
+		assertEquals("2.0h", RadiationMath.formatTicks(144_000))
 	}
 }
