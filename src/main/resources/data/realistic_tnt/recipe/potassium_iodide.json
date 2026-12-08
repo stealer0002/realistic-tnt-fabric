@@ -1,0 +1,15 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "misc",
+  "ingredients": [
+    "minecraft:dried_kelp",
+    "minecraft:dried_kelp",
+    "minecraft:dried_kelp",
+    "minecraft:bone_meal",
+    "minecraft:glass_bottle"
+  ],
+  "result": {
+    "id": "realistic_tnt:potassium_iodide",
+    "count": 4
+  }
+}

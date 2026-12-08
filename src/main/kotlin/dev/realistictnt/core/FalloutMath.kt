@@ -446,6 +446,9 @@ class FalloutField {
 		return changed
 	}
 
+	/** Age (ticks) of the youngest event, or Long.MAX_VALUE when there is none. */
+	fun youngestAge(now: Long): Long = events.minOfOrNull { it.ageTicks(now) } ?: Long.MAX_VALUE
+
 	/** Drops chunks (and whole events) that have decayed below [FalloutMath.CLEAN_RATE]. */
 	fun prune(now: Long): Boolean {
 		var changed = false

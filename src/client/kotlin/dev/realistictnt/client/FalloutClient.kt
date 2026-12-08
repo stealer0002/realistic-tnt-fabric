@@ -6,6 +6,7 @@ import dev.realistictnt.GeigerCounterItem
 import dev.realistictnt.ModContent
 import dev.realistictnt.RealisticTnt
 import dev.realistictnt.core.FalloutMath
+import dev.realistictnt.core.RadiationMath
 import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElement
 import net.minecraft.client.DeltaTracker
 import net.minecraft.client.Minecraft
@@ -29,6 +30,7 @@ import kotlin.math.sin
 object FalloutClient {
 	private val CLICK_ID: Identifier = Identifier.fromNamespaceAndPath(RealisticTnt.MOD_ID, "geiger.click")
 	private val RAIN_ID: Identifier = Identifier.withDefaultNamespace("weather.rain")
+	private val ALARM_ID: Identifier = Identifier.withDefaultNamespace("block.note_block.bit")
 
 	/** A status older than this (ticks) is stale: the server stopped sending, so all is clean. */
 	private const val STALE_TICKS = 40
@@ -47,6 +49,31 @@ object FalloutClient {
 		private set
 	var windSpeed = 0.0
 		private set
+	/** Compass index toward cleaner ground, -1 when flat (see [FalloutStatusPayload.cleanDir]). */
+	var cleanDir = -1
+		private set
+	var hotDir = -1
+		private set
+	var iodineTicks = 0
+		private set
+	var prussianTicks = 0
+		private set
+
+	/** Highest rate seen since the counter was last picked up. */
+	var peakRate = 0.0
+		private set
+
+	/** +1 rising, -1 falling, 0 steady, over the last ~3 seconds. */
+	var trend = 0
+		private set
+
+	/** True while the held counter's alarm is sounding. */
+	var alarming = false
+		private set
+
+	private val history = DoubleArray(6)
+	private var historyFill = 0
+	private var held = false
 	private var lastStatusTick = Long.MIN_VALUE / 2
 	private var clientTicks = 0L
 
@@ -62,7 +89,29 @@ object FalloutClient {
 		ash = p.ash.toDouble().coerceIn(0.0, 1.0)
 		windHeading = p.windHeading.toDouble()
 		windSpeed = p.windSpeed.toDouble()
+		cleanDir = p.cleanDir
+		hotDir = p.hotDir
+		iodineTicks = p.iodineTicks
+		prussianTicks = p.prussianTicks
 		lastStatusTick = clientTicks
+		// Status comes every 10 ticks: 6 samples = 3 s of trend.
+		val oldest = history[0]
+		System.arraycopy(history, 1, history, 0, history.size - 1)
+		history[history.size - 1] = rate
+		if (historyFill < history.size) historyFill++
+		trend = if (historyFill >= history.size) RadiationMath.trend(oldest, rate) else 0
+		if (rate > peakRate) peakRate = rate
+	}
+
+	/** Alarm index of the counter in hand (main hand first), or -1 when none is held. */
+	fun heldAlarm(client: Minecraft): Int {
+		val player = client.player ?: return -1
+		val stack = when {
+			player.mainHandItem.`is`(ModContent.GEIGER_COUNTER) -> player.mainHandItem
+			player.offhandItem.`is`(ModContent.GEIGER_COUNTER) -> player.offhandItem
+			else -> return -1
+		}
+		return GeigerCounterItem.alarmOf(stack)
 	}
 
 	fun holdsGeiger(client: Minecraft): Boolean {
@@ -77,6 +126,13 @@ object FalloutClient {
 		rain = 0.0
 		ash = 0.0
 		shownCpm = 0.0
+		peakRate = 0.0
+		historyFill = 0
+		cleanDir = -1
+		hotDir = -1
+		iodineTicks = 0
+		prussianTicks = 0
+		alarming = false
 		FalloutMapClient.clear()
 	}
 
@@ -93,8 +149,37 @@ object FalloutClient {
 		if (client.isPaused) return
 		val cpm = FalloutMath.cpm(rate)
 		shownCpm += (cpm - shownCpm) * 0.15
-		if (holdsGeiger(client)) clicks(client, cpm)
+		val holding = holdsGeiger(client)
+		if (holding && !held) peakRate = rate
+		held = holding
+		if (holding) {
+			clicks(client, cpm)
+			alarm(client)
+		} else {
+			alarming = false
+		}
 		if (rain > 0.02 || ash > 0.02) precipitation(client, level, player)
+	}
+
+	private fun alarm(client: Minecraft) {
+		val index = heldAlarm(client)
+		alarming = index > 0 && rate >= RadiationMath.alarmRph(index)
+		if (!alarming) return
+		// Faster beeping the further past the threshold.
+		val over = rate / RadiationMath.alarmRph(index)
+		val period = when {
+			over >= 100.0 -> 4L
+			over >= 10.0 -> 8L
+			else -> 16L
+		}
+		if (clientTicks % period != 0L) return
+		val random = SoundInstance.createUnseededRandom()
+		client.soundManager.play(
+			SimpleSoundInstance(
+				ALARM_ID, SoundSource.PLAYERS, 0.5f, 1.9f, random, false, 0,
+				SoundInstance.Attenuation.NONE, 0.0, 0.0, 0.0, true,
+			)
+		)
 	}
 
 	private fun clicks(client: Minecraft, cpm: Double) {
@@ -210,55 +295,152 @@ object FalloutMapClient {
 	}
 }
 
-/** Bottom-left HUD readout while a Geiger counter is held. */
+/** Bottom-left HUD readout while a Geiger counter is held: log dial, readings, direction finder. */
 object GeigerHud : HudElement {
 	val ID: Identifier = Identifier.fromNamespaceAndPath(RealisticTnt.MOD_ID, "geiger_hud")
+
+	private val ARROWS = arrayOf("↑", "↗", "→", "↘", "↓", "↙", "←", "↖")
+
+	/** Arrow pointing at compass index [dir] as seen by a player facing [yRot] (vanilla yaw, 0 = south). */
+	private fun arrow(dir: Int, yRot: Float): String {
+		val facing = (yRot.toDouble() + 180.0)
+		val rel = ((RadiationMath.headingOf(dir) - facing) % 360.0 + 360.0 + 22.5) % 360.0
+		return ARROWS[(rel / 45.0).toInt().coerceIn(0, 7)]
+	}
+
+	// Shared HUD palette (design review); switch to UiPalette once it lands.
+	private val BAND = intArrayOf(0xFF57F59A.toInt(), 0xFFB8F040.toInt(), 0xFFFFE040.toInt(), 0xFFFFB13B.toInt(), 0xFFFF6565.toInt(), 0xFFD070FF.toInt())
+	private const val BG = 0xC8060D16.toInt()
+	private const val BORDER = 0xFF2D4A5C.toInt()
+	private const val TEXT = 0xFFE4F6FF.toInt()
+	private const val TEXT_DIM = 0xFF8FA5B6.toInt()
+	private const val PEAK = 0xFFFFB13B.toInt()
+	private const val ALARM = 0xFFFF6565.toInt()
+
+	private fun accent(band: Int): Int = BAND[band.coerceIn(0, 5)]
 
 	override fun extractRenderState(gui: GuiGraphicsExtractor, deltaTracker: DeltaTracker) {
 		if (CinematicClient.isActive()) return
 		val client = Minecraft.getInstance()
 		if (!FalloutClient.holdsGeiger(client)) return
+		val player = client.player ?: return
 		val font = client.font
 		val rate = FalloutClient.rate
 		val band = FalloutMath.band(rate)
-		val accent = when (band) {
-			0 -> 0xFF55FF55.toInt()
-			1 -> 0xFFB8F040.toInt()
-			2 -> 0xFFFFFF55.toInt()
-			3 -> 0xFFFFAA00.toInt()
-			4 -> 0xFFFF5555.toInt()
-			else -> 0xFFFF55FF.toInt()
-		}
+		val accent = accent(band)
 		val overload = FalloutMath.cpm(rate) >= FalloutMath.GEIGER_SATURATION_CPM
 		val cpmText = if (overload) {
 			Component.translatable("realistic_tnt.geiger.overload").string
 		} else {
 			"${FalloutClient.shownCpm.toLong()} CPM"
 		}
-		val title = "☢ ${FalloutMath.formatRate(rate)} · $cpmText"
-		val stage = FalloutMath.sicknessStage(FalloutClient.dose)
+		val trend = when (FalloutClient.trend) {
+			1 -> " ▲"
+			-1 -> " ▼"
+			else -> ""
+		}
+		val title = "☢ ${FalloutMath.formatRate(rate)}$trend · $cpmText"
+		val dose = FalloutClient.dose
+		val stage = FalloutMath.sicknessStage(dose)
 		val shelter = if (FalloutClient.outdoorRate > 0.0 && rate < FalloutClient.outdoorRate * 0.9) {
-			" · sheltered x${(FalloutClient.outdoorRate / rate.coerceAtLeast(1e-9)).toInt()}"
+			" · " + Component.translatable("realistic_tnt.geiger.hud.sheltered", (FalloutClient.outdoorRate / rate.coerceAtLeast(1e-9)).toInt()).string
 		} else {
 			""
 		}
-		val detail = "Dose ${FalloutMath.formatDose(FalloutClient.dose)} · " +
+		val detail = Component.translatable("realistic_tnt.geiger.hud.dose", FalloutMath.formatDose(dose)).string + " · " +
 			Component.translatable("realistic_tnt.radiation.stage.$stage").string + shelter
-		val windLine = String.format(
-			java.util.Locale.ROOT, "Wind %s %.0f km/h", GeigerCounterItem.compass(FalloutClient.windHeading), FalloutClient.windSpeed * 3.6,
-		)
-		val textW = maxOf(font.width(title), font.width(detail), font.width(windLine))
+		val lines = ArrayList<Pair<String, Int>>()
+		lines.add(title to accent)
+		lines.add(detail to TEXT)
+		// Time to the next sickness stage at this rate.
+		val next = RadiationMath.nextStageDose(dose)
+		if (next != null && rate > 1.0e-3) {
+			val t = RadiationMath.ticksToDose(dose, next, rate)
+			if (t != null) {
+				lines.add(
+					Component.translatable("realistic_tnt.geiger.hud.next_stage", RadiationMath.formatTicks(t)).string to
+						(if (t < 6000L) ALARM else TEXT)
+				)
+			}
+		}
+		val finder = StringBuilder()
+		if (FalloutClient.cleanDir >= 0) {
+			finder.append(Component.translatable("realistic_tnt.geiger.hud.clean", arrow(FalloutClient.cleanDir, player.yRot)).string)
+		}
+		if (FalloutClient.hotDir >= 0) {
+			if (finder.isNotEmpty()) finder.append("  ")
+			finder.append(Component.translatable("realistic_tnt.geiger.hud.hot", arrow(FalloutClient.hotDir, player.yRot)).string)
+		}
+		if (finder.isNotEmpty()) lines.add(finder.toString() to TEXT)
+		val windLine = Component.translatable(
+			"realistic_tnt.geiger.hud.wind",
+			GeigerCounterItem.compass(FalloutClient.windHeading),
+			String.format(java.util.Locale.ROOT, "%.0f", FalloutClient.windSpeed * 3.6),
+			FalloutMath.formatRate(FalloutClient.peakRate),
+		).string
+		lines.add(windLine to TEXT_DIM)
+		val pills = ArrayList<String>()
+		if (FalloutClient.iodineTicks > 0) {
+			pills.add(Component.translatable("realistic_tnt.geiger.hud.iodine", RadiationMath.formatTicks(FalloutClient.iodineTicks.toLong())).string)
+		}
+		if (FalloutClient.prussianTicks > 0) {
+			pills.add(Component.translatable("realistic_tnt.geiger.hud.prussian", RadiationMath.formatTicks(FalloutClient.prussianTicks.toLong())).string)
+		}
+		if (pills.isNotEmpty()) lines.add(pills.joinToString("  ") to BAND[0])
+		val alarmIndex = FalloutClient.heldAlarm(client)
+		if (FalloutClient.alarming) {
+			val blink = (System.currentTimeMillis() / 250L) % 2L == 0L
+			lines.add(0, Component.translatable("realistic_tnt.geiger.hud.alarm").string to (if (blink) ALARM else 0xFF8A3030.toInt()))
+		}
+
+		val textW = lines.maxOf { font.width(it.first) }.coerceAtLeast(150)
 		val padX = 7
 		val padY = 5
+		val dialH = 7
+		val lineStep = font.lineHeight + 3
 		val boxW = textW + padX * 2 + 4
-		val boxH = font.lineHeight * 3 + padY * 2 + 6
+		val boxH = lineStep * lines.size + padY * 2 + dialH + 4
 		val x = 8
 		val y = max(6, gui.guiHeight() - boxH - 8)
-		gui.fill(x, y, x + boxW, y + boxH, 0xB8101218.toInt())
-		gui.fill(x, y, x + 3, y + boxH, accent)
-		gui.text(font, title, x + padX + 3, y + padY, accent, true)
-		gui.text(font, detail, x + padX + 3, y + padY + font.lineHeight + 3, 0xFFE6E6E6.toInt(), true)
-		gui.text(font, windLine, x + padX + 3, y + padY + (font.lineHeight + 3) * 2, 0xFFAAAAAA.toInt(), true)
+		gui.fill(x, y, x + boxW, y + boxH, BG)
+		gui.fill(x, y, x + boxW, y + 1, BORDER)
+		gui.fill(x, y + boxH - 1, x + boxW, y + boxH, BORDER)
+		gui.fill(x + boxW - 1, y, x + boxW, y + boxH, BORDER)
+		gui.fill(x, y, x + 3, y + boxH, if (FalloutClient.alarming) ALARM else accent)
+		var ly = y + padY
+		for ((text, color) in lines) {
+			gui.text(font, text, x + padX + 3, ly, color, true)
+			ly += lineStep
+		}
+		// Log dial: 0.1 µSv/h .. 10 Sv/h, one tick per decade, coloured by band, needle at the reading.
+		val dx0 = x + padX + 3
+		val dx1 = x + boxW - padX
+		val dw = dx1 - dx0
+		val dy = ly + 1
+		gui.fill(dx0, dy, dx1, dy + dialH, 0xFF22262E.toInt())
+		val zones = IntArray(6) { (BAND[it] and 0x00FFFFFF) or 0x90000000.toInt() }
+		// Band edges in R/h: 0.1, 1, 10, 100, 1000.
+		val edges = doubleArrayOf(0.0, 0.1, 1.0, 10.0, 100.0, 1000.0, 1.0e9)
+		for (i in 0 until 6) {
+			val a = if (i == 0) 0.0 else RadiationMath.dialFraction(edges[i])
+			val b = if (i == 5) 1.0 else RadiationMath.dialFraction(edges[i + 1])
+			val zx0 = dx0 + (a * dw).toInt()
+			val zx1 = dx0 + (b * dw).toInt()
+			if (zx1 > zx0) gui.fill(zx0, dy + dialH - 2, zx1, dy + dialH, zones[i])
+		}
+		for (d in 0..8) {
+			val tx = dx0 + (d / 8.0 * dw).toInt().coerceAtMost(dw - 1)
+			gui.fill(tx, dy, tx + 1, dy + 3, 0xFF707680.toInt())
+		}
+		if (alarmIndex > 0) {
+			val ax = dx0 + (RadiationMath.dialFraction(RadiationMath.alarmRph(alarmIndex)) * dw).toInt().coerceIn(0, dw - 1)
+			gui.fill(ax, dy - 1, ax + 1, dy + dialH + 1, ALARM)
+		}
+		val peakX = dx0 + (RadiationMath.dialFraction(FalloutClient.peakRate) * dw).toInt().coerceIn(0, dw - 1)
+		gui.fill(peakX, dy, peakX + 1, dy + dialH, PEAK)
+		val jitter = if (overload) ((System.currentTimeMillis() / 50L) % 3L - 1L).toInt() else 0
+		val nx = (dx0 + (RadiationMath.dialFraction(rate) * dw).toInt() + jitter).coerceIn(dx0, dx1 - 2)
+		gui.fill(nx, dy - 1, nx + 2, dy + dialH + 1, TEXT)
 	}
 }
 
