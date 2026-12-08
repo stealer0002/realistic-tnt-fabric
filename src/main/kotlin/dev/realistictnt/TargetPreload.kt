@@ -26,11 +26,20 @@ object TargetPreload {
 
 	private val book = PreloadBook<UUID, Held>(TTL_TICKS)
 
+	/** Ticks between preloads per player: spamming new targets must not turn into a worldgen flood. */
+	const val MIN_INTERVAL_TICKS = 40L
+	private val lastRequest = HashMap<UUID, Long>()
+
 	fun chunksOf(x: Double, z: Double): List<Int2> =
 		StrikeTargeting.chunkPath(x, z, x, z, pad = RADIUS)
 
 	/** Validated by the caller (coordinates, dimension, world border). */
 	fun request(player: ServerPlayer, level: ServerLevel, x: Double, z: Double) {
+		val now = level.server.tickCount.toLong()
+		val last = lastRequest[player.uuid]
+		// shortcut: a target picked inside the interval is not preloaded; the strike still loads it when it fires.
+		if (last != null && now - last in 0 until MIN_INTERVAL_TICKS) return
+		lastRequest[player.uuid] = now
 		val held = Held(level, chunksOf(floor(x), floor(z)))
 		val previous = book.set(player.uuid, held, level.server.tickCount.toLong())
 		if (previous == held) return
@@ -41,6 +50,7 @@ object TargetPreload {
 	fun hasPreload(player: UUID): Boolean = book.get(player) != null
 
 	fun release(player: UUID) {
+		lastRequest.remove(player)
 		book.take(player)?.let { FuseController.holdChunks(it.level, it.chunks, false) }
 	}
 
