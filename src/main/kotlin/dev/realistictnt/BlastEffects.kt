@@ -227,6 +227,7 @@ object BlastEffects {
 	}
 
 	fun onBlastCreated(level: ServerLevel, blast: BlastState, crumbStates: List<BlockState> = emptyList()) {
+		NuclearWinter.onBlast(level, blast.id, blast.yieldTnt)
 		val spawnReach = max(512.0, BlastMath.shockRange(blast.size).toDouble() * 6.5)
 		val payload = BlastSpawnPayload(
 			blastId = blast.id,
@@ -256,6 +257,7 @@ object BlastEffects {
 	}
 
 	fun onBlastUpdated(level: ServerLevel, blast: BlastState) {
+		NuclearWinter.onBlast(level, blast.id, blast.yieldTnt)
 		val spawnReach = max(512.0, BlastMath.shockRange(blast.size).toDouble() * 6.5)
 		val payload = BlastSpawnPayload(
 			blastId = blast.id,

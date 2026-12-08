@@ -69,6 +69,7 @@ object RealisticTnt : ModInitializer {
 				BlastPerfProfiler.measure(BlastPerfProfiler.Stage.CINEMATIC) {
 					CinematicSessions.onLevelTick(level)
 				}
+				NuclearWinter.onLevelTick(level)
 				if (TsunamiEngine.hasPendingWork(level) && System.nanoTime() < deadlineNs) {
 					BlastPerfProfiler.measure(BlastPerfProfiler.Stage.TSUNAMI) {
 						TsunamiEngine.onLevelTick(level, deadlineNs)
@@ -107,6 +108,10 @@ object RealisticTnt : ModInitializer {
 			TsunamiEngine.onServerStopping(server)
 			ChunkRelightQueue.onServerStopping()
 			StructuralCollapse.clearAll()
+			NuclearWinter.onServerStopping()
+		}
+		ServerPlayConnectionEvents.JOIN.register { handler, _, _ ->
+			NuclearWinter.sendTo(handler.player)
 		}
 		ServerPlayConnectionEvents.DISCONNECT.register { handler, _ ->
 			CinematicSessions.onDisconnect(handler.player)
