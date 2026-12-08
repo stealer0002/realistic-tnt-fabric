@@ -6,6 +6,13 @@ import dev.realistictnt.core.V3
 import net.minecraft.core.BlockPos
 import net.minecraft.client.Minecraft
 import net.minecraft.core.particles.ParticleTypes
+import dev.realistictnt.RealisticTnt
+import net.minecraft.client.resources.sounds.AbstractTickableSoundInstance
+import net.minecraft.client.resources.sounds.SimpleSoundInstance
+import net.minecraft.client.resources.sounds.SoundInstance
+import net.minecraft.resources.Identifier
+import net.minecraft.sounds.SoundEvent
+import net.minecraft.sounds.SoundSource
 import kotlin.math.abs
 
 /**
@@ -42,6 +49,7 @@ object NuclearWinterClient {
 		shown += (target - shown) * 0.0125f
 		if (abs(target - shown) < 0.001f) shown = target
 
+		ambience(client)
 		val ash = NuclearWinterMath.ashPerTick(shown)
 		if (ash <= 0) return
 		val cam = CinematicClient.viewerPos() ?: client.player?.let { V3(it.x, it.eyeY, it.z) } ?: return
@@ -64,7 +72,59 @@ object NuclearWinterClient {
 		}
 	}
 
+	private var wind: WindLoop? = null
+
+	/** A howling wind loop that swells with the winter (muffled under a roof), and now and then a distant rumble. */
+	private fun ambience(client: Minecraft) {
+		val loud = shown >= NuclearWinterMath.FROST_FROM
+		val playing = wind
+		if (loud && (playing == null || playing.isStopped || !client.soundManager.isActive(playing))) {
+			wind = WindLoop().also { client.soundManager.play(it) }
+		}
+		if (!loud) return
+		val level = client.level ?: return
+		if (level.random.nextInt(1800) == 0) {
+			client.soundManager.play(
+				SimpleSoundInstance(
+					RUMBLE_ID, SoundSource.AMBIENT, 0.35f + 0.4f * shown, 0.5f + level.random.nextFloat() * 0.2f,
+					SoundInstance.createUnseededRandom(), false, 0, SoundInstance.Attenuation.NONE, 0.0, 0.0, 0.0, true,
+				)
+			)
+		}
+	}
+
+	private val WIND_ID = Identifier.fromNamespaceAndPath(RealisticTnt.MOD_ID, "blast.wind")
+	private val RUMBLE_ID = Identifier.fromNamespaceAndPath(RealisticTnt.MOD_ID, "blast.rumble")
+
+	private class WindLoop : AbstractTickableSoundInstance(
+		SoundEvent.createVariableRangeEvent(WIND_ID), SoundSource.AMBIENT, SoundInstance.createUnseededRandom(),
+	) {
+		init {
+			looping = true
+			delay = 0
+			relative = true
+			attenuation = SoundInstance.Attenuation.NONE
+			volume = 0.01f
+			pitch = 0.8f
+		}
+
+		override fun tick() {
+			val client = Minecraft.getInstance()
+			val player = client.player
+			if (client.level == null || player == null || shown < NuclearWinterMath.FROST_FROM) {
+				stop()
+				return
+			}
+			val outside = player.level().canSeeSky(BlockPos.containing(player.x, player.eyeY, player.z))
+			val target = (0.15f + 0.75f * shown) * (if (outside) 1.0f else 0.3f)
+			volume += (target - volume) * 0.05f
+			pitch = 0.75f + 0.15f * shown
+		}
+	}
+
 	fun clear() {
+		wind?.let { Minecraft.getInstance().soundManager.stop(it) }
+		wind = null
 		reported.clear()
 		shown = 0.0f
 		shownDimension = null
