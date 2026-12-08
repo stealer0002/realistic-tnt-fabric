@@ -1172,7 +1172,7 @@ void main() {
         float red = texture(InSampler, clamp(heated_uv - offset * 0.82, lo, hi)).r;
         float green = texture(InSampler, clamp(heated_uv - offset, lo, hi)).g;
         float blue = texture(InSampler, clamp(heated_uv - offset * 1.18, lo, hi)).b;
-        colour = vec3(red, green, blue) + vec3(0.92, 0.96, 1.0) * (crest * 0.08);
+        colour = vec3(red, green, blue) + vec3(0.92, 0.96, 1.0) * (crest * 0.18);
     } else if (hit > 0.001 || dot(haze, haze) > 1e-12 || dot(cloudOffset, cloudOffset) > 1e-12) {
         colour = texture(InSampler, clamp(heated_uv, vec2(0.0), vec2(1.0))).rgb;
     }
@@ -1250,7 +1250,9 @@ void main() {
 
             if (ground) {
                 vec3 to_fire = dir * scene_dist - fire;
-                float l = glow * 1.75 * b.s * b.s / (b.s * b.s + dot(to_fire, to_fire));
+                float d2 = dot(to_fire, to_fire);
+                // Near term lights the crater; the wide term washes the landscape a few blast sizes out.
+                float l = glow * (1.75 * b.s * b.s / (b.s * b.s + d2) + 0.35 * 9.0 * b.s * b.s / (9.0 * b.s * b.s + d2));
                 colour = colour * (vec3(1.0) + vec3(1.6, 0.9, 0.35) * l)
                     + vec3(1.0, 0.5, 0.15) * (l * 0.06);
             }
@@ -1282,6 +1284,9 @@ void main() {
                 float halo = glow * (1.0 - exp(-b.t / 0.03)) * 0.5 / (1.0 + nearD * nearD / (r * r));
                 colour += vec3(1.0, 0.55, 0.18) * (halo * halo * 1.6 + halo * 0.1);
             }
+            // Lens glare around the fireball direction, dimmed when the blast is out of sight.
+            float off = 1.0 - dot(fire, dir) / max(length(fire), 0.001);
+            colour += vec3(1.0, 0.6, 0.25) * (glow * b.flashVisibility * 0.22 / (1.0 + off * 600.0));
             if (translucent && length(b.c) > scene_dist) {
                 // Retain the window colour already composited by the world renderer.
                 vec3 transmission = mix(vec3(0.55), clamp(baseColor.rgb, 0.0, 1.0), 0.45);
