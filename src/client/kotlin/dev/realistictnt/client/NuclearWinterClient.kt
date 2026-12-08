@@ -15,6 +15,7 @@ import net.minecraft.resources.Identifier
 import net.minecraft.sounds.SoundEvent
 import net.minecraft.sounds.SoundSource
 import kotlin.math.abs
+import kotlin.math.exp
 import kotlin.math.sqrt
 
 /**
@@ -85,7 +86,14 @@ object NuclearWinterClient {
 		}
 		if (!loud) return
 		val level = client.level ?: return
-		if (level.random.nextInt(1300) == 0) { // about once a minute (40 to 90 s apart)
+		if (flashAge < 0 && level.random.nextInt(1300) == 0) { // about once a minute (40 to 90 s apart)
+			flashAge = 0
+			flashTwice = level.random.nextInt(3) == 0
+			flashPeak = 0.6f + 0.4f * level.random.nextFloat()
+		}
+		if (flashAge < 0) return
+		// Light reaches you before the sound: the rumble follows the flash by 0.3 s.
+		if (flashAge == 6) {
 			client.soundManager.play(
 				SimpleSoundInstance(
 					RUMBLE_ID, SoundSource.AMBIENT, 0.25f + 0.3f * shown, 0.55f + level.random.nextFloat() * 0.1f,
@@ -93,6 +101,21 @@ object NuclearWinterClient {
 				)
 			)
 		}
+		flashAge++
+		if (flashAge > 40) flashAge = -1
+	}
+
+	private var flashAge = -1
+	private var flashTwice = false
+	private var flashPeak = 0.0f
+
+	/** Dry lightning behind the soot for the shader (WinterParams.z): a quick flash, sometimes a weaker second one. */
+	fun skyFlash(): Float {
+		if (flashAge < 0 || shown < NuclearWinterMath.FROST_FROM) return 0.0f
+		val t = flashAge.toFloat()
+		var f = exp(-t / 3.0f)
+		if (flashTwice && t >= 5.0f) f = maxOf(f, 0.5f * exp(-(t - 5.0f) / 3.0f))
+		return (flashPeak * f).coerceIn(0.0f, 1.0f)
 	}
 
 	private val WIND_ID = Identifier.fromNamespaceAndPath(RealisticTnt.MOD_ID, "blast.wind")
@@ -125,6 +148,7 @@ object NuclearWinterClient {
 	}
 
 	fun clear() {
+		flashAge = -1
 		wind?.let { Minecraft.getInstance().soundManager.stop(it) }
 		wind = null
 		reported.clear()
