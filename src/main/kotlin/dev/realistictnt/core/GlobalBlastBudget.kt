@@ -76,7 +76,8 @@ object GlobalBlastBudget {
 	fun carveColumnsCap(radius: Double, remainingCols: Double, workScale: Double): Double {
 		if (remainingCols <= 0.0) return 0.0
 		val depthEst = max(16.0, radius * 0.75)
-		val depthScaled = (32_000.0 / depthEst).coerceIn(100.0, 600.0)
+		// 2x since the tsunami/collapse stalls are gone; adaptWorkScale still cuts it on a slow tick.
+		val depthScaled = (64_000.0 / depthEst).coerceIn(200.0, 1200.0)
 		val scaled = depthScaled * workScale.coerceIn(BlastConstants.MIN_WORK_SCALE, 1.0)
 		return min(remainingCols, scaled)
 	}
