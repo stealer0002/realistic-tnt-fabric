@@ -28,7 +28,8 @@ class DeferredBlastMathTest {
 
 	@Test
 	fun applicableMaskCoversInteriorRimAndOuterZones() {
-		val yieldTnt = 1_000_000.0f
+		// Just under the thermal pulse, so this standard blast sets no fires.
+		val yieldTnt = 999_000.0f
 		val radius = BlastMath.craterRadius(yieldTnt)
 		val size = BlastMath.visualSize(yieldTnt)
 		val tuning = Tuning()
