@@ -136,6 +136,12 @@ data class BlastState(
 	/** Resumable chunk cursor inside the current [glassReached]..glassTo shell. */
 	@Transient var glassScanCursor: Int = 0,
 	@Transient var glassScanTarget: Double = -1.0,
+	/** Shock shadow of the terrain and buildings around this blast (built on first use, live only). */
+	@Transient var shadow: ShockShadowField? = null,
+	/** Furthest radius whose buildings the shock front has already hit. */
+	@Transient var structReached: Double = 0.0,
+	@Transient var structScanCursor: Int = 0,
+	@Transient var structScanTarget: Double = -1.0,
 ) {
 	fun origin(): DoubleArray {
 		val y = ground ?: (center[1] - size.toDouble() * 0.45)

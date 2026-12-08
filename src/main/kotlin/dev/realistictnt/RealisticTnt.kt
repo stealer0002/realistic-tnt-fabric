@@ -61,6 +61,11 @@ object RealisticTnt : ModInitializer {
 					StrikeChunkHolds.onLevelTick(level)
 				}
 				BlastEngine.onLevelTick(level, deadlineNs)
+				if (StructuralCollapse.hasWork(level) && System.nanoTime() < deadlineNs) {
+					BlastPerfProfiler.measure(BlastPerfProfiler.Stage.FALLING) {
+						StructuralCollapse.tick(level, deadlineNs)
+					}
+				}
 				BlastPerfProfiler.measure(BlastPerfProfiler.Stage.CINEMATIC) {
 					CinematicSessions.onLevelTick(level)
 				}
@@ -91,6 +96,7 @@ object RealisticTnt : ModInitializer {
 			DeferredBlastEngine.onLevelUnload(level)
 			TsunamiEngine.onLevelUnload(level)
 			ChunkRelightQueue.onLevelUnload(level)
+			StructuralCollapse.onLevelUnload(level)
 		}
 		ServerLifecycleEvents.SERVER_STOPPING.register { server ->
 			CinematicSessions.onServerStopping()
@@ -100,6 +106,7 @@ object RealisticTnt : ModInitializer {
 			DeferredBlastEngine.onServerStopping()
 			TsunamiEngine.onServerStopping(server)
 			ChunkRelightQueue.onServerStopping()
+			StructuralCollapse.clearAll()
 		}
 		ServerPlayConnectionEvents.DISCONNECT.register { handler, _ ->
 			CinematicSessions.onDisconnect(handler.player)

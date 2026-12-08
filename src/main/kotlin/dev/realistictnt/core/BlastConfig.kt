@@ -37,6 +37,10 @@ data class Tuning(
 	val craterMaxRadius: Int = BlastConstants.DEFAULT_CRATER_MAX_RADIUS,
 	val destructionMaxRadius: Int = BlastConstants.DEFAULT_DESTRUCTION_MAX_RADIUS,
 	val visualMaxRadius: Int = BlastConstants.DEFAULT_VISUAL_MAX_RADIUS,
+	/** Hills and buildings between the blast and a point shield it from the shock front. */
+	val shockShadow: Boolean = true,
+	/** The shock breaks building walls, and blocks left without support collapse in a cascade. */
+	val collapse: Boolean = true,
 )
 
 object BlastConfig {
@@ -133,6 +137,8 @@ object BlastConfig {
 				Setting("SCORCH", d.scorch, "scorched ground"),
 				Setting("FIRE", d.fire, "secondary fires (thermobaric blasts only, e.g. Trocano)"),
 				Setting("KNOCKBACK", d.knockback, "knockback multiplier"),
+				Setting("SHOCK_SHADOW", d.shockShadow, "hills and buildings shield what is behind them from the shock"),
+				Setting("COLLAPSE", d.collapse, "the shock breaks building walls and unsupported blocks collapse"),
 			),
 			"Tsunami" to listOf(
 				Setting("TSUNAMI", d.tsunami, "blasts in water make tsunamis"),
@@ -230,6 +236,8 @@ object BlastConfig {
 		"TSUNAMI_MAX_HEIGHT" -> value.toIntOrNull()?.takeIf { it in 2..64 }?.let { config.copy(tsunamiMaxHeight = it) }
 		"TSUNAMI_FLOOD" -> value.toBooleanStrictOrNull()?.let { config.copy(tsunamiFlood = it) }
 		"TSUNAMI_SHADER" -> value.toBooleanStrictOrNull()?.let { config.copy(tsunamiShader = it) }
+		"SHOCK_SHADOW" -> value.toBooleanStrictOrNull()?.let { config.copy(shockShadow = it) }
+		"COLLAPSE" -> value.toBooleanStrictOrNull()?.let { config.copy(collapse = it) }
 		"ANTHEM" -> value.toBooleanStrictOrNull()?.let { config.copy(anthem = it) }
 		"CRATER_MAX_RADIUS" -> value.toIntOrNull()?.takeIf { it in 16..512 }?.let { config.copy(craterMaxRadius = it) }
 		"DESTRUCTION_MAX_RADIUS" -> value.toIntOrNull()?.takeIf { it in 64..1024 }?.let { config.copy(destructionMaxRadius = it) }
