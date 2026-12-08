@@ -21,8 +21,8 @@ Every bomb can be placed as a block and lit, with redstone, Flint and Steel, a F
 ### Ivy Mike
 
 * **Bomb:** the first thermonuclear device, at its real yield of **10.4 Mt**. The power setting scales it from `×0.5` to `×4.0`.
-* **Delivery:** a C-130 drops it on a parachute.
-* **Burst:** it fires 1.8 m above the ground, the same height whether it is placed or dropped. That height counts as a surface burst, so it digs a full crater.
+* **Delivery:** none. The real device weighed ~74 t with its cryogenic plant and was never a weapon. The Tactical Notebook sets it on the target and fires it after a 10 s countdown.
+* **Burst:** it fires on the ground, like the real shot in its shot cab on Elugelab, so it digs a full crater.
 * **Shock:** it reaches the 512-block destruction cap. A player with no protection takes lethal damage out to 500 blocks.
 * **Crater:** it forms in stages over a few seconds, so the game does not freeze.
 
@@ -50,7 +50,7 @@ Every bomb can be placed as a block and lit, with redstone, Flint and Steel, a F
 
 ### Trocano
 
-* **Bomb:** the Brazilian large-blast (thermobaric-type) bomb, about 9.5 t.
+* **Bomb:** the Brazilian large-blast bomb built by IAE/DCTA (2004-2011). Its real mass and fill were never published, so the ~9.5 t yield here is an estimate. The fires are a game choice, not an official "thermobaric" spec.
 * **Delivery:** an Air Force C-130 drops it on a parachute.
 * **Burst:** it fires 1.8 m above the ground. It pulls air back toward the centre after the blast.
 * **Fire:** it is the **only bomb that sets fires**. Its crater is smaller than the Stuka's.

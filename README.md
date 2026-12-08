@@ -38,10 +38,10 @@
 <td width="50%" valign="top">
 
 ### 🕳️ Progressive craters
-- **Multi-stage destruction:** crater carving, raised rims, wall slumping, surface lift and flying debris. The shockwave flattens plants, leaves and glass, throws wood and dirt and knocks buildings down. Only thermobaric blasts (Trocano) leave secondary fires.
+- **Multi-stage destruction:** crater carving, raised rims, wall slumping, surface lift and flying debris. The shockwave flattens plants, leaves and glass, throws wood and dirt and knocks buildings down. Secondary fires come from the Trocano (its in-game blast uses a thermobaric-style profile; the real bomb's fill was never published) and from the thermal pulse of any blast of 1 kt or more, like the flash of a nuke.
 - **Shattered windows:** glass and panes break as the shockwave sweeps past, all the way to the end of its reach, with a natural falloff near the edge. Cities feel the blast.
 - **Thermal scorching:** blasts cook the ground into `blackstone`, `glass` and `coarse_dirt`.
-- **Deferred megablasts:** chunks that were unloaded during a huge blast get their crater, rim, scorch (and Trocano fires) when they load later, even after a server restart.
+- **Deferred megablasts:** chunks that were unloaded during a huge blast get their crater, rim, scorch (and fires) when they load later, even after a server restart.
 - **Smooth at scale:** adaptive tick budgeting and chunk batching keep `100,000+` TNT from freezing the server.
 
 </td>
@@ -78,10 +78,10 @@
 
 ### 💣 Heavy ordnance: Ivy Mike, Castle Bravo, MOAB, RDS-37, Stuka and Trocano
 - **3-block cradle:** place it on the ground and light it with redstone, Flint & Steel, a Fire Charge, a nearby explosion, or a linked Remote Detonator.
-- **Ivy Mike, 10.4 Mt real yield:** the bomb is the Ivy Mike, and its real 10.4 Mt yield is what it delivers in game. The Tactical Notebook's power setting scales it from `×0.5` to `×4.0` (5.2 Mt to 41.6 Mt). One yield unit is one kilogram of TNT.
+- **Ivy Mike, 10.4 Mt real yield:** the first thermonuclear device, and its real 10.4 Mt yield is what it delivers in game. The Tactical Notebook's power setting scales it from `×0.5` to `×4.0` (5.2 Mt to 41.6 Mt). One yield unit is one kilogram of TNT.
 - **Scale limits:** Minecraft cannot simulate kilometres, so the reach is capped: destruction at 512 blocks (`DESTRUCTION_MAX_RADIUS`), craters at 250 blocks (`CRATER_MAX_RADIUS`) and shockwave visuals at 1500 blocks (`VISUAL_MAX_RADIUS`).
-- **Airburst 1.8 m, like the real bomb:** a placed or air-dropped Ivy Mike fires 1.8 m above the ground, low enough to act as a surface burst: it digs a full crater up to the 250-block cap. Its shock reaches the 512-block destruction cap: structural damage and window breakage reach it (no fires: only the thermobaric Trocano sets fires), and a bare player takes lethal shock damage out to 500 blocks.
-- **Air-raid siren:** a real siren wails at the target and on the falling bomb, and whenever a placed bomb is lit. Audible up to about 256 blocks.
+- **A test device, not a bomb:** the real Ivy Mike was a ~74 t cryogenic device fired in a shot cab on Elugelab, too heavy for any aircraft. So no plane brings it: you place it, or the Tactical Notebook sets it on the target and fires it after a 10 s countdown. It is a surface burst, like the real shot: it digs a full crater up to the 250-block cap. Its shock reaches the 512-block destruction cap: structural damage, window breakage and the fires of its thermal pulse reach it, and a bare player takes lethal shock damage out to 500 blocks.
+- **Air-raid siren:** a real siren wails at the target and on the falling bomb, and whenever a placed bomb is lit (not the Ivy Mike: it was a test shot on an evacuated atoll). Audible up to about 256 blocks.
 
 </td>
 <td width="50%" valign="top">
@@ -99,14 +99,14 @@ See [docs/README-0.1.4.md](docs/README-0.1.4.md) for the 0.1.4 release notes: or
 
 ## 🎯 Arsenal
 
-On the RDS-37, Castle Bravo, MOAB, SC 500 and Trocano items the nose colour tells the class at a glance: **red = nuclear**, **orange = thermobaric**, **black = conventional**.
+On the RDS-37, Castle Bravo, MOAB, SC 500 and Trocano items the nose colour tells the class at a glance: **red = nuclear**, **orange = large blast with fires**, **black = conventional**.
 
 | | Bomb | Class | Yield | Delivery |
 |:---:|---|---|---|---|
-| <img src="src/main/resources/assets/realistic_tnt/textures/gui/moab_thumb.png" width="160" alt="Ivy Mike" /> | **Ivy Mike** (US, 1952) | 🔴 Nuclear | 10.4 Mt, `×0.5` to `×4.0` | C-130, parachute |
+| <img src="src/main/resources/assets/realistic_tnt/textures/gui/moab_thumb.png" width="160" alt="Ivy Mike" /> | **Ivy Mike** (US, 1952) | 🔴 Nuclear | 10.4 Mt, `×0.5` to `×4.0` | None: fired in place (surface shot) |
 | <img src="src/main/resources/assets/realistic_tnt/textures/gui/rds37_thumb.png" width="160" alt="RDS-37" /> | **RDS-37** (USSR, 1955) | 🔴 Nuclear | 1.6 Mt | Tu-16, parachute, high airburst |
 | <img src="src/main/resources/assets/realistic_tnt/textures/gui/sc500_thumb.png" width="160" alt="Stuka SC 500" /> | **SC 500** (Germany) | ⚫ Conventional | ~220 kg of explosive | Ju 87 dive, up to 90 in formation |
-| <img src="src/main/resources/assets/realistic_tnt/textures/gui/trocano_thumb.png" width="160" alt="Trocano" /> | **Trocano** (Brazil) | 🟠 Thermobaric | ~9.5 t, the only bomb that sets fires | C-130, parachute |
+| <img src="src/main/resources/assets/realistic_tnt/textures/gui/trocano_thumb.png" width="160" alt="Trocano" /> | **Trocano** (Brazil) | 🟠 Large blast | ~9.5 t (estimate, official data is restricted), sets fires even below the 1 kt thermal pulse | C-130, parachute |
 | <img src="src/main/resources/assets/realistic_tnt/textures/gui/castle_bravo_thumb.png" width="160" alt="Castle Bravo" /> | **Castle Bravo** (US, 1954) | 🔴 Nuclear | 15 Mt surface burst, the heaviest fallout | C-130, parachute |
 | <img src="src/main/resources/assets/realistic_tnt/textures/gui/gbu43_thumb.png" width="160" alt="GBU-43/B MOAB" /> | **GBU-43/B MOAB** (US, 2017) | ⚫ Conventional | ~8.5 t of H6 (~11 t TNT, est.) | MC-130 extraction, GPS-guided freefall |
 
@@ -187,8 +187,9 @@ Everything lives in `config/realistic_tnt.conf` as `KEY = value` lines. The file
 | `MUSHROOM_MIN_YIELD` | `1000` | TNT count where the mushroom cloud starts to form |
 | `MUSHROOM_FULL_YIELD` | `5000` | TNT count for a fully formed mushroom cloud |
 | `CLOUD_LINGER_SECS` | `240` | Seconds a full mushroom cloud stays in the sky after the blast (`0` turns it off, max `1800`) |
-| `NUCLEAR_WINTER` | `true` | Huge blasts darken the overworld sky for days, with ash, snow, ice and cold |
-| `WINTER_MIN_YIELD` | `100000` | Smallest TNT count that starts a nuclear winter |
+| `NUCLEAR_WINTER` | `true` | Soot from what burns after a big blast (a firestorm) darkens the overworld sky for days, with ash, snow, ice and cold. A blast over ocean or desert burns nothing and brings no winter, like the 1950s tests |
+| `WINTER_SOOT_BLOCKS` | `200000` | Blocks burnt in a blast's fire zone (for one in-game day) that bring the winter to about 63% |
+| `THERMAL_PULSE_YIELD` | `1000000` | Smallest TNT count (1 kt) whose thermal pulse sets fires |
 | `WINTER_HALF_LIFE_DAYS` | `3` | In-game days for the winter to fade by half (`0.1–100`) |
 | `WINTER_FREEZE` | `true` | Players out under a dark winter sky slowly freeze (leather armour keeps them warm) |
 | `DEBRIS_PERCENT` | `5` | Share of destroyed blocks thrown as flying debris |
@@ -196,7 +197,7 @@ Everything lives in `config/realistic_tnt.conf` as `KEY = value` lines. The file
 | `LIFT_THROWS` | `20` | Max lifted blocks launched as flying debris |
 | `MAX_THROW_SPEED` | `1.6` | Speed cap for thrown blocks |
 | `MAX_FALLING` | `1024` | Cap on falling-block entities |
-| `SCORCH` / `FIRE` | `true` | Thermal scorching / secondary fires (thermobaric blasts such as the Trocano only) |
+| `SCORCH` / `FIRE` | `true` | Thermal scorching / secondary fires (the Trocano, and the thermal pulse of blasts from `THERMAL_PULSE_YIELD` up) |
 | `KNOCKBACK` | `1.35` | Knockback multiplier |
 | `TSUNAMI` | `true` | Water blasts create tsunamis |
 | `TSUNAMI_MIN_YIELD` | `10` | Smallest blast that makes a wave |

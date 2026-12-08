@@ -65,16 +65,18 @@ class NuclearWinterMathTest {
 	}
 
 	@Test
-	fun doseGrowsWithYieldAndIgnoresSmallBlasts() {
-		assertEquals(0.0f, NuclearWinterMath.winterDose(1000.0f))
-		val small = NuclearWinterMath.winterDose(BlastConstants.WINTER_MIN_YIELD)
-		val mt = NuclearWinterMath.winterDose(1.0e9f)
-		val ivy = NuclearWinterMath.winterDose(1.04e10f)
-		assertEquals(NuclearWinterMath.BASE_DOSE, small, 1e-5f)
-		assertTrue(mt > small && ivy >= mt)
-		assertTrue(ivy <= NuclearWinterMath.MAX_DOSE)
+	fun sootComesFromBurntBlocksNotYield() {
+		assertEquals(0.0f, NuclearWinterMath.sootDose(0))
+		val village = NuclearWinterMath.sootDose(3_000)
+		val forest = NuclearWinterMath.sootDose(BlastConstants.WINTER_SOOT_BLOCKS.toInt())
+		assertTrue(village < NuclearWinterMath.VISIBLE, "a burnt village barely shows ($village)")
+		assertEquals(0.632f, forest, 0.01f)
+		assertTrue(NuclearWinterMath.sootDose(1_000_000) in forest..1.0f)
+		// Burning in steps adds up to the same sky as burning all at once.
+		val half = NuclearWinterMath.sootDose(100_000)
+		assertEquals(forest, NuclearWinterMath.combine(half, half), 1e-4f)
 		BlastConfig.setForTest(BlastConfig.DEFAULTS.copy(nuclearWinter = false))
-		assertEquals(0.0f, NuclearWinterMath.winterDose(1.04e10f))
+		assertEquals(0.0f, NuclearWinterMath.sootDose(1_000_000))
 	}
 
 	@Test
@@ -109,12 +111,12 @@ class NuclearWinterMathTest {
 	fun configParsesWinterKeys() {
 		val warnings = mutableListOf<String>()
 		val config = BlastConfig.parse(
-			"CLOUD_LINGER_SECS = 600\nNUCLEAR_WINTER = false\nWINTER_MIN_YIELD = 5000\n" +
+			"CLOUD_LINGER_SECS = 600\nNUCLEAR_WINTER = false\nWINTER_SOOT_BLOCKS = 5000\n" +
 				"WINTER_HALF_LIFE_DAYS = 10\nWINTER_FREEZE = false\nCLOUD_LINGER_SECS = 5000\n"
 		) { warnings += it }
 		assertEquals(600.0f, config.cloudLingerSecs)
 		assertFalse(config.nuclearWinter)
-		assertEquals(5000.0f, config.winterMinYield)
+		assertEquals(5000.0f, config.winterSootBlocks)
 		assertEquals(10.0f, config.winterHalfLifeDays)
 		assertFalse(config.winterFreeze)
 		assertEquals(1, warnings.size)

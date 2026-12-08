@@ -604,8 +604,8 @@ class BlastMathTest {
 		assertEquals(250.0 * BlastConstants.RIM_REACH, BlastMath.rimReach(ivy, t), 1e-6)
 		assertEquals(250.0 * 1.7, BlastMath.scorchEnd(ivy, t), 1e-6)
 		assertEquals(512.0, BlastMath.liftsTo(ivy, size, t), 1e-6)
-		// A nuke sets no fires: only thermobaric blasts do.
-		assertEquals(0.0, BlastMath.firesTo(ivy, size, t), 1e-6)
+		// The thermal pulse of a nuke sets fires out to the destruction cap.
+		assertEquals(512.0, BlastMath.firesTo(ivy, size, t), 1e-6)
 		assertEquals(512.0, BlastMath.glassRange(ivy, size, OrdnanceSpec.MOAB_SHOCK, t), 1e-6)
 		assertEquals(1500.0f, BlastMath.shockRange(size), 1e-3f)
 		assertEquals(0.0, BlastMath.rimPeak(1.0))
@@ -614,7 +614,7 @@ class BlastMathTest {
 	@Test
 	fun fireReachIsZeroForStandardAndPositiveForThermobaric() {
 		val t = Tuning()
-		for (y in listOf(16.0f, 1_000.0f, 9_500.0f, OrdnanceSpec.MOAB_BASE_YIELD)) {
+		for (y in listOf(16.0f, 1_000.0f, 9_500.0f, 999_000.0f)) {
 			val size = BlastMath.visualSize(y, t)
 			assertEquals(0.0, BlastMath.fireReach(y, size, t, BlastProfile.STANDARD), "Y=$y")
 			assertEquals(0.0, BlastMath.firesTo(y, size, t, BlastProfile.STANDARD), "Y=$y")
@@ -627,6 +627,18 @@ class BlastMathTest {
 		assertEquals(0.0, BlastMath.firesTo(9_500.0f, size, noFire, BlastProfile.THERMOBARIC))
 		assertFalse(ThermobaricProfile.setsFire(BlastProfile.STANDARD))
 		assertTrue(ThermobaricProfile.setsFire(BlastProfile.THERMOBARIC))
+	}
+
+	@Test
+	fun thermalPulseSetsFiresFromOneKiloton() {
+		val t = Tuning()
+		assertFalse(BlastMath.setsFire(t.thermalPulseYield * 0.99f, t))
+		for (y in listOf(t.thermalPulseYield, OrdnanceSpec.MOAB_BASE_YIELD)) {
+			val size = BlastMath.visualSize(y, t)
+			assertTrue(BlastMath.firesTo(y, size, t, BlastProfile.STANDARD) > 0.0, "Y=$y")
+		}
+		val off = t.copy(fire = false)
+		assertEquals(0.0, BlastMath.firesTo(OrdnanceSpec.MOAB_BASE_YIELD, BlastMath.visualSize(OrdnanceSpec.MOAB_BASE_YIELD, off), off))
 	}
 
 	@Test

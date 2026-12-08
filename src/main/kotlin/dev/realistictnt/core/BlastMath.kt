@@ -647,16 +647,21 @@ object BlastMath {
 		if (yieldTnt >= tuning.liftYield) liftReach(yieldTnt, size, tuning) else 0.0
 
 	/**
-	 * Reach of the secondary fires a blast leaves behind. Only thermobaric blasts (Trocano) set fires;
-	 * every other blast, nukes included, returns 0 (their shock still breaks, pushes and lifts blocks).
+	 * Whether a blast sets secondary fires: thermobaric blasts (Trocano) always do, and any blast of at least
+	 * [Tuning.thermalPulseYield] does with its thermal pulse (the flash of a nuke sets a city alight, which is
+	 * where the soot of a nuclear winter comes from).
 	 */
+	fun setsFire(yieldTnt: Float, tuning: Tuning = BlastConfig.get(), profile: BlastProfile = BlastProfile.STANDARD): Boolean =
+		ThermobaricProfile.setsFire(profile) || yieldTnt >= tuning.thermalPulseYield
+
+	/** Reach of the secondary fires a blast leaves behind; 0 for blasts that set none ([setsFire]). */
 	fun fireReach(
 		yieldTnt: Float,
 		size: Float,
 		tuning: Tuning = BlastConfig.get(),
 		profile: BlastProfile = BlastProfile.STANDARD,
 	): Double {
-		if (!ThermobaricProfile.setsFire(profile)) return 0.0
+		if (!setsFire(yieldTnt, tuning, profile)) return 0.0
 		val wood = pushReach(yieldTnt, size, tuning.breaksAt[BlastConstants.WOOD], tuning)
 		val base = max(craterRadius(yieldTnt, tuning, profile) * BlastConstants.FIRE_REACH, wood * 1.3)
 		return min(base * ThermobaricProfile.fireReachScale(profile), tuning.destructionMaxRadius.toDouble())
@@ -668,7 +673,7 @@ object BlastMath {
 		tuning: Tuning = BlastConfig.get(),
 		profile: BlastProfile = BlastProfile.STANDARD,
 	): Double =
-		if (tuning.fire && ThermobaricProfile.setsFire(profile) && yieldTnt >= BlastConstants.FIRE_YIELD) {
+		if (tuning.fire && setsFire(yieldTnt, tuning, profile) && yieldTnt >= BlastConstants.FIRE_YIELD) {
 			fireReach(yieldTnt, size, tuning, profile)
 		} else {
 			0.0

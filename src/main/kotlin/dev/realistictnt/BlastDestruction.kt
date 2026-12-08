@@ -1130,7 +1130,7 @@ object BlastDestruction {
 	}
 
 	fun ignite(level: ServerLevel, blast: BlastState, from: Double, to: Double, deadlineNs: Long = Long.MAX_VALUE) {
-		if (!ThermobaricProfile.setsFire(blast.profile) || System.nanoTime() >= deadlineNs) return
+		if (!BlastMath.setsFire(blast.yieldTnt, BlastConfig.get(), blast.profile) || System.nanoTime() >= deadlineNs) return
 		val reach = BlastMath.fireReach(blast.yieldTnt, BlastMath.shockSize(blast.size, blast.shock), BlastConfig.get(), blast.profile)
 		val blastId = blast.id.toULong()
 		val fireState = Blocks.FIRE.defaultBlockState()
@@ -1520,7 +1520,7 @@ object BlastDestruction {
 		minZ: Int,
 		deadlineNs: Long = Long.MAX_VALUE,
 	): Pair<Int, Boolean> {
-		if (!record.fire || !ThermobaricProfile.setsFire(record.profile) || record.yieldTnt < BlastConstants.FIRE_YIELD) {
+		if (!record.fire || !BlastMath.setsFire(record.yieldTnt, record.tuning(), record.profile) || record.yieldTnt < BlastConstants.FIRE_YIELD) {
 			return 0 to true
 		}
 		val radius = record.radius()
