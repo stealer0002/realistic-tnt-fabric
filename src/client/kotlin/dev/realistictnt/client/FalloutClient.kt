@@ -308,14 +308,16 @@ object GeigerHud : HudElement {
 		return ARROWS[(rel / 45.0).toInt().coerceIn(0, 7)]
 	}
 
-	private fun accent(band: Int): Int = when (band) {
-		0 -> 0xFF55FF55.toInt()
-		1 -> 0xFFB8F040.toInt()
-		2 -> 0xFFFFFF55.toInt()
-		3 -> 0xFFFFAA00.toInt()
-		4 -> 0xFFFF5555.toInt()
-		else -> 0xFFFF55FF.toInt()
-	}
+	// Shared HUD palette (design review); switch to UiPalette once it lands.
+	private val BAND = intArrayOf(0xFF57F59A.toInt(), 0xFFB8F040.toInt(), 0xFFFFE040.toInt(), 0xFFFFB13B.toInt(), 0xFFFF6565.toInt(), 0xFFD070FF.toInt())
+	private const val BG = 0xC8060D16.toInt()
+	private const val BORDER = 0xFF2D4A5C.toInt()
+	private const val TEXT = 0xFFE4F6FF.toInt()
+	private const val TEXT_DIM = 0xFF8FA5B6.toInt()
+	private const val PEAK = 0xFFFFB13B.toInt()
+	private const val ALARM = 0xFFFF6565.toInt()
+
+	private fun accent(band: Int): Int = BAND[band.coerceIn(0, 5)]
 
 	override fun extractRenderState(gui: GuiGraphicsExtractor, deltaTracker: DeltaTracker) {
 		if (CinematicClient.isActive()) return
@@ -349,7 +351,7 @@ object GeigerHud : HudElement {
 			Component.translatable("realistic_tnt.radiation.stage.$stage").string + shelter
 		val lines = ArrayList<Pair<String, Int>>()
 		lines.add(title to accent)
-		lines.add(detail to 0xFFE6E6E6.toInt())
+		lines.add(detail to TEXT)
 		// Time to the next sickness stage at this rate.
 		val next = RadiationMath.nextStageDose(dose)
 		if (next != null && rate > 1.0e-3) {
@@ -357,7 +359,7 @@ object GeigerHud : HudElement {
 			if (t != null) {
 				lines.add(
 					Component.translatable("realistic_tnt.geiger.hud.next_stage", RadiationMath.formatTicks(t)).string to
-						(if (t < 6000L) 0xFFFF7766.toInt() else 0xFFCCCCCC.toInt())
+						(if (t < 6000L) ALARM else TEXT)
 				)
 			}
 		}
@@ -369,14 +371,14 @@ object GeigerHud : HudElement {
 			if (finder.isNotEmpty()) finder.append("  ")
 			finder.append(Component.translatable("realistic_tnt.geiger.hud.hot", arrow(FalloutClient.hotDir, player.yRot)).string)
 		}
-		if (finder.isNotEmpty()) lines.add(finder.toString() to 0xFF9FE8FF.toInt())
+		if (finder.isNotEmpty()) lines.add(finder.toString() to TEXT)
 		val windLine = Component.translatable(
 			"realistic_tnt.geiger.hud.wind",
 			GeigerCounterItem.compass(FalloutClient.windHeading),
 			String.format(java.util.Locale.ROOT, "%.0f", FalloutClient.windSpeed * 3.6),
 			FalloutMath.formatRate(FalloutClient.peakRate),
 		).string
-		lines.add(windLine to 0xFFAAAAAA.toInt())
+		lines.add(windLine to TEXT_DIM)
 		val pills = ArrayList<String>()
 		if (FalloutClient.iodineTicks > 0) {
 			pills.add(Component.translatable("realistic_tnt.geiger.hud.iodine", RadiationMath.formatTicks(FalloutClient.iodineTicks.toLong())).string)
@@ -384,11 +386,11 @@ object GeigerHud : HudElement {
 		if (FalloutClient.prussianTicks > 0) {
 			pills.add(Component.translatable("realistic_tnt.geiger.hud.prussian", RadiationMath.formatTicks(FalloutClient.prussianTicks.toLong())).string)
 		}
-		if (pills.isNotEmpty()) lines.add(pills.joinToString("  ") to 0xFF55FFFF.toInt())
+		if (pills.isNotEmpty()) lines.add(pills.joinToString("  ") to BAND[0])
 		val alarmIndex = FalloutClient.heldAlarm(client)
 		if (FalloutClient.alarming) {
 			val blink = (System.currentTimeMillis() / 250L) % 2L == 0L
-			lines.add(0, Component.translatable("realistic_tnt.geiger.hud.alarm").string to (if (blink) 0xFFFF3333.toInt() else 0xFF992222.toInt()))
+			lines.add(0, Component.translatable("realistic_tnt.geiger.hud.alarm").string to (if (blink) ALARM else 0xFF8A3030.toInt()))
 		}
 
 		val textW = lines.maxOf { font.width(it.first) }.coerceAtLeast(150)
@@ -400,8 +402,11 @@ object GeigerHud : HudElement {
 		val boxH = lineStep * lines.size + padY * 2 + dialH + 4
 		val x = 8
 		val y = max(6, gui.guiHeight() - boxH - 8)
-		gui.fill(x, y, x + boxW, y + boxH, 0xB8101218.toInt())
-		gui.fill(x, y, x + 3, y + boxH, if (FalloutClient.alarming) 0xFFFF3333.toInt() else accent)
+		gui.fill(x, y, x + boxW, y + boxH, BG)
+		gui.fill(x, y, x + boxW, y + 1, BORDER)
+		gui.fill(x, y + boxH - 1, x + boxW, y + boxH, BORDER)
+		gui.fill(x + boxW - 1, y, x + boxW, y + boxH, BORDER)
+		gui.fill(x, y, x + 3, y + boxH, if (FalloutClient.alarming) ALARM else accent)
 		var ly = y + padY
 		for ((text, color) in lines) {
 			gui.text(font, text, x + padX + 3, ly, color, true)
@@ -413,7 +418,7 @@ object GeigerHud : HudElement {
 		val dw = dx1 - dx0
 		val dy = ly + 1
 		gui.fill(dx0, dy, dx1, dy + dialH, 0xFF22262E.toInt())
-		val zones = intArrayOf(0xFF2E7D32.toInt(), 0xFF8BC34A.toInt(), 0xFFFFEB3B.toInt(), 0xFFFF9800.toInt(), 0xFFF44336.toInt(), 0xFFB020C0.toInt())
+		val zones = IntArray(6) { (BAND[it] and 0x00FFFFFF) or 0x90000000.toInt() }
 		// Band edges in R/h: 0.1, 1, 10, 100, 1000.
 		val edges = doubleArrayOf(0.0, 0.1, 1.0, 10.0, 100.0, 1000.0, 1.0e9)
 		for (i in 0 until 6) {
@@ -429,12 +434,12 @@ object GeigerHud : HudElement {
 		}
 		if (alarmIndex > 0) {
 			val ax = dx0 + (RadiationMath.dialFraction(RadiationMath.alarmRph(alarmIndex)) * dw).toInt().coerceIn(0, dw - 1)
-			gui.fill(ax, dy - 1, ax + 1, dy + dialH + 1, 0xFFFF4444.toInt())
+			gui.fill(ax, dy - 1, ax + 1, dy + dialH + 1, ALARM)
 		}
 		val peakX = dx0 + (RadiationMath.dialFraction(FalloutClient.peakRate) * dw).toInt().coerceIn(0, dw - 1)
-		gui.fill(peakX, dy, peakX + 1, dy + dialH, 0x80FFFFFF.toInt())
+		gui.fill(peakX, dy, peakX + 1, dy + dialH, PEAK)
 		val jitter = if (overload) ((System.currentTimeMillis() / 50L) % 3L - 1L).toInt() else 0
 		val nx = (dx0 + (RadiationMath.dialFraction(rate) * dw).toInt() + jitter).coerceIn(dx0, dx1 - 2)
-		gui.fill(nx, dy - 1, nx + 2, dy + dialH + 1, 0xFFFFFFFF.toInt())
+		gui.fill(nx, dy - 1, nx + 2, dy + dialH + 1, TEXT)
 	}
 }
