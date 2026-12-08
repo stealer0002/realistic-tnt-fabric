@@ -4,14 +4,12 @@ import dev.realistictnt.core.LodMath
 import dev.realistictnt.core.StrikeTargeting
 import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking
-import net.minecraft.core.QuartPos
 import net.minecraft.network.RegistryFriendlyByteBuf
 import net.minecraft.network.codec.StreamCodec
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload
 import net.minecraft.resources.Identifier
 import net.minecraft.server.level.ServerLevel
 import net.minecraft.server.level.ServerPlayer
-import net.minecraft.tags.BiomeTags
 import net.minecraft.world.level.levelgen.Heightmap
 import net.minecraft.world.level.material.MapColor
 import java.util.UUID
@@ -155,22 +153,18 @@ object LodMap {
 		}
 		val out = ByteArray(n * n)
 		for (row in 0 until n) for (col in 0 until n) {
-			val x = x0 + col * step
-			val z = z0 + row * step
 			val h = heights[(row + 1) * n + col]
-			val biome = gen.biomeSource.getNoiseBiome(QuartPos.fromBlock(x), QuartPos.fromBlock(h), QuartPos.fromBlock(z), rs.sampler())
-			val (color, shade) = when {
-				h < sea || biome.`is`(BiomeTags.IS_OCEAN) || biome.`is`(BiomeTags.IS_RIVER) ->
-					MapColor.WATER to LodMath.waterShade(sea - h)
-				biome.`is`(BiomeTags.IS_BADLANDS) -> MapColor.COLOR_ORANGE to LodMath.shade(h, heights[row * n + col])
-				biome.`is`(BiomeTags.IS_BEACH) -> MapColor.SAND to 1
-				h > sea + 110 || biome.`is`(BiomeTags.SPAWNS_SNOW_FOXES) -> MapColor.SNOW to LodMath.shade(h, heights[row * n + col])
-				biome.`is`(BiomeTags.SNOW_GOLEM_MELTS) && !biome.`is`(BiomeTags.IS_SAVANNA) -> MapColor.SAND to LodMath.shade(h, heights[row * n + col])
-				biome.`is`(BiomeTags.IS_FOREST) || biome.`is`(BiomeTags.IS_TAIGA) || biome.`is`(BiomeTags.IS_JUNGLE) ->
-					MapColor.PLANT to LodMath.shade(h, heights[row * n + col])
-				else -> MapColor.GRASS to LodMath.shade(h, heights[row * n + col])
+			val shade = LodMath.shade(h, heights[row * n + col])
+			// shortcut: colours by height only (the biome lookup API moves between versions); add biomes if players miss them.
+			val color = when {
+				h < sea -> MapColor.WATER
+				h <= sea + 2 -> MapColor.SAND
+				h > sea + 120 -> MapColor.SNOW
+				h > sea + 70 -> MapColor.STONE
+				else -> MapColor.GRASS
 			}
-			out[row * n + col] = (color.id * 4 + shade).toByte()
+			val finalShade = if (h < sea) LodMath.waterShade(sea - h) else shade
+			out[row * n + col] = (color.id * 4 + finalShade).toByte()
 		}
 		return out
 	}
