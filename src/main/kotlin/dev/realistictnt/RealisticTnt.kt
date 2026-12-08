@@ -72,7 +72,7 @@ object RealisticTnt : ModInitializer {
 				BlastPerfProfiler.measure(BlastPerfProfiler.Stage.CINEMATIC) {
 					CinematicSessions.onLevelTick(level)
 				}
-				NuclearWinter.onLevelTick(level)
+				BlastPerfProfiler.measure(BlastPerfProfiler.Stage.WINTER) { NuclearWinter.onLevelTick(level) }
 				if (TsunamiEngine.hasPendingWork(level) && System.nanoTime() < deadlineNs) {
 					BlastPerfProfiler.measure(BlastPerfProfiler.Stage.TSUNAMI) {
 						TsunamiEngine.onLevelTick(level, deadlineNs)
@@ -84,8 +84,8 @@ object RealisticTnt : ModInitializer {
 					}
 				}
 				// Fallout runs every tick regardless of the blast budget: it is cheap and the plume must keep moving.
-				FalloutEngine.onLevelTick(level)
-				FireEngine.onLevelTick(level)
+				BlastPerfProfiler.measure(BlastPerfProfiler.Stage.FALLOUT) { FalloutEngine.onLevelTick(level) }
+				BlastPerfProfiler.measure(BlastPerfProfiler.Stage.FIRE_ENGINE) { FireEngine.onLevelTick(level) }
 				if (System.nanoTime() < deadlineNs) {
 					BlastPerfProfiler.measure(BlastPerfProfiler.Stage.DEFERRED) {
 						DeferredBlastEngine.onLevelTick(level, deadlineNs)
@@ -93,6 +93,7 @@ object RealisticTnt : ModInitializer {
 				}
 			} finally {
 				BlastPerfProfiler.endLevelTick(WorldOps.dimensionId(level), System.nanoTime() - tickStartNs)
+				if (level === level.server.overworld()) PerfWatch.onOverworldTick(level)
 			}
 		}
 		ServerLevelEvents.UNLOAD.register { _, level ->

@@ -85,6 +85,7 @@ object FireEngine {
 	/** A fire block at [pos] just ticked and spread the vanilla way. */
 	@JvmStatic
 	fun onFireTick(level: ServerLevel, pos: BlockPos, random: RandomSource) {
+		PerfWatch.fireTicks++
 		if (!enabled()) return
 		val s = state(level)
 		val storm = key(pos.x shr 4, pos.z shr 4) in s.storms

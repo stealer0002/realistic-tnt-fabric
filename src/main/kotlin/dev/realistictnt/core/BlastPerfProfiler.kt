@@ -28,6 +28,9 @@ object BlastPerfProfiler {
 		CINEMATIC("cinematic"),
 		FALLING("falling"),
 		TICKETS("tickets"),
+		WINTER("winter"),
+		FALLOUT("fallout"),
+		FIRE_ENGINE("fireEngine"),
 		TOTAL_MOD_TICK("totalModTick"),
 	}
 
