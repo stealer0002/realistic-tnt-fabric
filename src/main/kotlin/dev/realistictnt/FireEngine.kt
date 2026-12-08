@@ -117,8 +117,7 @@ object FireEngine {
 		val reg = FlammableBlockRegistry.getDefaultInstance()
 		for (d in Direction.entries) {
 			val st = level.getBlockState(pos.relative(d))
-			val entry = reg.get(st.block)
-			if (entry != null && entry.burnChance > 0) return true
+			if (st.ignitedByLava() || reg.get(st.block) != null) return true
 		}
 		return false
 	}
@@ -144,7 +143,7 @@ object FireEngine {
 	private fun char(level: ServerLevel, pos: BlockPos, before: BlockState) {
 		val r = level.random.nextDouble()
 		val charred: BlockState = when {
-			before.`is`(BlockTags.LOGS_THAT_BURN) && r < FireMath.CHAR_LOG_CHANCE -> {
+			before.`is`(BlockTags.LOGS) && r < FireMath.CHAR_LOG_CHANCE -> {
 				val base = ModContent.CHARRED_LOG.defaultBlockState()
 				if (before.hasProperty(BlockStateProperties.AXIS)) base.setValue(BlockStateProperties.AXIS, before.getValue(BlockStateProperties.AXIS)) else base
 			}
@@ -194,7 +193,7 @@ object FireEngine {
 			val pull = FireMath.inflow(d, reach)
 			if (pull <= 0.0) continue
 			e.push(dx / d * pull, 0.0, dz / d * pull)
-			e.hurtMarked = true
+			if (e is net.minecraft.server.level.ServerPlayer) e.connection.send(net.minecraft.network.protocol.game.ClientboundSetEntityMotionPacket(e))
 			if (d < 12.0 && !e.isInWater && !e.fireImmune()) e.igniteForSeconds(3.0f)
 		}
 		// Pyrocumulus: a tall black column over the core.
