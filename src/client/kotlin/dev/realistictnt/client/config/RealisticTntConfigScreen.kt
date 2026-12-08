@@ -211,6 +211,8 @@ class RealisticTntConfigScreen(private val parent: Screen?) :
 					Slider("hold_chunks", 1.0, 32.0, 1.0, { it.holdChunks.toDouble() }, { t, v -> t.copy(holdChunks = v.roundToInt()) }),
 					Slider("tick_budget_ms", 2.0, 100.0, 1.0, { it.tickBudgetMs.toDouble() }, { t, v -> t.copy(tickBudgetMs = v.roundToInt()) }),
 					Toggle("anthem", { it.anthem }, { t, v -> t.copy(anthem = v) }),
+					Toggle("strike_ops_only", { it.strikeOpsOnly }, { t, v -> t.copy(strikeOpsOnly = v) }),
+					Slider("strike_cooldown_secs", 0.0, 600.0, 5.0, { it.strikeCooldownSecs.toDouble() }, { t, v -> t.copy(strikeCooldownSecs = v.roundToInt()) }),
 				)
 			),
 			Section(

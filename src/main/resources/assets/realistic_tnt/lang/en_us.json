@@ -180,5 +180,9 @@
   "block.realistic_tnt.charred_log": "Charred Log",
   "block.realistic_tnt.charred_planks": "Charred Planks",
   "realistic_tnt.config.realistic_fire": "Realistic Fire",
-  "realistic_tnt.config.realistic_fire.tip": "Fire spreads downwind with embers, leaves charred wood, pours black smoke and grows into firestorms where a lot burns at once."
+  "realistic_tnt.config.realistic_fire.tip": "Fire spreads downwind with embers, leaves charred wood, pours black smoke and grows into firestorms where a lot burns at once.",
+  "realistic_tnt.config.strike_ops_only": "Strikes: ops only",
+  "realistic_tnt.config.strike_ops_only.tip": "In multiplayer only operators can launch Tactical Notebook strikes. The world host always can.",
+  "realistic_tnt.config.strike_cooldown_secs": "Strike cooldown (s)",
+  "realistic_tnt.config.strike_cooldown_secs.tip": "Seconds between one player's strikes. The world host is exempt. The config file accepts up to 3600."
 }

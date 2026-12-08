@@ -180,5 +180,9 @@
   "block.realistic_tnt.charred_log": "Tronco Carbonizado",
   "block.realistic_tnt.charred_planks": "Tábuas Carbonizadas",
   "realistic_tnt.config.realistic_fire": "Fogo Realista",
-  "realistic_tnt.config.realistic_fire.tip": "O fogo se espalha a favor do vento com brasas, deixa madeira carbonizada, solta fumaça preta e vira tempestade de fogo onde muita coisa queima junto."
+  "realistic_tnt.config.realistic_fire.tip": "O fogo se espalha a favor do vento com brasas, deixa madeira carbonizada, solta fumaça preta e vira tempestade de fogo onde muita coisa queima junto.",
+  "realistic_tnt.config.strike_ops_only": "Ataques: só ops",
+  "realistic_tnt.config.strike_ops_only.tip": "No multiplayer só operadores podem lançar ataques pelo Caderno Tático. O dono do mundo sempre pode.",
+  "realistic_tnt.config.strike_cooldown_secs": "Espera entre ataques (s)",
+  "realistic_tnt.config.strike_cooldown_secs.tip": "Segundos entre os ataques de um jogador. O dono do mundo não espera. O arquivo de config aceita até 3600."
 }
