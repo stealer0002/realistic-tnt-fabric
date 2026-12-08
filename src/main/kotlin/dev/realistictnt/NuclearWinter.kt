@@ -82,8 +82,13 @@ object NuclearWinter {
 		while (zones.size > 32) zones.remove(zones.keys.first())
 	}
 
+	// Runs on the first level tick (onLevelTick touches this object), before any block can burn.
+	init {
+		FireEvents.register { level, pos, _, _ -> onBurn(level, pos) }
+	}
+
 	/**
-	 * Called by FireBlockMixin each time fire consumes a block. Only fires inside a recent bomb's fire zone
+	 * Called through FireEvents each time fire consumes a block. Only fires inside a recent bomb's fire zone
 	 * count: a firestorm lofts its soot to the stratosphere, an ordinary forest fire's smoke rains out.
 	 */
 	@JvmStatic
