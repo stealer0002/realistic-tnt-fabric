@@ -160,6 +160,9 @@ object RealisticTntClient : ClientModInitializer {
 		ClientPlayNetworking.registerGlobalReceiver(FalloutMapPayload.TYPE) { payload, context ->
 			context.client().execute { FalloutMapClient.onPayload(payload) }
 		}
+		ClientPlayNetworking.registerGlobalReceiver(dev.realistictnt.LodTilePayload.TYPE) { payload, context ->
+			context.client().execute { dev.realistictnt.client.holo.LodMapClient.onPayload(payload) }
+		}
 		LevelRenderEvents.COLLECT_SUBMITS.register { ctx ->
 			HoloPanelRenderer.onCollectSubmits(ctx)
 		}
@@ -192,6 +195,7 @@ object RealisticTntClient : ClientModInitializer {
 			ExploredMap.disconnect()
 			TacticalRemotePanel.clearTargets()
 			dev.realistictnt.client.holo.StrikeLog.clear()
+			dev.realistictnt.client.holo.LodMapClient.clear()
 			HoloPanelController.close()
 			ClientBlastManager.clear()
 			NuclearWinterClient.clear()
