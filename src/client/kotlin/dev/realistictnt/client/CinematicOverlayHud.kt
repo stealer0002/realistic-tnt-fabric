@@ -52,16 +52,16 @@ object CinematicOverlayHud : HudElement {
 		val boxH = ((font.lineHeight + padY * 2) * scale).toInt()
 		val boxX = (w - boxW) / 2
 		val boxY = h - barH + (barH - boxH) / 2
-		gui.fill(boxX, boxY, boxX + boxW, boxY + boxH, 0xAA2A3140.toInt())
-		gui.fill(boxX, boxY, boxX + boxW, boxY + 1, 0xFFE6ECF5.toInt())
-		gui.fill(boxX, boxY + boxH - 1, boxX + boxW, boxY + boxH, 0xFFE6ECF5.toInt())
-		gui.fill(boxX, boxY, boxX + 1, boxY + boxH, 0xFFE6ECF5.toInt())
-		gui.fill(boxX + boxW - 1, boxY, boxX + boxW, boxY + boxH, 0xFFE6ECF5.toInt())
+		gui.fill(boxX, boxY, boxX + boxW, boxY + boxH, UiPalette.HUD_BG)
+		gui.fill(boxX, boxY, boxX + boxW, boxY + 1, UiPalette.CYAN)
+		gui.fill(boxX, boxY + boxH - 1, boxX + boxW, boxY + boxH, UiPalette.CYAN)
+		gui.fill(boxX, boxY, boxX + 1, boxY + boxH, UiPalette.CYAN)
+		gui.fill(boxX + boxW - 1, boxY, boxX + boxW, boxY + boxH, UiPalette.CYAN)
 		val pose = gui.pose()
 		pose.pushMatrix()
 		pose.translate((boxX + padX * scale), (boxY + padY * scale))
 		pose.scale(scale, scale)
-		gui.text(font, hint, 0, 0, 0xFFFFFFFF.toInt(), true)
+		gui.text(font, hint, 0, 0, UiPalette.TEXT, true)
 		pose.popMatrix()
 	}
 

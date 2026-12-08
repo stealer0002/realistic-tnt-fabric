@@ -97,6 +97,18 @@
 
 See [docs/README-0.1.4.md](docs/README-0.1.4.md) for the 0.1.4 release notes: ordnance details, recipes, and menu controls.
 
+## 🎯 Arsenal
+
+On the RDS-37, SC 500 and Trocano items the nose colour tells the class at a glance: **red = nuclear**, **orange = thermobaric**, **black = conventional**.
+
+| | Bomb | Class | Yield | Delivery |
+|:---:|---|---|---|---|
+| <img src="src/main/resources/assets/realistic_tnt/textures/gui/moab_thumb.png" width="160" alt="Ivy Mike" /> | **Ivy Mike** (US, 1952) | 🔴 Nuclear | 10.4 Mt, `×0.5` to `×4.0` | C-130, parachute |
+| <img src="src/main/resources/assets/realistic_tnt/textures/gui/rds37_thumb.png" width="160" alt="RDS-37" /> | **RDS-37** (USSR, 1955) | 🔴 Nuclear | 1.6 Mt | Tu-16, parachute, high airburst |
+| <img src="src/main/resources/assets/realistic_tnt/textures/gui/sc500_thumb.png" width="160" alt="Stuka SC 500" /> | **SC 500** (Germany) | ⚫ Conventional | ~220 kg of explosive | Ju 87 dive, up to 90 in formation |
+| <img src="src/main/resources/assets/realistic_tnt/textures/gui/trocano_thumb.png" width="160" alt="Trocano" /> | **Trocano** (Brazil) | 🟠 Thermobaric | ~9.5 t, the only bomb that sets fires | C-130, parachute |
+
+
 ---
 
 ## 🧨 Seven tiers of TNT

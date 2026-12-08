@@ -1,5 +1,9 @@
 {
   "textures": [
-    "realistic_tnt:fallout_ash"
+    "realistic_tnt:fallout_ash",
+    "realistic_tnt:fallout_ash_0",
+    "realistic_tnt:fallout_ash_1",
+    "realistic_tnt:fallout_ash_2",
+    "realistic_tnt:fallout_ash_3"
   ]
 }
