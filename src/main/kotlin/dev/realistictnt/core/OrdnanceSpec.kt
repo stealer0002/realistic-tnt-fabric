@@ -315,11 +315,61 @@ object OrdnanceRegistry {
 		defaultKeyLabel = "K",
 	)
 
+	val CASTLE_BRAVO = OrdnanceEntry(
+		id = "castle_bravo",
+		code = "CASTLE BRAVO",
+		displayName = "Castle Bravo",
+		subtitle = "Thermonuclear · Surface burst",
+		country = "US",
+		countryLabel = "USA",
+		flagTexture = "textures/gui/flag_us.png",
+		cardTexture = "textures/gui/castle_bravo_thumb.png",
+		blockId = "realistic_tnt:castle_bravo",
+		baseYield = OrdnanceSpec.CASTLE_BRAVO_YIELD,
+		minPowerMult = 0.4f,
+		maxPowerMult = 2.0f,
+		detonationMode = DetonationMode.CONTACT,
+		burstHeight = 0.0,
+		opensCrater = true,
+		blastProfile = BlastProfile.STANDARD,
+		deliveryType = DeliveryType.CARGO_DROP,
+		supportsParachute = true,
+		aircraft = AircraftSpec(
+			kind = AircraftKind.MC130_US,
+			modelId = "realistic_tnt:mc130",
+			texturePath = "textures/entity/mc130.png",
+			liveryName = "MC-130 Combat Talon II",
+			engineSoundId = "realistic_tnt:aircraft.drone",
+			enginePitch = 1.0f,
+		),
+		sounds = OrdnanceSounds(
+			engineSoundId = "realistic_tnt:aircraft.drone",
+			enginePitch = 1.0f,
+			warningSirenSoundId = "realistic_tnt:moab.siren",
+			diveSirenSoundId = null,
+			anthemSoundId = "realistic_tnt:anthem.us",
+		),
+		cardSpecs = listOf(
+			CardSpecLine("Type", "Thermonuclear, dry LiD"),
+			CardSpecLine("Device", "SHRIMP (TX-21)"),
+			CardSpecLine("Test", "Operation Castle"),
+			CardSpecLine("Date", "1 Mar 1954"),
+			CardSpecLine("Site", "Bikini Atoll"),
+			CardSpecLine("Real yield", "15 Mt (predicted 6 Mt)"),
+			CardSpecLine("Mass", "~10.7 t"),
+		),
+		contextNote = "Fuel was only ~40% Li-6; the Li-7 thought inert also fused, giving 2.5x the yield. Fallout hit the Daigo Fukuryu Maru crew and Rongelap and Utirik.",
+		warningBadge = true,
+		defaultKeyLabel = "K",
+		shockProfile = OrdnanceSpec.MOAB_SHOCK,
+	)
+
 	val ALL: List<OrdnanceEntry> = listOf(
 		MOAB,
 		RDS37,
 		SC500,
 		TROCANO,
+		CASTLE_BRAVO,
 	)
 
 	val ASSEMBLY_RECIPES: List<AssemblyRecipe> = listOf(
@@ -368,6 +418,18 @@ object OrdnanceRegistry {
 				IngredientSpec("minecraft:iron_block", 2),
 				IngredientSpec("realistic_tnt:tnt_x1000", 1),
 				IngredientSpec("minecraft:redstone_block", 2),
+				IngredientSpec("realistic_tnt:detonator", 1),
+			),
+		),
+		AssemblyRecipe(
+			id = "castle_bravo",
+			outputItemId = "realistic_tnt:castle_bravo",
+			titleKey = "block.realistic_tnt.castle_bravo",
+			summary = "Castle Bravo SHRIMP device · ${BlastMath.formatYield(CASTLE_BRAVO.baseYield)} · Surface burst, heavy fallout",
+			ingredients = listOf(
+				IngredientSpec("minecraft:iron_block", 5),
+				IngredientSpec("realistic_tnt:tnt_x1000", 3),
+				IngredientSpec("minecraft:redstone_block", 4),
 				IngredientSpec("realistic_tnt:detonator", 1),
 			),
 		),
@@ -444,6 +506,9 @@ object OrdnanceSpec {
 	 * Height above the ground where the fuze fires (airburst 1.8 m above the target).
 	 */
 	const val MOAB_BURST_HEIGHT: Double = 1.8
+
+	/** Castle Bravo, 15 Mt (1.5e10 kg of TNT). It was meant to be 6 Mt; unexpected Li-7 fusion gave 2.5x. */
+	const val CASTLE_BRAVO_YIELD: Float = 1.5e10f
 
 	/** Share of the window range where every window breaks (the rest breaks with falling chance to the edge). */
 	const val MOAB_GLASS_SURE_FRACTION: Double = 0.9
