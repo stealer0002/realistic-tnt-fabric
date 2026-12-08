@@ -150,7 +150,7 @@ object StructuralCollapse {
 		var searches = 0
 		while (!q.pos.isEmpty && searches < SEARCHES_PER_TICK && budget.removals < REMOVALS_PER_TICK) {
 			if (q.due.firstLong() > now) break
-			if ((searches and 7) == 0 && System.nanoTime() >= deadlineNs) break
+			if (System.nanoTime() >= deadlineNs) break
 			val key = q.pos.dequeueLong()
 			q.due.dequeueLong()
 			q.queued.remove(key)
