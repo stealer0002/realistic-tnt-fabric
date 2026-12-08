@@ -86,19 +86,21 @@ DARK = [(30, 30, 34), (44, 44, 50), (58, 58, 64), (70, 70, 78)]
 PROP = [(24, 24, 28), (36, 36, 40), (48, 48, 54), (200, 170, 40)]
 RAMPS = {'metal': (METAL_TOP, WHITE), 'glass': (GLASS, GLASS), 'dark': (DARK, DARK), 'prop': (PROP, PROP)}
 
-rng = random.Random(36)
 img = Image.new('RGBA', (TEX, TEX), (0, 0, 0, 0))
 px = img.load()
 
 def fill(x0, y0, w, h, ramp, panel=True, shade=1):
+    """Flat panels with recessed seams: each 12x10 panel gets one shade (clusters, no per-pixel speckle),
+    seams one step darker, and a lit top-left edge on every panel."""
     for yy in range(h):
         for xx in range(w):
-            n = rng.random()
-            idx = 1 + shade if n > 0.55 else shade
-            idx = max(0, min(3, idx))
-            if panel and (xx % 12 == 0 or yy % 10 == 0):
-                idx = max(0, idx - 1)
-            px[x0 + xx, y0 + yy] = ramp[idx] + (255,)
+            idx = shade
+            if panel:
+                cell = ((x0 + xx) // 12 * 7 + (y0 + yy) // 10 * 3) % 5
+                if cell == 0: idx += 1          # the odd lighter skin panel
+                if xx % 12 == 0 or yy % 10 == 0: idx -= 1
+                elif xx % 12 == 1 or yy % 10 == 1: idx += 1
+            px[x0 + xx, y0 + yy] = ramp[max(0, min(3, idx))] + (255,)
 
 for i, (name, *_r, kind) in enumerate(parts):
     w, h, d, fw, fh = sz(*parts[i][4:7])
@@ -126,6 +128,48 @@ def mark(name, color, frac0, frac1):
                 px[side_u + xx, v + d + yy] = color + (255,)
 mark('fin3', (178, 34, 34), 0.3, 0.6)
 mark('fin2', (178, 34, 34), 0.3, 0.6)
+
+# USAF star-and-bar: blue disc, white star, white bars with a red stripe (1947+ pattern).
+BLUE, WHITE_I, RED_I = (20, 40, 110), (236, 236, 236), (178, 34, 34)
+import math
+def insignia(cx, cy, r):
+    bar_w, bar_h = r, max(3, r * 2 // 3)
+    for yy in range(-bar_h // 2, bar_h - bar_h // 2):
+        for xx in range(-r - bar_w, r + bar_w + 1):
+            if abs(xx) > r - 1:
+                red = abs(yy) <= max(0, bar_h // 6)
+                c = (BLUE if abs(yy) == bar_h // 2 else (RED_I if red else WHITE_I))
+                px[cx + xx, cy + yy] = c + (255,)
+    star = [(math.cos(math.radians(-90 + k * 36)) * (r - 1 if k % 2 == 0 else (r - 1) * 0.4),
+             math.sin(math.radians(-90 + k * 36)) * (r - 1 if k % 2 == 0 else (r - 1) * 0.4)) for k in range(10)]
+    def inside_star(x, y):
+        c = False
+        for k in range(10):
+            (x1, y1), (x2, y2) = star[k], star[(k + 1) % 10]
+            if (y1 > y) != (y2 > y) and x < (x2 - x1) * (y - y1) / (y2 - y1) + x1: c = not c
+        return c
+    for yy in range(-r, r + 1):
+        for xx in range(-r, r + 1):
+            if xx * xx + yy * yy <= r * r:
+                px[cx + xx, cy + yy] = (WHITE_I if inside_star(xx + .5, yy + .5) else BLUE) + (255,)
+
+def face(name, which):
+    i = [p[0] for p in parts].index(name)
+    w, h, d, fw, fh = sz(*parts[i][4:7])
+    u, v = uv[i]
+    return {'top': (u + d, v, w, d), 'bottom': (u + d + w, v, w, d),
+            'side_a': (u, v + d, d, h), 'side_b': (u + d + w, v + d, d, h)}[which]
+
+# wings: top of the left outer wing, underside of the right outer wing (USAF convention)
+for name, which in (('w6_l', 'top'), ('w6_r', 'bottom')):
+    fx, fy, fw_, fh_ = face(name, which)
+    r = max(3, min(fw_, fh_) // 5)
+    insignia(fx + fw_ // 2, fy + fh_ // 2, r)
+# fuselage sides, aft of the wing
+for which in ('side_a', 'side_b'):
+    fx, fy, fw_, fh_ = face('f_mid', which)
+    r = max(3, fh_ // 2 - 1)
+    insignia(fx + fw_ // 4 if which == 'side_a' else fx + fw_ * 3 // 4, fy + fh_ // 2, r)
 
 img.save(sys.argv[1] if len(sys.argv) > 1 else OUT)
 for i, (name, x0, y0, z0, w, h, d, kind) in enumerate(parts):
