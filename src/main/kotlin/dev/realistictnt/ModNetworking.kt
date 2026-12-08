@@ -722,7 +722,7 @@ object ModNetworking {
 		}
 	}
 
-	private fun resolveRemoteStack(player: ServerPlayer, offHand: Boolean): ItemStack? {
+	internal fun resolveRemoteStack(player: ServerPlayer, offHand: Boolean): ItemStack? {
 		val primaryHand = if (offHand) InteractionHand.OFF_HAND else InteractionHand.MAIN_HAND
 		val primary = player.getItemInHand(primaryHand)
 		if (primary.`is`(ModContent.TACTICAL_REMOTE)) return primary

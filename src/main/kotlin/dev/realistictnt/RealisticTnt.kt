@@ -27,8 +27,10 @@ object RealisticTnt : ModInitializer {
 		ModAttachments.init()
 		ModContent.init()
 		ModSoundEvents.init()
+		RadiationEffects.init()
 		ModNetworking.init()
 		FalloutNetworking.init()
+		LodMap.init()
 		FuseController.initTicketType()
 
 		CommandRegistrationCallback.EVENT.register { dispatcher, _, _ ->
@@ -104,6 +106,7 @@ object RealisticTnt : ModInitializer {
 		}
 		ServerLifecycleEvents.SERVER_STOPPING.register { server ->
 			CinematicSessions.onServerStopping()
+			LodMap.onServerStopping()
 			StrikeChunkHolds.onServerStopping()
 			FuseController.onServerStopping()
 			BlastEngine.onServerStopping()

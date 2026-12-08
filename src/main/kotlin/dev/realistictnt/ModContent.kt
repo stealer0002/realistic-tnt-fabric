@@ -55,6 +55,24 @@ object ModContent {
 		GeigerCounterItem(Item.Properties().setId(key).stacksTo(1))
 	}
 
+	val DOSIMETER: Item = registerItem("dosimeter") { key ->
+		DosimeterItem(Item.Properties().setId(key).stacksTo(1))
+	}
+
+	val POTASSIUM_IODIDE: Item = registerItem("potassium_iodide") { key ->
+		RadiationPillItem(
+			Item.Properties().setId(key).stacksTo(16), "potassium_iodide",
+			{ ModAttachments.IODINE_UNTIL }, dev.realistictnt.core.RadiationMath.IODINE_TICKS,
+		)
+	}
+
+	val PRUSSIAN_BLUE: Item = registerItem("prussian_blue") { key ->
+		RadiationPillItem(
+			Item.Properties().setId(key).stacksTo(16), "prussian_blue",
+			{ ModAttachments.PRUSSIAN_UNTIL }, dev.realistictnt.core.RadiationMath.PRUSSIAN_TICKS,
+		)
+	}
+
 	val MOAB: MoabBlock = registerBlock("moab") { key ->
 		MoabBlock(
 			BlockBehaviour.Properties.of()
@@ -231,6 +249,9 @@ object ModContent {
 				output.accept(DETONATOR)
 				output.accept(TACTICAL_REMOTE)
 				output.accept(GEIGER_COUNTER)
+				output.accept(DOSIMETER)
+				output.accept(POTASSIUM_IODIDE)
+				output.accept(PRUSSIAN_BLUE)
 				output.accept(MOAB)
 				output.accept(RDS37)
 				output.accept(SC500)
@@ -267,7 +288,7 @@ object ModContent {
 		Registry.register(
 			BuiltInRegistries.ITEM,
 			itemKey,
-			BlockItem(block, itemProps)
+			ValuedTntItem(block, worth, itemProps)
 		)
 		return block
 	}

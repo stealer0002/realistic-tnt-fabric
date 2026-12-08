@@ -6,6 +6,7 @@ import dev.realistictnt.client.ClientPerfProfiler
 import dev.realistictnt.client.FalloutMapClient
 import dev.realistictnt.core.FalloutMath
 import dev.realistictnt.core.ExploredMapCache
+import dev.realistictnt.core.LodMath
 import dev.realistictnt.core.StrikePreview
 import net.minecraft.client.Minecraft
 import net.minecraft.client.renderer.texture.DynamicTexture
@@ -42,6 +43,7 @@ class StrikeMapView(var centerX: Double, var centerZ: Double) {
 	private var drawnRevision = -1L
 	private var drawnTick = 0L
 	private var drawnFallout = -1L
+	private var drawnLod = -1L
 
 	val blocksPerTexel: Int get() = ZOOMS[zoom]
 
@@ -212,7 +214,8 @@ class StrikeMapView(var centerX: Double, var centerZ: Double) {
 	private fun redraw(tick: Long) {
 		val cache = ExploredMap.cache
 		val viewChanged = centerX != drawnCenterX || centerZ != drawnCenterZ || zoom != drawnZoom ||
-			cache !== drawnCacheRef || texture == null || FalloutMapClient.revision != drawnFallout
+			cache !== drawnCacheRef || texture == null || FalloutMapClient.revision != drawnFallout ||
+			LodMapClient.revision != drawnLod
 		val dataChanged = cache.revision != drawnRevision && tick - drawnTick >= 10
 		if (!viewChanged && !dataChanged) return
 		val tex = texture()
@@ -221,13 +224,19 @@ class StrikeMapView(var centerX: Double, var centerZ: Double) {
 		val minX = floor(centerX - TEX / 2.0 * bpt).toInt()
 		val minZ = floor(centerZ - TEX / 2.0 * bpt).toInt()
 		val fallout = FalloutMapClient.rates.isNotEmpty()
+		val lodStep = LodMath.stepFor(bpt)
 		for (ty in 0 until TEX) {
 			for (tx in 0 until TEX) {
 				val wx = minX + tx * bpt + bpt / 2
 				val wz = minZ + ty * bpt + bpt / 2
 				val packed = cache.colorAt(wx, wz).toInt() and 0xFF
-				val argb = if (packed == 0) UNEXPLORED else MapColor.getColorFromPackedId(packed)
-				var out = if (argb == 0) UNEXPLORED else argb
+				var out = if (packed == 0) UNEXPLORED else MapColor.getColorFromPackedId(packed)
+				if (packed == 0) {
+					// Unexplored: the generator's estimate, dimmed so the seen terrain still stands out.
+					val lod = LodMapClient.colorAt(wx, wz, lodStep)
+					if (lod != 0) out = blend(MapColor.getColorFromPackedId(lod), LOD_DIM)
+				}
+				if (out == 0) out = UNEXPLORED
 				if (fallout) {
 					val tint = FalloutMapClient.tint(FalloutMath.band(FalloutMapClient.rateAt(wx, wz).toDouble()))
 					if (tint != 0) out = blend(out, tint)
@@ -244,6 +253,7 @@ class StrikeMapView(var centerX: Double, var centerZ: Double) {
 		drawnRevision = cache.revision
 		drawnTick = tick
 		drawnFallout = FalloutMapClient.revision
+		drawnLod = LodMapClient.revision
 	}
 
 	companion object {
@@ -253,8 +263,8 @@ class StrikeMapView(var centerX: Double, var centerZ: Double) {
 		/** Panel pixels per side of the drawn map. */
 		const val SIZE_PX = 200
 
-		/** Blocks per texel at each zoom step: the widest view is 8 km across. */
-		val ZOOMS = intArrayOf(1, 2, 4, 8, 16, 32, 64)
+		/** Blocks per texel at each zoom step: the widest view is 16 km across. */
+		val ZOOMS = intArrayOf(1, 2, 4, 8, 16, 32, 64, 128)
 
 		private const val DRAG_PX = 3f
 		private val PUFF_COLOR = 0xFFC060FF.toInt()
@@ -281,6 +291,7 @@ class StrikeMapView(var centerX: Double, var centerZ: Double) {
 			return (0xFF shl 24) or (ch(16) shl 16) or (ch(8) shl 8) or ch(0)
 		}
 		private val UNEXPLORED = 0xFF0B1118.toInt()
+		private val LOD_DIM = 0x600B1118
 		private val TEXTURE_ID: Identifier = Identifier.fromNamespaceAndPath(RealisticTnt.MOD_ID, "dynamic/notebook_map")
 		private var texture: DynamicTexture? = null
 

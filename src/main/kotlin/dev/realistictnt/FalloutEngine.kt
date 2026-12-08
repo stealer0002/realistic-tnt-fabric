@@ -2,6 +2,7 @@ package dev.realistictnt
 
 import dev.realistictnt.core.BlastConfig
 import dev.realistictnt.core.FalloutMath
+import dev.realistictnt.core.RadiationMath
 import dev.realistictnt.core.Wind
 import dev.realistictnt.core.WindMath
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking
@@ -78,11 +79,23 @@ object FalloutEngine {
 			val outdoor = data?.field?.rateAt(player.x, player.z, now) ?: 0.0
 			val rate = outdoor * shielding(level, player)
 			if (doseTick) {
-				expose(player, rate, sickness)
+				val age = data?.field?.youngestAge(now) ?: Long.MAX_VALUE
+				expose(player, rate * RadiationMath.iodineFactor(iodineActive(player, now), age), sickness)
 			}
 			if (statusTick) {
 				val (rain, ash) = data?.field?.precipitationAt(player.x, player.z) ?: (0.0 to 0.0)
 				val w = wind(level)
+				var clean = -1
+				var hot = -1
+				if (holdsGeiger && data != null && outdoor > 0.0) {
+					val samples = DoubleArray(8) { i ->
+						val (dx, dz) = RadiationMath.offset(i, RadiationMath.PROBE_DISTANCE)
+						data.field.rateAt(player.x + dx, player.z + dz, now)
+					}
+					val dirs = RadiationMath.directions(outdoor, samples)
+					clean = dirs.first
+					hot = dirs.second
+				}
 				ServerPlayNetworking.send(
 					player,
 					FalloutStatusPayload(
@@ -93,10 +106,29 @@ object FalloutEngine {
 						ash.toFloat(),
 						w.headingDeg().toFloat(),
 						w.speed.toFloat(),
+						clean,
+						hot,
+						ticksLeft(player.getAttached(ModAttachments.IODINE_UNTIL), now),
+						ticksLeft(player.getAttached(ModAttachments.PRUSSIAN_UNTIL), now),
 					),
 				)
 			}
 		}
+	}
+
+	private fun ticksLeft(until: Long?, now: Long): Int =
+		if (until == null || until <= now) 0 else (until - now).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+
+	fun iodineActive(player: ServerPlayer, now: Long): Boolean = (player.getAttached(ModAttachments.IODINE_UNTIL) ?: 0L) > now
+
+	fun prussianActive(player: ServerPlayer, now: Long): Boolean = (player.getAttached(ModAttachments.PRUSSIAN_UNTIL) ?: 0L) > now
+
+	private fun repairPerDoseTick(player: ServerPlayer): Double =
+		FalloutMath.REPAIR_SV_PER_TICK * DOSE_TICKS * RadiationMath.repairFactor(prussianActive(player, player.level().gameTime))
+
+	/** Takes a pill: [attachment] runs until now + [ticks] (a second pill only tops it up, it does not stack). */
+	fun takePill(player: ServerPlayer, attachment: net.fabricmc.fabric.api.attachment.v1.AttachmentType<Long>, ticks: Long) {
+		player.setAttached(attachment, player.level().gameTime + ticks)
 	}
 
 	private fun holdsGeiger(player: ServerPlayer): Boolean =
@@ -120,7 +152,7 @@ object FalloutEngine {
 
 	private fun repair(player: ServerPlayer) {
 		val d = dose(player)
-		if (d > 0.0) setDose(player, d - FalloutMath.REPAIR_SV_PER_TICK * DOSE_TICKS)
+		if (d > 0.0) setDose(player, d - repairPerDoseTick(player))
 	}
 
 	private fun expose(player: ServerPlayer, rate: Double, sickness: Boolean) {
@@ -129,33 +161,23 @@ object FalloutEngine {
 			return
 		}
 		val gained = FalloutMath.doseOver(rate, DOSE_TICKS)
-		val d = (dose(player) + gained - FalloutMath.REPAIR_SV_PER_TICK * DOSE_TICKS).coerceAtLeast(0.0)
+		val d = (dose(player) + gained - repairPerDoseTick(player)).coerceAtLeast(0.0)
 		setDose(player, d)
+		if (gained > 0.0) DosimeterItem.record(player, gained)
 		if (sickness) applySickness(player, d)
 	}
 
 	/**
-	 * Acute radiation syndrome by stage: nausea from ~0.4 Sv, then weakness and hunger, then the
-	 * gut and blood stages (poison), and past ~8 Sv the body gives out (wither).
+	 * Acute radiation syndrome by stage, as the mod's own [RadiationEffects.RADIATION_SICKNESS] (level I to V)
+	 * plus waves of vanilla nausea for the vomiting. Refreshed every second while the dose stays high.
 	 */
 	private fun applySickness(player: ServerPlayer, doseSv: Double) {
 		val stage = FalloutMath.sicknessStage(doseSv)
 		if (stage <= 0) return
-		val rng = player.random
-		fun give(effect: net.minecraft.core.Holder<net.minecraft.world.effect.MobEffect>, ticks: Int, amp: Int) {
-			player.addEffect(MobEffectInstance(effect, ticks, amp, false, false, true))
+		player.addEffect(MobEffectInstance(RadiationEffects.RADIATION_SICKNESS, 100, stage - 1, false, true, true))
+		if (player.random.nextInt(if (stage >= 3) 8 else 25) == 0) {
+			player.addEffect(MobEffectInstance(MobEffects.NAUSEA, 140, 0, false, false, false))
 		}
-		if (rng.nextInt(if (stage >= 3) 6 else 20) == 0) give(MobEffects.NAUSEA, 160, 0)
-		if (stage >= 2) {
-			give(MobEffects.HUNGER, 60, if (stage >= 4) 1 else 0)
-			give(MobEffects.WEAKNESS, 60, if (stage >= 3) 1 else 0)
-		}
-		if (stage >= 3) {
-			give(MobEffects.SLOWNESS, 60, 0)
-			give(MobEffects.MINING_FATIGUE, 60, 0)
-		}
-		if (stage >= 4 && rng.nextInt(15) == 0) give(MobEffects.POISON, 80, 0)
-		if (stage >= 5) give(MobEffects.WITHER, 60, if (doseSv >= 12.0) 1 else 0)
 	}
 
 	/** Answers a notebook map request: the hot chunks around ([x], [z]) and the puffs still in the air. */

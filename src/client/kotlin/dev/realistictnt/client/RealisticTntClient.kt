@@ -58,6 +58,7 @@ object RealisticTntClient : ClientModInitializer {
 		RangeSelectItemModelProperties.ID_MAPPER.put(DetonatorDangerProperty.ID, DetonatorDangerProperty.MAP_CODEC)
 		HudElementRegistry.attachElementAfter(VanillaHudElements.HOTBAR, DetonatorHud.ID, DetonatorHud)
 		HudElementRegistry.attachElementAfter(VanillaHudElements.HOTBAR, GeigerHud.ID, GeigerHud)
+		HudElementRegistry.attachElementBefore(VanillaHudElements.HOTBAR, RadiationOverlay.ID, RadiationOverlay)
 		EntityRendererRegistry.register(ModContent.MOAB_ENTITY, ::MoabRenderer)
 		EntityRendererRegistry.register(ModContent.MOAB_CRADLE_ENTITY, ::MoabCradleRenderer)
 		EntityRendererRegistry.register(ModContent.CARGO_PLANE_ENTITY, ::CargoPlaneRenderer)
@@ -157,6 +158,9 @@ object RealisticTntClient : ClientModInitializer {
 		ClientPlayNetworking.registerGlobalReceiver(FalloutMapPayload.TYPE) { payload, context ->
 			context.client().execute { FalloutMapClient.onPayload(payload) }
 		}
+		ClientPlayNetworking.registerGlobalReceiver(dev.realistictnt.LodTilePayload.TYPE) { payload, context ->
+			context.client().execute { dev.realistictnt.client.holo.LodMapClient.onPayload(payload) }
+		}
 		LevelRenderEvents.COLLECT_SUBMITS.register { ctx ->
 			HoloPanelRenderer.onCollectSubmits(ctx)
 		}
@@ -189,6 +193,7 @@ object RealisticTntClient : ClientModInitializer {
 			ExploredMap.disconnect()
 			TacticalRemotePanel.clearTargets()
 			dev.realistictnt.client.holo.StrikeLog.clear()
+			dev.realistictnt.client.holo.LodMapClient.clear()
 			HoloPanelController.close()
 			ClientBlastManager.clear()
 			NuclearWinterClient.clear()

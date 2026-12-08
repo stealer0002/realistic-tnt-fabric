@@ -20,6 +20,14 @@ data class FalloutStatusPayload(
 	val ash: Float,
 	val windHeading: Float,
 	val windSpeed: Float,
+	/** Compass index (0 = N .. 7 = NW) toward cleaner ground, -1 when flat or no Geiger held. */
+	val cleanDir: Int = -1,
+	/** Compass index toward hotter ground, -1 when flat. */
+	val hotDir: Int = -1,
+	/** Ticks left on potassium iodide, 0 when none. */
+	val iodineTicks: Int = 0,
+	/** Ticks left on Prussian blue, 0 when none. */
+	val prussianTicks: Int = 0,
 ) : CustomPacketPayload {
 	override fun type(): CustomPacketPayload.Type<FalloutStatusPayload> = TYPE
 
@@ -36,11 +44,17 @@ data class FalloutStatusPayload(
 				buf.writeFloat(p.ash)
 				buf.writeFloat(p.windHeading)
 				buf.writeFloat(p.windSpeed)
+				buf.writeByte(p.cleanDir)
+				buf.writeByte(p.hotDir)
+				buf.writeVarInt(p.iodineTicks.coerceAtLeast(0))
+				buf.writeVarInt(p.prussianTicks.coerceAtLeast(0))
 			},
 			{ buf ->
 				FalloutStatusPayload(
 					buf.readFloat(), buf.readFloat(), buf.readFloat(), buf.readFloat(),
 					buf.readFloat(), buf.readFloat(), buf.readFloat(),
+					buf.readByte().toInt().coerceIn(-1, 7), buf.readByte().toInt().coerceIn(-1, 7),
+					buf.readVarInt(), buf.readVarInt(),
 				)
 			},
 		)
