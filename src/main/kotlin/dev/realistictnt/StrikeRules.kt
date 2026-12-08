@@ -20,7 +20,7 @@ object StrikeRules {
 
 	fun mayTarget(player: ServerPlayer): Boolean {
 		if (isHost(player) || !BlastConfig.get().strikeOpsOnly) return true
-		return Commands.hasPermission(Commands.LEVEL_GAMEMASTERS).test(player.createCommandSourceStack())
+		return Commands.hasPermission<net.minecraft.commands.CommandSourceStack>(Commands.LEVEL_GAMEMASTERS).test(player.createCommandSourceStack())
 	}
 
 	/** Checks the rules and tells the player why a strike is refused. Records the strike when it passes. */
