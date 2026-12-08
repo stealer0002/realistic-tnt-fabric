@@ -506,6 +506,9 @@ vec4 tnt_ring(vec3 dir, float max_dist, TntBlast b, float jitter, bool nearHalf)
     float radius = r0 + b.s * 2.0 * drift;
     float width = b.s * (0.13 + 0.1 * drift);
     float fade = smoothstep(0.0, 0.4, since) * tnt_fall(0.25, 1.0, since / (7.0 * slow)) * (1.0 - 0.6 * drift) * strength;
+    // Claude M32: the front stops moving once the server is done (and a lingering cloud keeps it frozen past
+    // the range), so "since" alone would hold the ring forever. The ring also evaporates on the blast's age.
+    fade *= tnt_fall(7.0 * slow, 10.0 * slow, b.age);
     if (fade < 0.01) {
         return vec4(0.0);
     }
