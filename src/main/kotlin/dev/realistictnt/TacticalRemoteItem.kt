@@ -189,6 +189,8 @@ class TacticalRemoteItem(properties: Properties) : Item(properties) {
 			val target = Vec3(bx + 0.5, level.getHeight(Heightmap.Types.MOTION_BLOCKING, bx, bz).toDouble(), bz + 0.5)
 
 			val entry = state.selectedEntry()
+			val bombs = if (entry.deliveryType == DeliveryType.DIVE) StrikeFormation.sanitize(state.formation) else 1
+			if (!StrikeRules.hasBombs(player, entry.blockId, entry.displayName, bombs)) return false
 			// Where the aircraft starts, so its path to the target can be held loaded.
 			var pathX = target.x
 			var pathZ = target.z
@@ -345,6 +347,7 @@ class TacticalRemoteItem(properties: Properties) : Item(properties) {
 			}
 			if (flying.isEmpty()) return false
 			StrikeRules.noteStrike(player)
+			StrikeRules.takeBombs(player, entry.blockId, bombs)
 			// Keep the bomb's path and the blast area ticking until the blast is over (HOLD_CHUNKS sized).
 			var diveStartX = pathX
 			var diveStartZ = pathZ
