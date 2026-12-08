@@ -1,6 +1,6 @@
 {
   "type": "minecraft:crafting_shaped",
-  "category": "tools",
+  "category": "equipment",
   "key": {
     "G": "minecraft:gold_ingot",
     "C": "minecraft:copper_ingot",
