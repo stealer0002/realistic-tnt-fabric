@@ -50,7 +50,7 @@ Every bomb can be placed as a block and lit, with redstone, Flint and Steel, a F
 
 ### Trocano
 
-* **Bomb:** the Brazilian large-blast (thermobaric-type) bomb, about 9.5 t.
+* **Bomb:** the Brazilian large-blast bomb built by IAE/DCTA (2004-2011). Its real mass and fill were never published, so the ~9.5 t yield here is an estimate. The fires are a game choice, not an official "thermobaric" spec.
 * **Delivery:** an Air Force C-130 drops it on a parachute.
 * **Burst:** it fires 1.8 m above the ground. It pulls air back toward the centre after the blast.
 * **Fire:** it is the **only bomb that sets fires**. Its crater is smaller than the Stuka's.

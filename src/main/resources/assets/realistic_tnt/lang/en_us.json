@@ -76,7 +76,7 @@
   "realistic_tnt.config.scorch": "Scorching",
   "realistic_tnt.config.scorch.tip": "Blasts cook the ground into blackstone, glass and coarse dirt.",
   "realistic_tnt.config.fire": "Fires",
-  "realistic_tnt.config.fire.tip": "Secondary fires (thermobaric blasts such as the Trocano only).",
+  "realistic_tnt.config.fire.tip": "Secondary fires (Trocano only).",
   "realistic_tnt.config.tsunami": "Tsunamis",
   "realistic_tnt.config.tsunami.tip": "Blasts in or near deep water make real waves.",
   "realistic_tnt.config.tsunami_flood": "Flooding",

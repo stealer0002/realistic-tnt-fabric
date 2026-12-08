@@ -76,7 +76,7 @@
   "realistic_tnt.config.scorch": "Chão queimado",
   "realistic_tnt.config.scorch.tip": "Explosões queimam o chão em blackstone, vidro e terra grossa.",
   "realistic_tnt.config.fire": "Incêndios",
-  "realistic_tnt.config.fire.tip": "Incêndios secundários (só explosões termobáricas, como o Trocano).",
+  "realistic_tnt.config.fire.tip": "Incêndios secundários (só o Trocano).",
   "realistic_tnt.config.tsunami": "Tsunamis",
   "realistic_tnt.config.tsunami.tip": "Explosões na água ou perto de água funda criam ondas de verdade.",
   "realistic_tnt.config.tsunami_flood": "Enchente",

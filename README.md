@@ -38,7 +38,7 @@
 <td width="50%" valign="top">
 
 ### 🕳️ Progressive craters
-- **Multi-stage destruction:** crater carving, raised rims, wall slumping, surface lift and flying debris. The shockwave flattens plants, leaves and glass, throws wood and dirt and knocks buildings down. Only thermobaric blasts (Trocano) leave secondary fires.
+- **Multi-stage destruction:** crater carving, raised rims, wall slumping, surface lift and flying debris. The shockwave flattens plants, leaves and glass, throws wood and dirt and knocks buildings down. Only the Trocano leaves secondary fires (its in-game blast uses a thermobaric-style profile; the real bomb's fill was never published).
 - **Shattered windows:** glass and panes break as the shockwave sweeps past, all the way to the end of its reach, with a natural falloff near the edge. Cities feel the blast.
 - **Thermal scorching:** blasts cook the ground into `blackstone`, `glass` and `coarse_dirt`.
 - **Deferred megablasts:** chunks that were unloaded during a huge blast get their crater, rim, scorch (and Trocano fires) when they load later, even after a server restart.
@@ -99,14 +99,14 @@ See [docs/README-0.1.4.md](docs/README-0.1.4.md) for the 0.1.4 release notes: or
 
 ## 🎯 Arsenal
 
-On the RDS-37, SC 500 and Trocano items the nose colour tells the class at a glance: **red = nuclear**, **orange = thermobaric**, **black = conventional**.
+On the RDS-37, SC 500 and Trocano items the nose colour tells the class at a glance: **red = nuclear**, **orange = large blast with fires**, **black = conventional**.
 
 | | Bomb | Class | Yield | Delivery |
 |:---:|---|---|---|---|
 | <img src="src/main/resources/assets/realistic_tnt/textures/gui/moab_thumb.png" width="160" alt="Ivy Mike" /> | **Ivy Mike** (US, 1952) | 🔴 Nuclear | 10.4 Mt, `×0.5` to `×4.0` | C-130, parachute |
 | <img src="src/main/resources/assets/realistic_tnt/textures/gui/rds37_thumb.png" width="160" alt="RDS-37" /> | **RDS-37** (USSR, 1955) | 🔴 Nuclear | 1.6 Mt | Tu-16, parachute, high airburst |
 | <img src="src/main/resources/assets/realistic_tnt/textures/gui/sc500_thumb.png" width="160" alt="Stuka SC 500" /> | **SC 500** (Germany) | ⚫ Conventional | ~220 kg of explosive | Ju 87 dive, up to 90 in formation |
-| <img src="src/main/resources/assets/realistic_tnt/textures/gui/trocano_thumb.png" width="160" alt="Trocano" /> | **Trocano** (Brazil) | 🟠 Thermobaric | ~9.5 t, the only bomb that sets fires | C-130, parachute |
+| <img src="src/main/resources/assets/realistic_tnt/textures/gui/trocano_thumb.png" width="160" alt="Trocano" /> | **Trocano** (Brazil) | 🟠 Large blast | ~9.5 t (estimate, official data is restricted), the only bomb that sets fires | C-130, parachute |
 
 
 ---
@@ -194,7 +194,7 @@ Everything lives in `config/realistic_tnt.conf` as `KEY = value` lines. The file
 | `LIFT_THROWS` | `20` | Max lifted blocks launched as flying debris |
 | `MAX_THROW_SPEED` | `1.6` | Speed cap for thrown blocks |
 | `MAX_FALLING` | `1024` | Cap on falling-block entities |
-| `SCORCH` / `FIRE` | `true` | Thermal scorching / secondary fires (thermobaric blasts such as the Trocano only) |
+| `SCORCH` / `FIRE` | `true` | Thermal scorching / secondary fires (only the Trocano, which uses the thermobaric-style blast profile) |
 | `KNOCKBACK` | `1.35` | Knockback multiplier |
 | `TSUNAMI` | `true` | Water blasts create tsunamis |
 | `TSUNAMI_MIN_YIELD` | `10` | Smallest blast that makes a wave |
