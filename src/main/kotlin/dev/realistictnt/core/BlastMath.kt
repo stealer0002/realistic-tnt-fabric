@@ -373,10 +373,12 @@ object BlastMath {
 	/**
 	 * Uncapped crater scale (CRATER * cbrt(Y)) the tsunami uses for its water sampling ring and wave
 	 * start radius, so the wave geometry stays as in 0.1.3 even above the CRATER_MAX_RADIUS cap.
+	 * Capped at 512 (the largest crater cap): a megaton nuke put the ring at ~11 km, 1.6 M columns rebuilt
+	 * per ring step, which froze the server for minutes after a Castle Bravo or Ivy Mike near water.
 	 */
 	fun legacyTsunamiCraterRadius(yieldTnt: Float): Double {
 		if (yieldTnt <= 0.0f) return 0.0
-		return BlastConstants.CRATER * cbrt(yieldTnt.toDouble())
+		return min(BlastConstants.CRATER * cbrt(yieldTnt.toDouble()), 512.0)
 	}
 
 	fun rimReach(

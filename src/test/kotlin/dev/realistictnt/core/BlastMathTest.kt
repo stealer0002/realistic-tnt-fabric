@@ -680,6 +680,8 @@ class BlastMathTest {
 			assertEquals(4.5 * kotlin.math.cbrt(y.toDouble()), BlastMath.legacyTsunamiCraterRadius(y), 1e-9)
 		}
 		assertEquals(45.0, BlastMath.legacyTsunamiCraterRadius(1000.0f), 1e-9)
+		// Megaton nukes are capped, or the wave ring sits ~11 km out and stalls the server.
+		assertEquals(512.0, BlastMath.legacyTsunamiCraterRadius(1.5e10f), 1e-9)
 		// The client's absolute visual cap is VISUAL_MAX_RADIUS 4000 converted to a shock size.
 		assertEquals(4000.0f / BlastMath.SHOCK_RANGE_FACTOR, BlastMath.absoluteMaxVisualSize(), 1e-4f)
 	}
