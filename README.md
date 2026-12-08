@@ -99,6 +99,8 @@ See [docs/README-0.1.4.md](docs/README-0.1.4.md) for the 0.1.4 release notes: or
 
 ## 🎯 Arsenal
 
+<p align="center"><img src="docs/media/arsenal_gallery.png" alt="The arsenal: seven historical bombs, nose colour = class" width="100%" /></p>
+
 On the RDS-37, Mk 16, Castle Bravo, MOAB, SC 500 and Trocano items the nose colour tells the class at a glance: **red = nuclear**, **orange = large blast with fires**, **black = conventional**.
 
 | | Bomb | Class | Yield | Delivery |
@@ -111,6 +113,12 @@ On the RDS-37, Mk 16, Castle Bravo, MOAB, SC 500 and Trocano items the nose colo
 | <img src="src/main/resources/assets/realistic_tnt/textures/gui/gbu43_thumb.png" width="160" alt="GBU-43/B MOAB" /> | **GBU-43/B MOAB** (US, 2017) | ⚫ Conventional | ~8.5 t of H6 (~11 t TNT, est.) | MC-130 extraction, GPS-guided freefall |
 | <img src="src/main/resources/assets/realistic_tnt/textures/gui/mk16_thumb.png" width="160" alt="Mk 16" /> | **Mk 16 / EC-16** (US, 1954) | 🔴 Nuclear | 7 Mt (design 6-8 Mt, est.), the weaponized Ivy Mike | B-36, parachute, high airburst |
 
+
+---
+
+## ☢️ Nuclear winter & fallout
+
+After a big blast the fallout drifts downwind as a radioactive plume, with black rain and ash, and chunks it crosses stay hot: carry a Geiger counter, and watch the mobs that survive a heavy dose mutate. If enough burns, the soot closes the sky for days: a near-black ceiling with a rust horizon, sooty snow, dry lightning behind the clouds, and a cold that kills anyone caught outside. See [docs/README-0.1.4.1.md](docs/README-0.1.4.1.md) for everything new in 0.1.4.1.
 
 ---
 
