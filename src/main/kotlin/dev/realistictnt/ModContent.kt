@@ -282,6 +282,13 @@ object ModContent {
 		FabricParticleTypes.simple()
 	)
 
+	/** Snow greyed by soot, falling through a nuclear winter. Client-side only. */
+	val SOOTY_SNOW_PARTICLE: SimpleParticleType = Registry.register(
+		BuiltInRegistries.PARTICLE_TYPE,
+		id("sooty_snow"),
+		FabricParticleTypes.simple()
+	)
+
 	/** Soft white puff left behind the MC-130 engines and wingtips. Client-side only. */
 	val CONTRAIL_PARTICLE: SimpleParticleType = Registry.register(
 		BuiltInRegistries.PARTICLE_TYPE,

@@ -1178,28 +1178,44 @@ void main() {
     }
 
     if (winter > 0.001) {
-        // Claude M32: nuclear winter. Soot hides the sky behind a low, near-black ceiling (the sun is only a dull
-        // smear through it), the land loses its colour and light, and a cold grey murk swallows everything past a
-        // few dozen blocks. The look ramps in fast (sqrt), so even a moderate winter feels oppressive.
+        // Nuclear winter, "Metro surface" look. Soot hangs as a low layered ceiling, near-black overhead with a
+        // sickly rust glow along the horizon where the last light leaks in. The land is drained of colour and
+        // split-toned: cold blue-grey shadows, dirty sepia lights. A brown murk in the horizon's colour swallows
+        // the distance and pools in low ground, the frame darkens at the edges and a fine grain sits over it.
+        // Inputs: WinterParams.x = intensity, WinterParams.y = sunlight let through. The look ramps in fast (sqrt).
         float w = sqrt(winter);
         float wday = tnt_daylight();
-        vec3 ash = vec3(0.17, 0.165, 0.16) * (0.12 + 0.88 * wday);
-        vec3 murk = vec3(0.13, 0.135, 0.14) * (0.10 + 0.90 * wday);
+        float lit = (0.12 + 0.88 * wday) * mix(1.0, 0.55 + 0.45 * WinterParams.y, w);
+        vec3 zenith = vec3(0.040, 0.038, 0.037) * lit;
+        vec3 horizonGlow = vec3(0.30, 0.215, 0.15) * lit;
+        vec3 murk = vec3(0.155, 0.135, 0.115) * lit;
         float luma = dot(colour, vec3(0.2126, 0.7152, 0.0722));
         if (!ground) {
-            vec3 sunDirW = normalize(SunDirAndDetail.xyz + vec3(0.0, 0.001, 0.0));
-            float sunGlow = pow(max(dot(dir, sunDirW), 0.0), 40.0) * wday;
-            // Darker towards the zenith: the ceiling hangs low and heavy over the horizon.
             float up = clamp(dir.y, 0.0, 1.0);
-            vec3 ceiling = mix(ash, ash * 0.45, up);
-            colour = mix(colour, ceiling * (0.6 + 0.4 * luma), 0.97 * w)
-                + vec3(0.55, 0.30, 0.15) * (sunGlow * 0.12 * w);
+            float band = exp(-up * 5.0);
+            // Layered soot: two octaves of noise on the view direction, stretched flat so it reads as decks.
+            vec3 q = vec3(dir.x, dir.y * 3.0, dir.z) * 6.0;
+            float layers = 0.65 * tnt_noise(q) + 0.35 * tnt_noise(q * 2.7 + 11.0);
+            vec3 ceiling = mix(zenith, horizonGlow, band) * (0.72 + 0.56 * layers * (1.0 - 0.5 * band));
+            vec3 sunDirW = normalize(SunDirAndDetail.xyz + vec3(0.0, 0.001, 0.0));
+            float sunGlow = pow(max(dot(dir, sunDirW), 0.0), 24.0) * wday;
+            colour = mix(colour, ceiling, 0.98 * w) + vec3(0.42, 0.26, 0.14) * (sunGlow * 0.10 * w * WinterParams.y);
         } else {
-            // Washed out and cold: most of the colour gone, a faint blue-grey cast, much less light.
-            vec3 grey = mix(colour, vec3(luma) * vec3(0.93, 0.97, 1.0), 0.85 * w) * (1.0 - 0.62 * w);
-            float fogAmt = (1.0 - exp(-scene_dist / mix(700.0, 22.0, w))) * w;
-            colour = mix(grey, murk, fogAmt * 0.96);
+            vec3 desat = mix(colour, vec3(luma), 0.82 * w);
+            float tt = smoothstep(0.05, 0.60, luma);
+            vec3 tint = mix(vec3(0.80, 0.90, 1.06), vec3(1.07, 1.00, 0.84), tt);
+            vec3 g = desat * mix(vec3(1.0), tint, w) * (1.0 - 0.55 * w);
+            g = max(g - 0.012 * w, 0.0) * (1.0 + 0.012 * w);
+            float fogAmt = (1.0 - exp(-scene_dist / mix(700.0, 26.0, w))) * w;
+            // Ground-hugging layer: points below eye height gather extra murk, deepest a dozen blocks down.
+            float below = clamp((-dir.y * scene_dist - 2.0) / 12.0, 0.0, 1.0);
+            fogAmt = clamp(fogAmt + 0.25 * w * below * (1.0 - fogAmt), 0.0, 1.0);
+            colour = mix(g, murk, fogAmt * 0.95);
         }
+        vec2 vig = (texCoord - 0.5) * 2.0;
+        colour *= 1.0 - 0.35 * w * clamp(dot(vig, vig) * 0.5, 0.0, 1.0);
+        float grain = fract(sin(dot(gl_FragCoord.xy + CloudDrift.w * 17.0, vec2(12.9898, 78.233))) * 43758.5453);
+        colour = max(colour + (grain - 0.5) * 0.035 * w, 0.0);
     }
 
     float flash = 0.0;

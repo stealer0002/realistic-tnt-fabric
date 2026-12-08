@@ -84,6 +84,10 @@ object RealisticTntClient : ClientModInitializer {
 		ParticleProviderRegistry.getInstance().register(ModContent.FALLOUT_ASH_PARTICLE) { sprites ->
 			FalloutAshParticle.Provider(sprites)
 		}
+		// Sooty snow drifts and tumbles exactly like fallout ash, only its sprites differ.
+		ParticleProviderRegistry.getInstance().register(ModContent.SOOTY_SNOW_PARTICLE) { sprites ->
+			FalloutAshParticle.Provider(sprites)
+		}
 
 		tacticalMenuKey = KeyMappingHelper.registerKeyMapping(
 			KeyMapping(
