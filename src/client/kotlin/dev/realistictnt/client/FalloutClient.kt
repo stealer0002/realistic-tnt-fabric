@@ -221,7 +221,14 @@ object GeigerHud : HudElement {
 		val font = client.font
 		val rate = FalloutClient.rate
 		val band = FalloutMath.band(rate)
-		val accent = UiPalette.radiation(band)
+		val accent = when (band) {
+			0 -> 0xFF55FF55.toInt()
+			1 -> 0xFFB8F040.toInt()
+			2 -> 0xFFFFFF55.toInt()
+			3 -> 0xFFFFAA00.toInt()
+			4 -> 0xFFFF5555.toInt()
+			else -> 0xFFFF55FF.toInt()
+		}
 		val overload = FalloutMath.cpm(rate) >= FalloutMath.GEIGER_SATURATION_CPM
 		val cpmText = if (overload) {
 			Component.translatable("realistic_tnt.geiger.overload").string
@@ -240,12 +247,17 @@ object GeigerHud : HudElement {
 		val windLine = String.format(
 			java.util.Locale.ROOT, "Wind %s %.0f km/h", GeigerCounterItem.compass(FalloutClient.windHeading), FalloutClient.windSpeed * 3.6,
 		)
-		val lines = listOf(
-			HudPill.Line(title, accent),
-			HudPill.Line(detail, UiPalette.TEXT),
-			HudPill.Line(windLine, UiPalette.DIM),
-		)
-		val boxH = HudPill.height(font, lines, null)
-		HudPill.draw(gui, font, 8, max(6, gui.guiHeight() - boxH - 8), accent, lines)
+		val textW = maxOf(font.width(title), font.width(detail), font.width(windLine))
+		val padX = 7
+		val padY = 5
+		val boxW = textW + padX * 2 + 4
+		val boxH = font.lineHeight * 3 + padY * 2 + 6
+		val x = 8
+		val y = max(6, gui.guiHeight() - boxH - 8)
+		gui.fill(x, y, x + boxW, y + boxH, 0xB8101218.toInt())
+		gui.fill(x, y, x + 3, y + boxH, accent)
+		gui.text(font, title, x + padX + 3, y + padY, accent, true)
+		gui.text(font, detail, x + padX + 3, y + padY + font.lineHeight + 3, 0xFFE6E6E6.toInt(), true)
+		gui.text(font, windLine, x + padX + 3, y + padY + (font.lineHeight + 3) * 2, 0xFFAAAAAA.toInt(), true)
 	}
 }
