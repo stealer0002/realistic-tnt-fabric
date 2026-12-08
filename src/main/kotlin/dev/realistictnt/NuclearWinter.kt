@@ -3,6 +3,9 @@ package dev.realistictnt
 import com.mojang.serialization.Codec
 import com.mojang.serialization.codecs.RecordCodecBuilder
 import dev.realistictnt.core.BlastConfig
+import dev.realistictnt.core.BlastConstants
+import dev.realistictnt.core.BlastMath
+import dev.realistictnt.core.BlastState
 import dev.realistictnt.core.NuclearWinterMath
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking
 import net.minecraft.core.BlockPos
@@ -10,6 +13,7 @@ import net.minecraft.resources.Identifier
 import net.minecraft.server.level.ServerLevel
 import net.minecraft.server.level.ServerPlayer
 import net.minecraft.tags.FluidTags
+import net.minecraft.world.level.Level
 import net.minecraft.util.datafix.DataFixTypes
 import net.minecraft.world.level.block.Block
 import net.minecraft.world.level.block.Blocks
@@ -45,7 +49,7 @@ class NuclearWinterData(
 }
 
 /**
- * Claude M32: huge blasts loft soot that darkens the overworld sky for days. While the winter lasts, ash
+ * Claude M32: soot from what burns after a big blast (a firestorm) darkens the overworld sky for days. While the winter lasts, ash
  * falls, snow piles up and still water freezes around players, and players out under the open sky slowly
  * freeze (leather armour keeps them warm, as with powder snow).
  */
@@ -57,20 +61,46 @@ object NuclearWinter {
 
 	private fun applies(level: ServerLevel): Boolean = level === level.server.overworld()
 
-	/** Dose already counted per blast id, so TNT folding into a live blast only adds what it grew by. */
-	private val counted = LinkedHashMap<Long, Float>()
+	/** A bomb's fire zone: what burns inside it while it lasts feeds a firestorm whose soot reaches the upper sky. */
+	private class FireZone(val x: Double, val z: Double, var reachSq: Double, var until: Long)
 
-	fun onBlast(level: ServerLevel, blastId: Long, yieldTnt: Float) {
+	private val zones = LinkedHashMap<Long, FireZone>()
+
+	/** Blocks burnt inside a fire zone since the last step, turned into soot by [onLevelTick]. */
+	private var burned = 0
+
+	fun onBlast(level: ServerLevel, blast: BlastState) {
 		if (!applies(level)) return
-		val dose = NuclearWinterMath.winterDose(yieldTnt)
-		val before = counted[blastId] ?: 0.0f
-		if (dose <= before) return
-		counted.remove(blastId)
-		counted[blastId] = dose
-		while (counted.size > 64) counted.remove(counted.keys.first())
-		val data = NuclearWinterData.get(level)
-		data.pending = NuclearWinterMath.addDose(data.intensity, data.pending, dose - before)
-		data.setDirty()
+		val tuning = BlastConfig.get()
+		if (!tuning.nuclearWinter) return
+		val reach = BlastMath.firesTo(blast.yieldTnt, BlastMath.shockSize(blast.size, blast.shock), tuning, blast.profile)
+		if (reach <= 0.0) return
+		val zone = zones.remove(blast.id) ?: FireZone(blast.center[0], blast.center[2], 0.0, 0L)
+		zone.reachSq = maxOf(zone.reachSq, reach * reach)
+		zone.until = level.gameTime + BlastConstants.FIRESTORM_TICKS
+		zones[blast.id] = zone
+		while (zones.size > 32) zones.remove(zones.keys.first())
+	}
+
+	/**
+	 * Called by FireBlockMixin each time fire consumes a block. Only fires inside a recent bomb's fire zone
+	 * count: a firestorm lofts its soot to the stratosphere, an ordinary forest fire's smoke rains out.
+	 */
+	@JvmStatic
+	fun onBurn(level: Level, pos: BlockPos) {
+		if (zones.isEmpty() || level !is ServerLevel || !applies(level)) return
+		val now = level.gameTime
+		val x = pos.x + 0.5
+		val z = pos.z + 0.5
+		for (zone in zones.values) {
+			if (now > zone.until) continue
+			val dx = x - zone.x
+			val dz = z - zone.z
+			if (dx * dx + dz * dz <= zone.reachSq) {
+				burned++
+				return
+			}
+		}
 	}
 
 	fun intensity(level: ServerLevel): Float =
@@ -93,6 +123,15 @@ object NuclearWinter {
 		if (now % STEP_TICKS != 0L) return
 		val tuning = BlastConfig.get()
 		val data = NuclearWinterData.get(level)
+		if (burned > 0) {
+			val dose = NuclearWinterMath.sootDose(burned, tuning)
+			burned = 0
+			if (dose > 0.0f) {
+				data.pending = NuclearWinterMath.addDose(data.intensity, data.pending, dose)
+				data.setDirty()
+			}
+		}
+		zones.values.removeIf { now > it.until }
 		if (data.intensity <= 0.0f && data.pending <= 0.0f) {
 			if (now % SYNC_TICKS == 0L) sync(level, force = false)
 			return
@@ -191,6 +230,7 @@ object NuclearWinter {
 
 	fun onServerStopping() {
 		lastSent.clear()
-		counted.clear()
+		zones.clear()
+		burned = 0
 	}
 }

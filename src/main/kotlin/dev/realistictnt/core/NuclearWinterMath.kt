@@ -4,7 +4,6 @@ import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.ln
-import kotlin.math.log10
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
@@ -68,18 +67,15 @@ object NuclearWinterMath {
 		BlastMath.lifeSecs(size) + lingerSecs(size, tuning)
 
 	/**
-	 * Share of the sky the soot of one bomb of [yieldTnt] covers, from 0 to [MAX_DOSE]. Nothing below
-	 * [Tuning.winterMinYield]; each tenfold more yield adds [DOSE_PER_DECADE].
+	 * Share of the sky the soot of [burned] blocks lost to fire covers, from 0 to 1. Each burnt block
+	 * darkens what the ones before it left clear, so [Tuning.winterSootBlocks] blocks bring the sky to
+	 * about 63% and three times that to 95%. Historically the soot comes from burning cities (firestorms),
+	 * not from the yield: the 1950s tests of hundreds of megatons over ocean and desert brought no winter.
 	 */
-	fun winterDose(yieldTnt: Float, tuning: Tuning = BlastConfig.get()): Float {
-		if (!tuning.nuclearWinter || !yieldTnt.isFinite() || yieldTnt < tuning.winterMinYield) return 0.0f
-		val decades = log10(yieldTnt.toDouble() / tuning.winterMinYield.toDouble()).toFloat()
-		return (BASE_DOSE + DOSE_PER_DECADE * decades).coerceIn(0.0f, MAX_DOSE)
+	fun sootDose(burned: Int, tuning: Tuning = BlastConfig.get()): Float {
+		if (!tuning.nuclearWinter || burned <= 0 || tuning.winterSootBlocks <= 0.0f) return 0.0f
+		return (1.0 - exp(-burned.toDouble() / tuning.winterSootBlocks.toDouble())).toFloat()
 	}
-
-	const val BASE_DOSE: Float = 0.1f
-	const val DOSE_PER_DECADE: Float = 0.2f
-	const val MAX_DOSE: Float = 0.95f
 
 	/** Soot does not add linearly: a second bomb darkens what the first one left clear. */
 	fun combine(current: Float, dose: Float): Float {

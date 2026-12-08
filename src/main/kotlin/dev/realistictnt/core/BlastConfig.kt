@@ -29,7 +29,9 @@ data class Tuning(
 	val mushroomFullYield: Float = BlastConstants.MUSHROOM_FULL_YIELD,
 	val cloudLingerSecs: Float = BlastConstants.CLOUD_LINGER_SECS,
 	val nuclearWinter: Boolean = BlastConstants.DEFAULT_NUCLEAR_WINTER,
-	val winterMinYield: Float = BlastConstants.WINTER_MIN_YIELD,
+	val winterSootBlocks: Float = BlastConstants.WINTER_SOOT_BLOCKS,
+	/** Blasts at least this big set fires with their thermal pulse, not only the thermobaric ones. */
+	val thermalPulseYield: Float = BlastConstants.THERMAL_PULSE_YIELD,
 	val winterHalfLifeDays: Float = BlastConstants.WINTER_HALF_LIFE_DAYS,
 	val winterFreeze: Boolean = BlastConstants.DEFAULT_WINTER_FREEZE,
 	val tsunami: Boolean = BlastConstants.DEFAULT_TSUNAMI,
@@ -139,8 +141,9 @@ object BlastConfig {
 				Setting("CLOUD_LINGER_SECS", d.cloudLingerSecs, "seconds a full mushroom cloud stays in the sky, 0 to 1800"),
 			),
 			"Nuclear winter" to listOf(
-				Setting("NUCLEAR_WINTER", d.nuclearWinter, "huge blasts darken the sky and bring ash, snow and ice"),
-				Setting("WINTER_MIN_YIELD", d.winterMinYield, "smallest TNT count that starts a nuclear winter"),
+				Setting("NUCLEAR_WINTER", d.nuclearWinter, "soot from what burns after a big blast darkens the sky and brings ash, snow and ice"),
+				Setting("WINTER_SOOT_BLOCKS", d.winterSootBlocks, "blocks burnt in a blast's fire zone that bring the winter to about 63%"),
+				Setting("THERMAL_PULSE_YIELD", d.thermalPulseYield, "smallest TNT count whose thermal pulse sets fires (thermobaric blasts always do)"),
 				Setting("WINTER_HALF_LIFE_DAYS", d.winterHalfLifeDays, "in-game days for the winter to fade by half, 0.1 to 100"),
 				Setting("WINTER_FREEZE", d.winterFreeze, "players out under a dark winter sky slowly freeze"),
 			),
@@ -151,7 +154,7 @@ object BlastConfig {
 				Setting("MAX_THROW_SPEED", d.maxThrowSpeed, "speed cap for thrown blocks (max 3.9)"),
 				Setting("MAX_FALLING", d.maxFalling, "cap on falling-block entities"),
 				Setting("SCORCH", d.scorch, "scorched ground"),
-				Setting("FIRE", d.fire, "secondary fires (thermobaric blasts only, e.g. Trocano)"),
+				Setting("FIRE", d.fire, "secondary fires (thermobaric blasts such as the Trocano, and the thermal pulse of blasts from THERMAL_PULSE_YIELD up)"),
 				Setting("KNOCKBACK", d.knockback, "knockback multiplier"),
 				Setting("SHOCK_SHADOW", d.shockShadow, "hills and buildings shield what is behind them from the shock"),
 				Setting("COLLAPSE", d.collapse, "the shock breaks building walls and unsupported blocks collapse"),
@@ -253,7 +256,8 @@ object BlastConfig {
 		"MUSHROOM_FULL_YIELD" -> value.toFloatOrNull()?.takeIf { it.isFinite() && it > 0.0f }?.let { config.copy(mushroomFullYield = it) }
 		"CLOUD_LINGER_SECS" -> value.toFloatOrNull()?.takeIf { it.isFinite() && it in 0.0f..1800.0f }?.let { config.copy(cloudLingerSecs = it) }
 		"NUCLEAR_WINTER" -> value.toBooleanStrictOrNull()?.let { config.copy(nuclearWinter = it) }
-		"WINTER_MIN_YIELD" -> value.toFloatOrNull()?.takeIf { it.isFinite() && it > 0.0f }?.let { config.copy(winterMinYield = it) }
+		"WINTER_SOOT_BLOCKS" -> value.toFloatOrNull()?.takeIf { it.isFinite() && it >= 1.0f }?.let { config.copy(winterSootBlocks = it) }
+		"THERMAL_PULSE_YIELD" -> value.toFloatOrNull()?.takeIf { it.isFinite() && it > 0.0f }?.let { config.copy(thermalPulseYield = it) }
 		"WINTER_HALF_LIFE_DAYS" -> value.toFloatOrNull()?.takeIf { it.isFinite() && it in 0.1f..100.0f }?.let { config.copy(winterHalfLifeDays = it) }
 		"WINTER_FREEZE" -> value.toBooleanStrictOrNull()?.let { config.copy(winterFreeze = it) }
 		"TSUNAMI" -> value.toBooleanStrictOrNull()?.let { config.copy(tsunami = it) }

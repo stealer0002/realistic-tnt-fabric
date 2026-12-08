@@ -95,6 +95,10 @@ object ModContent {
 		TrocanoBlock(ordnanceBlockProperties(key, strength = 2.0f))
 	}
 
+	val CASTLE_BRAVO: CastleBravoBlock = registerBlock("castle_bravo") { key ->
+		CastleBravoBlock(ordnanceBlockProperties(key, strength = 2.0f))
+	}
+
 	val BOMB_ASSEMBLY_TABLE: BombAssemblyBlock = registerBlock("bomb_assembly_table") { key ->
 		BombAssemblyBlock(
 			BlockBehaviour.Properties.of()
@@ -194,6 +198,14 @@ object ModContent {
 			.build(key)
 	}
 
+	val CASTLE_BRAVO_ENTITY: EntityType<CastleBravoEntity> = registerEntityType("castle_bravo") { key ->
+		EntityType.Builder.of(::CastleBravoEntity, MobCategory.MISC)
+			.sized(1.4f, 1.0f)
+			.clientTrackingRange(12)
+			.updateInterval(1)
+			.build(key)
+	}
+
 	val TU16_ENTITY: EntityType<Tu16BomberEntity> = registerEntityType("tu16") { key ->
 		EntityType.Builder.of(::Tu16BomberEntity, MobCategory.MISC)
 			.sized(35.0f, 10.0f)
@@ -256,6 +268,7 @@ object ModContent {
 				output.accept(RDS37)
 				output.accept(SC500)
 				output.accept(TROCANO)
+				output.accept(CASTLE_BRAVO)
 				output.accept(BOMB_ASSEMBLY_TABLE)
 				for (block in VALUED_BLOCKS) {
 					output.accept(block)

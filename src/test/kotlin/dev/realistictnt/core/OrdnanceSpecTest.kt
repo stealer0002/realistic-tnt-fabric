@@ -15,7 +15,16 @@ class OrdnanceSpecTest {
 		assertEquals("moab", moab.id)
 		assertEquals("IVY MIKE", moab.code)
 		assertEquals("Ivy Mike", moab.displayName)
-		assertEquals("Atomic device · Airburst 1.8 m", moab.subtitle)
+		assertEquals("Test device · Surface burst", moab.subtitle)
+		// Ivy Mike was a fixed test device fired on the ground: no aircraft, no parachute, no siren.
+		assertEquals(DeliveryType.SURFACE_SHOT, moab.deliveryType)
+		assertEquals(DetonationMode.CONTACT, moab.detonationMode)
+		assertFalse(moab.supportsParachute)
+		assertNull(moab.sounds.warningSirenSoundId)
+		val plan = OrdnanceSpec.detonationPlan(moab, 1.0f)
+		assertFalse(plan.airburst)
+		assertFalse(plan.noCrater)
+		assertEquals(0.0, plan.burstHeight)
 		assertEquals(1.04e10f, moab.baseYield)
 		assertTrue(moab.warningBadge)
 		assertEquals("K", moab.defaultKeyLabel)
@@ -46,7 +55,7 @@ class OrdnanceSpecTest {
 
 	@Test
 	fun everyOrdnanceEntryIsCompleteAndWithinBounds() {
-		assertEquals(listOf("moab", "rds37", "sc500", "trocano"), OrdnanceRegistry.ALL.map { it.id })
+		assertEquals(listOf("moab", "rds37", "sc500", "trocano", "castle_bravo"), OrdnanceRegistry.ALL.map { it.id })
 		for (entry in OrdnanceRegistry.ALL) {
 			assertTrue(entry.country.isNotBlank(), "blank country for ${entry.id}")
 			assertTrue(entry.countryLabel.isNotBlank(), "blank countryLabel for ${entry.id}")
@@ -118,8 +127,9 @@ class OrdnanceSpecTest {
 		assertEquals("rds37", OrdnanceRegistry.next("moab").id)
 		assertEquals("sc500", OrdnanceRegistry.next("rds37").id)
 		assertEquals("trocano", OrdnanceRegistry.next("sc500").id)
-		assertEquals("moab", OrdnanceRegistry.next("trocano").id)
-		assertEquals("trocano", OrdnanceRegistry.prev("moab").id)
+		assertEquals("castle_bravo", OrdnanceRegistry.next("trocano").id)
+		assertEquals("moab", OrdnanceRegistry.next("castle_bravo").id)
+		assertEquals("castle_bravo", OrdnanceRegistry.prev("moab").id)
 	}
 
 	@Test
@@ -136,7 +146,9 @@ class OrdnanceSpecTest {
 		val defaults = TacticalRemoteState().sanitized()
 		assertEquals("moab", defaults.selectedId)
 		assertTrue(defaults.airburst)
-		assertTrue(defaults.parachute)
+		// The default bomb is the Ivy Mike, a surface shot with no parachute.
+		assertFalse(defaults.parachute)
+		assertTrue(TacticalRemoteState(selectedId = "rds37").sanitized().parachute)
 		assertTrue(defaults.siren)
 		assertEquals(1.0f, defaults.powerMult)
 		assertEquals(10, defaults.burstHeight)
@@ -248,5 +260,19 @@ class OrdnanceSpecTest {
 		assertEquals(BlastProfile.THERMOBARIC, OrdnanceRegistry.blastProfileForBlock(OrdnanceRegistry.TROCANO.blockId))
 		assertEquals(BlastProfile.STANDARD, OrdnanceRegistry.blastProfileForBlock(OrdnanceRegistry.RDS37.blockId))
 		assertEquals(BlastProfile.STANDARD, OrdnanceRegistry.blastProfileForBlock("minecraft:tnt"))
+	}
+
+	@Test
+	fun castleBravoIsANuclearSurfaceBurstWithFullFallout() {
+		val bravo = OrdnanceRegistry.CASTLE_BRAVO
+		assertEquals(1.5e10f, bravo.baseYield)
+		assertEquals(DetonationMode.CONTACT, bravo.detonationMode)
+		assertEquals(0.0, bravo.effectiveBurstHeight(64.0, 320.0))
+		assertEquals(OrdnanceSpec.MOAB_SHOCK, bravo.shockProfile)
+		assertEquals(1.0, FalloutMath.groundFactor(bravo.effectiveBurstHeight(64.0, 320.0)))
+		val plan = OrdnanceSpec.detonationPlan(bravo, 1.0f)
+		assertFalse(plan.airburst)
+		assertFalse(plan.noCrater)
+		assertTrue(OrdnanceSpec.effectiveYield(bravo, 2.0f) <= BlastConstants.MAX_YIELD)
 	}
 }

@@ -37,8 +37,12 @@ object BlastConstants {
 	/** Claude M32: seconds a full mushroom cloud stays in the sky after the blast itself is over. */
 	const val CLOUD_LINGER_SECS: Float = 240.0f
 	const val DEFAULT_NUCLEAR_WINTER: Boolean = true
-	/** Claude M32: smallest yield whose soot reaches the upper sky (100k TNT). */
-	const val WINTER_MIN_YIELD: Float = 100_000.0f
+	/** Blocks burnt inside a bomb's fire zone that bring the winter to about 63% (see NuclearWinterMath.sootDose). */
+	const val WINTER_SOOT_BLOCKS: Float = 200_000.0f
+	/** Smallest blast (1 kt) whose thermal pulse sets fires, like a nuclear flash does. */
+	const val THERMAL_PULSE_YIELD: Float = 1_000_000.0f
+	/** Ticks (one in-game day) a bomb's fire zone keeps sending the soot of what burns in it to the upper sky. */
+	const val FIRESTORM_TICKS: Long = 24_000L
 	const val WINTER_HALF_LIFE_DAYS: Float = 3.0f
 	const val DEFAULT_WINTER_FREEZE: Boolean = true
 	const val DEFAULT_TSUNAMI: Boolean = true

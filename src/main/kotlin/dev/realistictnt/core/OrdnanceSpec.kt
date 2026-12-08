@@ -12,6 +12,9 @@ enum class DeliveryType {
 	CARGO_DROP,
 	BOMBER_DROP,
 	DIVE,
+
+	/** No aircraft: a fixed test device fired in place, from a distance (Ivy Mike in its shot cab). */
+	SURFACE_SHOT,
 }
 
 enum class AircraftKind {
@@ -122,11 +125,17 @@ data class MoabMultiblockOffsets(
  * Modular catalog of heavy ordnance entries and assembly recipes.
  */
 object OrdnanceRegistry {
+	/**
+	 * Ivy Mike was never a bomb: it was a ~74 t cryogenic test device (the "Sausage" plus its liquid
+	 * deuterium plant) fired in a shot cab on Elugelab, a surface burst. No aircraft carried it, so the
+	 * notebook fires it in place ([DeliveryType.SURFACE_SHOT]). The id stays "moab" (an old leftover of the
+	 * GBU-43 this slot once held) because worlds and items already store it.
+	 */
 	val MOAB = OrdnanceEntry(
 		id = "moab",
 		code = "IVY MIKE",
 		displayName = "Ivy Mike",
-		subtitle = "Atomic device · Airburst 1.8 m",
+		subtitle = "Test device · Surface burst",
 		country = "US",
 		countryLabel = "USA",
 		flagTexture = "textures/gui/flag_us.png",
@@ -135,37 +144,38 @@ object OrdnanceRegistry {
 		baseYield = OrdnanceSpec.MOAB_BASE_YIELD,
 		minPowerMult = 0.5f,
 		maxPowerMult = 4.0f,
-		detonationMode = DetonationMode.AIRBURST,
-		burstHeight = OrdnanceSpec.MOAB_BURST_HEIGHT,
+		detonationMode = DetonationMode.CONTACT,
+		burstHeight = 0.0,
 		opensCrater = true,
 		blastProfile = BlastProfile.STANDARD,
-		deliveryType = DeliveryType.CARGO_DROP,
-		supportsParachute = true,
+		deliveryType = DeliveryType.SURFACE_SHOT,
+		supportsParachute = false,
+		// Unused: no aircraft flies a surface shot. Kept because every entry carries an aircraft spec.
 		aircraft = AircraftSpec(
 			kind = AircraftKind.MC130_US,
 			modelId = "realistic_tnt:mc130",
 			texturePath = "textures/entity/mc130.png",
-			liveryName = "MC-130 Combat Talon II",
+			liveryName = "None (fixed test device)",
 			engineSoundId = "realistic_tnt:aircraft.drone",
 			enginePitch = 1.0f,
 		),
 		sounds = OrdnanceSounds(
 			engineSoundId = "realistic_tnt:aircraft.drone",
 			enginePitch = 1.0f,
-			warningSirenSoundId = "realistic_tnt:moab.siren",
+			warningSirenSoundId = null,
 			diveSirenSoundId = null,
 			anthemSoundId = "realistic_tnt:anthem.us",
 		),
 		cardSpecs = listOf(
-			CardSpecLine("Type", "Thermonuclear"),
+			CardSpecLine("Type", "Thermonuclear test device"),
 			CardSpecLine("Country", "United States"),
 			CardSpecLine("Test", "Operation Ivy"),
 			CardSpecLine("Date", "1 Nov 1952"),
-			CardSpecLine("Site", "Enewetak Atoll"),
+			CardSpecLine("Site", "Elugelab, Enewetak Atoll"),
 			CardSpecLine("Real yield", "10.4 Mt"),
-			CardSpecLine("Mass", "~74 t"),
+			CardSpecLine("Mass", "~74 t with cryo plant"),
 		),
-		contextNote = null,
+		contextNote = "Not a weapon: too heavy to fly. It vaporised the island of Elugelab and left a crater about 1.9 km wide.",
 		warningBadge = true,
 		defaultKeyLabel = "K",
 		shockProfile = OrdnanceSpec.MOAB_SHOCK,
@@ -212,9 +222,9 @@ object OrdnanceRegistry {
 			CardSpecLine("Real yield", "1.6 Mt (reduced from ~3 Mt)"),
 			CardSpecLine("Burst", "Airburst, 1,550 m"),
 			CardSpecLine("Aircraft", "Tu-16, parachute drop"),
-			CardSpecLine("Mass", "~5.6 t (approx.)"),
+			CardSpecLine("Mass", "Not confirmed"),
 		),
-		contextNote = "Killed 2 people (a soldier and a 3-year-old girl) when the shock wave was focused back to the ground.",
+		contextNote = "Killed 2 people (a soldier and a 2-year-old girl) when the shock wave was focused back to the ground.",
 		warningBadge = true,
 		defaultKeyLabel = "K",
 		shockProfile = OrdnanceSpec.MOAB_SHOCK,
@@ -271,7 +281,7 @@ object OrdnanceRegistry {
 		id = "trocano",
 		code = "TROCANO",
 		displayName = "Trocano",
-		subtitle = "Thermobaric blast · Airburst 1.8 m",
+		subtitle = "Large-blast bomb · Airburst 1.8 m",
 		country = "BR",
 		countryLabel = "Brazil",
 		flagTexture = "textures/gui/flag_br.png",
@@ -302,17 +312,66 @@ object OrdnanceRegistry {
 			anthemSoundId = "realistic_tnt:anthem.br",
 		),
 		cardSpecs = listOf(
-			CardSpecLine("Type", "Large-blast (thermobaric-type)"),
+			CardSpecLine("Type", "Large-blast bomb"),
 			CardSpecLine("Country", "Brazil"),
 			CardSpecLine("Maker", "IAE / DCTA, Air Force (FAB)"),
 			CardSpecLine("Project", "2004-2011, prototype certified"),
 			CardSpecLine("Status", "Never in series production"),
-			CardSpecLine("Fill", "~9 t tritonal (reported)"),
+			CardSpecLine("Mass/fill", "Not published (restricted)"),
 			CardSpecLine("Delivery", "C-130, parachute extraction"),
 		),
-		contextNote = null,
+		contextNote = "DCTA only says \"large blast effect\". The ~9.5 t yield and the fires are game estimates, not official data.",
 		warningBadge = true,
 		defaultKeyLabel = "K",
+	)
+
+	val CASTLE_BRAVO = OrdnanceEntry(
+		id = "castle_bravo",
+		code = "CASTLE BRAVO",
+		displayName = "Castle Bravo",
+		subtitle = "Thermonuclear · Surface burst",
+		country = "US",
+		countryLabel = "USA",
+		flagTexture = "textures/gui/flag_us.png",
+		cardTexture = "textures/gui/castle_bravo_thumb.png",
+		blockId = "realistic_tnt:castle_bravo",
+		baseYield = OrdnanceSpec.CASTLE_BRAVO_YIELD,
+		minPowerMult = 0.4f,
+		maxPowerMult = 2.0f,
+		detonationMode = DetonationMode.CONTACT,
+		burstHeight = 0.0,
+		opensCrater = true,
+		blastProfile = BlastProfile.STANDARD,
+		deliveryType = DeliveryType.CARGO_DROP,
+		supportsParachute = true,
+		aircraft = AircraftSpec(
+			kind = AircraftKind.MC130_US,
+			modelId = "realistic_tnt:mc130",
+			texturePath = "textures/entity/mc130.png",
+			liveryName = "MC-130 Combat Talon II",
+			engineSoundId = "realistic_tnt:aircraft.drone",
+			enginePitch = 1.0f,
+		),
+		sounds = OrdnanceSounds(
+			engineSoundId = "realistic_tnt:aircraft.drone",
+			enginePitch = 1.0f,
+			warningSirenSoundId = "realistic_tnt:moab.siren",
+			diveSirenSoundId = null,
+			anthemSoundId = "realistic_tnt:anthem.us",
+		),
+		cardSpecs = listOf(
+			CardSpecLine("Type", "Thermonuclear, dry LiD"),
+			CardSpecLine("Device", "SHRIMP (TX-21)"),
+			CardSpecLine("Test", "Operation Castle"),
+			CardSpecLine("Date", "1 Mar 1954"),
+			CardSpecLine("Site", "Bikini Atoll"),
+			CardSpecLine("Real yield", "15 Mt (predicted 6 Mt)"),
+			CardSpecLine("Mass", "~10.7 t"),
+		),
+		contextNote = "Fuel was only ~40% Li-6; the Li-7 thought inert also fused, giving 2.5x the yield. Fallout hit the Daigo Fukuryu Maru crew and Rongelap and Utirik.",
+		warningBadge = true,
+		defaultKeyLabel = "K",
+		shockProfile = OrdnanceSpec.MOAB_SHOCK,
 	)
 
 	val ALL: List<OrdnanceEntry> = listOf(
@@ -320,6 +379,7 @@ object OrdnanceRegistry {
 		RDS37,
 		SC500,
 		TROCANO,
+		CASTLE_BRAVO,
 	)
 
 	val ASSEMBLY_RECIPES: List<AssemblyRecipe> = listOf(
@@ -327,7 +387,7 @@ object OrdnanceRegistry {
 			id = "moab",
 			outputItemId = "realistic_tnt:moab",
 			titleKey = "block.realistic_tnt.moab",
-			summary = "Ivy Mike atomic device · ${BlastMath.formatYield(OrdnanceSpec.MOAB_BASE_YIELD)} in game · Airburst 1.8 m",
+			summary = "Ivy Mike thermonuclear test device · ${BlastMath.formatYield(OrdnanceSpec.MOAB_BASE_YIELD)} in game · Surface burst",
 			ingredients = listOf(
 				IngredientSpec("minecraft:iron_block", 4),
 				IngredientSpec("realistic_tnt:tnt_x1000", 2),
@@ -368,6 +428,18 @@ object OrdnanceRegistry {
 				IngredientSpec("minecraft:iron_block", 2),
 				IngredientSpec("realistic_tnt:tnt_x1000", 1),
 				IngredientSpec("minecraft:redstone_block", 2),
+				IngredientSpec("realistic_tnt:detonator", 1),
+			),
+		),
+		AssemblyRecipe(
+			id = "castle_bravo",
+			outputItemId = "realistic_tnt:castle_bravo",
+			titleKey = "block.realistic_tnt.castle_bravo",
+			summary = "Castle Bravo SHRIMP device · ${BlastMath.formatYield(CASTLE_BRAVO.baseYield)} · Surface burst, heavy fallout",
+			ingredients = listOf(
+				IngredientSpec("minecraft:iron_block", 5),
+				IngredientSpec("realistic_tnt:tnt_x1000", 3),
+				IngredientSpec("minecraft:redstone_block", 4),
 				IngredientSpec("realistic_tnt:detonator", 1),
 			),
 		),
@@ -441,9 +513,13 @@ object OrdnanceSpec {
 	const val MOAB_BASE_YIELD: Float = 1.04e10f
 
 	/**
-	 * Height above the ground where the fuze fires (airburst 1.8 m above the target).
+	 * Height above the ground where a heavy bomb's fuze fires (1.8 m, a surface burst for cratering).
+	 * Used by air drops; Ivy Mike itself is fired on the ground (burst height 0).
 	 */
 	const val MOAB_BURST_HEIGHT: Double = 1.8
+
+	/** Castle Bravo, 15 Mt (1.5e10 kg of TNT). It was meant to be 6 Mt; unexpected Li-7 fusion gave 2.5x. */
+	const val CASTLE_BRAVO_YIELD: Float = 1.5e10f
 
 	/** Share of the window range where every window breaks (the rest breaks with falling chance to the edge). */
 	const val MOAB_GLASS_SURE_FRACTION: Double = 0.9
