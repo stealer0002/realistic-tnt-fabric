@@ -77,6 +77,9 @@ object NuclearWinterMath {
 		return (1.0 - exp(-burned.toDouble() / tuning.winterSootBlocks.toDouble())).toFloat()
 	}
 
+	/** Burnt blocks of soot one flammable surface column set alight by a thermal pulse stands for. */
+	const val FUEL_PER_COLUMN: Double = 3.0
+
 	/** Soot does not add linearly: a second bomb darkens what the first one left clear. */
 	fun combine(current: Float, dose: Float): Float {
 		val c = current.coerceIn(0.0f, 1.0f)

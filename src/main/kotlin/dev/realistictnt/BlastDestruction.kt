@@ -1129,6 +1129,9 @@ object BlastDestruction {
 		return impacts
 	}
 
+	/** Wood, leaves and the like on top of a column: what a firestorm turns into soot (not grass or flowers). */
+	private fun isFuel(state: BlockState): Boolean = state.ignitedByLava() && !state.`is`(BlockTags.REPLACEABLE)
+
 	fun ignite(level: ServerLevel, blast: BlastState, from: Double, to: Double, deadlineNs: Long = Long.MAX_VALUE) {
 		if (!BlastMath.setsFire(blast.yieldTnt, BlastConfig.get(), blast.profile) || System.nanoTime() >= deadlineNs) return
 		val reach = BlastMath.fireReach(blast.yieldTnt, BlastMath.shockSize(blast.size, blast.shock), BlastConfig.get(), blast.profile)
@@ -1136,6 +1139,7 @@ object BlastDestruction {
 		val fireState = Blocks.FIRE.defaultBlockState()
 		var tried = 0
 		var lit = 0
+		var fuel = 0.0
 		val chunkSource = level.chunkSource
 		val byChunk = LinkedHashMap<Long, ColBuf>()
 		BlastMath.forEachRingColumn(blast.center, from, to) { x, z ->
@@ -1162,7 +1166,8 @@ object BlastDestruction {
 				val x = cols.x(ci)
 				val z = cols.z(ci)
 				if (BlastMath.columnDistance(blast.center, x, z) > reach) continue
-				if (BlastMath.unit(BlastMath.mix(Int3(x, 41, z), blastId), 0uL) >= ScorchMath.fireChance(BlastMath.columnDistance(blast.center, x, z), reach)) continue
+				val chance = ScorchMath.fireChance(BlastMath.columnDistance(blast.center, x, z), reach)
+				if (BlastMath.unit(BlastMath.mix(Int3(x, 41, z), blastId), 0uL) >= chance) continue
 				tried++
 				val lx = x and 15
 				val lz = z and 15
@@ -1170,6 +1175,8 @@ object BlastDestruction {
 				if (top !in (minY + 1)..maxY) continue
 				val st = sections[chunk.getSectionIndex(top)].getBlockState(lx, top and 15, lz)
 				val below = sections[chunk.getSectionIndex(top - 1)].getBlockState(lx, (top - 1) and 15, lz)
+				// Each sampled column stands for 1/chance columns of the disc: an unbiased count of the fuel.
+				if (isFuel(below)) fuel += 1.0 / chance
 				if (st.isAir && !below.isAir && below.fluidState.isEmpty) {
 					mutablePos.set(x, top, z)
 					WorldOps.writeSectionBlock(level, chunk, x, top, z, fireState, st, mutablePos)
@@ -1180,6 +1187,7 @@ object BlastDestruction {
 			}
 			if (changed > 0) WorldOps.finishChunkSectionBatch(level, chunk, wasEmpty)
 		}
+		NuclearWinter.onFuel(level, fuel)
 		if (tried > 0) {
 			WorldOps.debug { "ignite ${from.toInt()}..${to.toInt()}: $tried tried, $lit lit" }
 		}
@@ -1534,6 +1542,7 @@ object BlastDestruction {
 		val blastId = record.blastId.toULong()
 		var lit = 0
 		var changed = 0
+		var fuel = 0.0
 		val done = record.doneBefore(chunk.pos.pack(), DeferredBlastMath.PASS_IGNITE)
 		val fireState = Blocks.FIRE.defaultBlockState()
 		val minY = chunk.minY
@@ -1553,11 +1562,13 @@ object BlastDestruction {
 				val r = BlastMath.columnDistance(center, x, z)
 				if (r < minR || r > maxR) continue
 				if (done > 0.0 && r <= done) continue
-				if (BlastMath.unit(BlastMath.mix(Int3(x, 41, z), blastId), 0uL) >= ScorchMath.fireChance(BlastMath.columnDistance(center, x, z), reach)) continue
+				val chance = ScorchMath.fireChance(BlastMath.columnDistance(center, x, z), reach)
+				if (BlastMath.unit(BlastMath.mix(Int3(x, 41, z), blastId), 0uL) >= chance) continue
 				val top = chunk.getHeight(Heightmap.Types.WORLD_SURFACE, lx, lz) + 1
 				if (top !in (minY + 1)..maxY) continue
 				val st = sections[chunk.getSectionIndex(top)].getBlockState(lx, top and 15, lz)
 				val below = sections[chunk.getSectionIndex(top - 1)].getBlockState(lx, (top - 1) and 15, lz)
+				if (isFuel(below)) fuel += 1.0 / chance
 				if (st.isAir && !below.isAir && below.fluidState.isEmpty) {
 					mutablePos.set(x, top, z)
 					WorldOps.writeSectionBlock(level, chunk, x, top, z, fireState, st, mutablePos)
@@ -1568,6 +1579,7 @@ object BlastDestruction {
 			}
 		}
 		if (changed > 0) WorldOps.finishChunkSectionBatch(level, chunk, wasEmpty)
+		NuclearWinter.onFuel(level, fuel)
 		return lit to completed
 	}
 

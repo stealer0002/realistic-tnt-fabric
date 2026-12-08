@@ -72,7 +72,7 @@ object NuclearWinter {
 	private val zones = LinkedHashMap<Long, FireZone>()
 
 	/** Blocks burnt inside a fire zone since the last step, turned into soot by [onLevelTick]. */
-	private var burned = 0
+	private var burned = 0.0
 
 	fun onBlast(level: ServerLevel, blast: BlastState) {
 		if (!applies(level)) return
@@ -90,6 +90,16 @@ object NuclearWinter {
 	// Runs on the first level tick (onLevelTick touches this object), before any block can burn.
 	init {
 		FireEvents.register { level, pos, _, _ -> onBurn(level, pos) }
+	}
+
+	/**
+	 * Called by the ignite passes with the number of flammable surface columns (wood, leaves, roofs) a blast's
+	 * thermal pulse set alight. Minecraft fire spreads slowly and patchily, but a real firestorm burns its whole
+	 * area down within hours, so each burning column counts as [NuclearWinterMath.FUEL_PER_COLUMN] burnt
+	 * blocks of soot right away; whatever the fire then really eats comes on top through [onBurn].
+	 */
+	fun onFuel(level: ServerLevel, columns: Double) {
+		if (columns > 0.0 && applies(level) && BlastConfig.get().nuclearWinter) burned += columns * NuclearWinterMath.FUEL_PER_COLUMN
 	}
 
 	/**
@@ -133,9 +143,9 @@ object NuclearWinter {
 		if (now % STEP_TICKS != 0L) return
 		val tuning = BlastConfig.get()
 		val data = NuclearWinterData.get(level)
-		if (burned > 0) {
-			val dose = NuclearWinterMath.sootDose(burned, tuning)
-			burned = 0
+		if (burned >= 1.0) {
+			val dose = NuclearWinterMath.sootDose(burned.toInt(), tuning)
+			burned = 0.0
 			if (dose > 0.0f) {
 				data.pending = NuclearWinterMath.addDose(data.intensity, data.pending, dose)
 				data.setDirty()
@@ -296,7 +306,7 @@ object NuclearWinter {
 	fun onServerStopping() {
 		lastSent.clear()
 		zones.clear()
-		burned = 0
+		burned = 0.0
 		sunless = false
 	}
 }
