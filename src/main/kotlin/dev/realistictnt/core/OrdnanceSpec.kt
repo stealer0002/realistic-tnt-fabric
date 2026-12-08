@@ -302,7 +302,7 @@ object OrdnanceRegistry {
 			anthemSoundId = "realistic_tnt:anthem.br",
 		),
 		cardSpecs = listOf(
-			CardSpecLine("Type", "Large-blast bomb (fill classified)"),
+			CardSpecLine("Type", "Large-blast bomb"),
 			CardSpecLine("Country", "Brazil"),
 			CardSpecLine("Maker", "IAE / DCTA, Air Force (FAB)"),
 			CardSpecLine("Project", "2004-2011, prototype certified"),
