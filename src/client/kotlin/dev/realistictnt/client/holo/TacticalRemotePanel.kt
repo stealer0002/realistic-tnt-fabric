@@ -137,7 +137,7 @@ class TacticalRemotePanel(
 	override fun onOpen() {
 		requestFallout()
 		preloadTarget()
-		AnthemPlayer.ensure(anthemCountry())
+		AnthemPlayer.ensure(anthemSoundId())
 		val mc = Minecraft.getInstance()
 		val level = mc.level
 		val player = mc.player
@@ -208,12 +208,12 @@ class TacticalRemotePanel(
 			}
 		}
 		if (resetArmed && tick > resetDeadline) resetArmed = false
-		// Follows the selected bomb: switches anthems when the country changes, and is a no-op otherwise.
-		AnthemPlayer.ensure(anthemCountry())
+		// Follows the selected bomb: switches anthems when the bomb's anthem changes, and is a no-op otherwise.
+		AnthemPlayer.ensure(anthemSoundId())
 	}
 
-	/** The selected ordnance's country decides the anthem. Unknown ids fall back to the default bomb. */
-	override fun anthemCountry(): String? = selectedEntry().country
+	/** The selected ordnance decides the anthem (newer bombs carry a recording from their own era). */
+	override fun anthemSoundId(): String? = selectedEntry().sounds.anthemSoundId
 
 	override fun build(ui: HoloUi) {
 		val entry = selectedEntry()

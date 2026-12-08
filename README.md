@@ -227,6 +227,7 @@ There are also expert keys (`ESCAPE_SPEED`, `MAX_FOLD`, `BREAKS_AT`). Leave them
 
 - Original mod by **stealer0002**: [horizon-realistic-tnt](https://github.com/stealer0002/horizon-realistic-tnt)
 - Java Edition / Fabric port by **stealer0002**, built with the help of **Gemini 4 Neon** (Antigravity)
+- Anthems of the newer bombs, both public domain: *The Star-Spangled Banner*, U.S. Marine Band, c. 1953 (Library of Congress) for the Castle Bravo; *The Star-Spangled Banner*, U.S. Navy Band, 2022 for the GBU-43/B MOAB
 - Released under the **[MIT License](LICENSE)**
 
 <p align="center"><sub>Light the fuse responsibly. 🧨</sub></p>

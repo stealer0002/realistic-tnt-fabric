@@ -68,7 +68,11 @@ class OrdnanceSpecTest {
 			assertTrue(recipe.ingredients.isNotEmpty(), "empty recipe for ${entry.id}")
 
 			val countryAnthem = CountryAnthems.soundIdFor(entry.country)
-			assertEquals(countryAnthem, entry.sounds.anthemSoundId, "anthem mismatch for ${entry.id}")
+			// Newer bombs may carry an era recording of their country's anthem (anthem.us_1954, ...).
+			val anthem = entry.sounds.anthemSoundId
+			assertNotNull(countryAnthem)
+			assertNotNull(anthem)
+			assertTrue(anthem == countryAnthem || anthem.startsWith(countryAnthem + "_"), "anthem mismatch for ${entry.id}: $anthem")
 			assertNotNull(countryAnthem, "no anthem for ${entry.id} (${entry.country})")
 
 			assertTrue(entry.baseYield > 0.0f && entry.baseYield <= BlastConstants.MAX_YIELD, "baseYield out of range for ${entry.id}")

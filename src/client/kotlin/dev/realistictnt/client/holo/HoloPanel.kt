@@ -145,8 +145,8 @@ abstract class HoloPanel(open val title: String, val origin: Vec3, facing: Vec3)
 	/** Called once by the controller right after this panel becomes the open one. */
 	open fun onOpen() {}
 
-	/** Country code whose national anthem plays while this panel is open, or null for none. */
-	open fun anthemCountry(): String? = null
+	/** Sound event id of the anthem that plays while this panel is open, or null for none. */
+	open fun anthemSoundId(): String? = null
 
 	/** Advances [tick] and runs [onTick]. Called by the controller once per client tick. */
 	fun advanceTick() {

@@ -357,7 +357,7 @@ object OrdnanceRegistry {
 			enginePitch = 1.0f,
 			warningSirenSoundId = "realistic_tnt:moab.siren",
 			diveSirenSoundId = null,
-			anthemSoundId = "realistic_tnt:anthem.us",
+			anthemSoundId = "realistic_tnt:anthem.us_1954",
 		),
 		cardSpecs = listOf(
 			CardSpecLine("Type", "Thermonuclear, dry LiD"),
@@ -406,7 +406,7 @@ object OrdnanceRegistry {
 			enginePitch = 1.0f,
 			warningSirenSoundId = "realistic_tnt:moab.siren",
 			diveSirenSoundId = null,
-			anthemSoundId = "realistic_tnt:anthem.us",
+			anthemSoundId = "realistic_tnt:anthem.us_2017",
 		),
 		cardSpecs = listOf(
 			CardSpecLine("Type", "Large blast, conventional"),
