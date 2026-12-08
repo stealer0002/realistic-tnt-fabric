@@ -19,6 +19,10 @@ jobs:
         with:
           java-version: '25'
           distribution: 'microsoft'
+      - name: setup gradle (caches plugins and dependencies between runs)
+        uses: gradle/actions/setup-gradle@v6
+        with:
+          cache-provider: basic
       - name: make gradle wrapper executable
         run: chmod +x ./gradlew
       - name: build
