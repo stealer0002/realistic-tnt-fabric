@@ -22,6 +22,7 @@ enum class AircraftKind {
 	TU16_SU,
 	JU87_DE,
 	C130_FAB,
+	B36_US,
 }
 
 data class AircraftSpec(
@@ -422,6 +423,55 @@ object OrdnanceRegistry {
 		defaultKeyLabel = "K",
 	)
 
+	val MK16 = OrdnanceEntry(
+		id = "mk16",
+		code = "MK 16",
+		displayName = "Mk 16 (EC-16)",
+		subtitle = "Weaponized Ivy Mike · Parachute airburst",
+		country = "US",
+		countryLabel = "USA",
+		flagTexture = "textures/gui/flag_us.png",
+		cardTexture = "textures/gui/mk16_thumb.png",
+		blockId = "realistic_tnt:mk16",
+		baseYield = 7.0e9f,
+		minPowerMult = 0.5f,
+		maxPowerMult = 2.0f,
+		detonationMode = DetonationMode.AIRBURST,
+		burstHeight = 150.0,
+		opensCrater = false,
+		blastProfile = BlastProfile.STANDARD,
+		deliveryType = DeliveryType.BOMBER_DROP,
+		supportsParachute = true,
+		aircraft = AircraftSpec(
+			kind = AircraftKind.B36_US,
+			modelId = "realistic_tnt:b36",
+			texturePath = "textures/entity/b36.png",
+			liveryName = "Convair B-36 Peacemaker",
+			engineSoundId = "realistic_tnt:aircraft.drone",
+			enginePitch = 0.7f,
+		),
+		sounds = OrdnanceSounds(
+			engineSoundId = "realistic_tnt:aircraft.drone",
+			enginePitch = 0.7f,
+			warningSirenSoundId = "realistic_tnt:moab.siren",
+			diveSirenSoundId = null,
+			anthemSoundId = "realistic_tnt:anthem.us_1954",
+		),
+		cardSpecs = listOf(
+			CardSpecLine("Type", "Thermonuclear, liquid D2"),
+			CardSpecLine("Design yield", "6-8 Mt (est.)"),
+			CardSpecLine("Mass", "17.7-19.1 t"),
+			CardSpecLine("Size", "7.54 m x 1.56 m"),
+			CardSpecLine("Built", "5, Jan 1954"),
+			CardSpecLine("Retired", "Apr 1954"),
+			CardSpecLine("Fuze", "Barometric airburst"),
+		),
+		contextNote = "Weaponized Ivy Mike. Five built in Jan 1954 as an emergency stopgap; Castle Bravo's dry-fuel success made them obsolete within three months. Burst height is not public.",
+		warningBadge = true,
+		defaultKeyLabel = "K",
+		shockProfile = OrdnanceSpec.MOAB_SHOCK,
+	)
+
 	val ALL: List<OrdnanceEntry> = listOf(
 		MOAB,
 		RDS37,
@@ -429,6 +479,7 @@ object OrdnanceRegistry {
 		TROCANO,
 		CASTLE_BRAVO,
 		GBU43,
+		MK16,
 	)
 
 	val ASSEMBLY_RECIPES: List<AssemblyRecipe> = listOf(
@@ -501,6 +552,18 @@ object OrdnanceRegistry {
 				IngredientSpec("minecraft:iron_block", 2),
 				IngredientSpec("realistic_tnt:tnt_x1000", 1),
 				IngredientSpec("minecraft:redstone_block", 2),
+				IngredientSpec("realistic_tnt:detonator", 1),
+			),
+		),
+		AssemblyRecipe(
+			id = "mk16",
+			outputItemId = "realistic_tnt:mk16",
+			titleKey = "block.realistic_tnt.mk16",
+			summary = "Mk 16 (EC-16) weaponized Ivy Mike · ${BlastMath.formatYield(MK16.baseYield)} · B-36 parachute airburst",
+			ingredients = listOf(
+				IngredientSpec("minecraft:iron_block", 4),
+				IngredientSpec("realistic_tnt:tnt_x1000", 2),
+				IngredientSpec("minecraft:redstone_block", 3),
 				IngredientSpec("realistic_tnt:detonator", 1),
 			),
 		),

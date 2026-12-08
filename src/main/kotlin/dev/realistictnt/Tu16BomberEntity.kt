@@ -1,5 +1,6 @@
 package dev.realistictnt
 
+import dev.realistictnt.core.OrdnanceEntry
 import dev.realistictnt.core.OrdnanceRegistry
 import dev.realistictnt.core.OrdnanceSpec
 import net.minecraft.network.syncher.EntityDataAccessor
@@ -86,7 +87,14 @@ abstract class AbstractStrikeAircraft(
  * Tupolev Tu-16 Badger jet bomber delivering the RDS-37 thermonuclear bomb from its bomb bay.
  * Flies level high above the RDS-37 burst altitude and releases over the computed ballistic/drag lead point.
  */
-class Tu16BomberEntity(type: EntityType<Tu16BomberEntity>, level: Level) : AbstractStrikeAircraft(type, level) {
+open class Tu16BomberEntity(type: EntityType<out Tu16BomberEntity>, level: Level) : AbstractStrikeAircraft(type, level) {
+	/** The bomb this bomber carries. [B36BomberEntity] overrides it with the Mk 16. */
+	open val entry: OrdnanceEntry
+		get() = OrdnanceRegistry.RDS37
+
+	protected open fun createBomb(level: ServerLevel, x: Double, y: Double, z: Double): Rds37Entity =
+		Rds37Entity(level, x, y, z)
+
 	enum class Phase { APPROACH, RELEASE, DEPARTING }
 
 	private var released: Boolean = false
@@ -120,7 +128,6 @@ class Tu16BomberEntity(type: EntityType<Tu16BomberEntity>, level: Level) : Abstr
 		} else {
 			1.0f
 		}
-		val entry = OrdnanceRegistry.RDS37
 		this.powerMult = if (powerMult.isFinite()) {
 			powerMult.coerceIn(entry.minPowerMult, entry.maxPowerMult)
 		} else {
@@ -186,7 +193,7 @@ class Tu16BomberEntity(type: EntityType<Tu16BomberEntity>, level: Level) : Abstr
 	private fun release(level: ServerLevel) {
 		released = true
 		releaseTick = tickCount
-		val rds37 = Rds37Entity(level, x, y - BELLY_DROP_OFFSET, z).apply {
+		val rds37 = createBomb(level, x, y - BELLY_DROP_OFFSET, z).apply {
 			setParachute(this@Tu16BomberEntity.parachute)
 			siren = this@Tu16BomberEntity.siren
 			dropSpeed = this@Tu16BomberEntity.dropSpeed
@@ -226,8 +233,8 @@ class Tu16BomberEntity(type: EntityType<Tu16BomberEntity>, level: Level) : Abstr
 			dropSpeed: Float,
 			minBuildY: Int,
 			maxBuildY: Int,
+			entry: OrdnanceEntry = OrdnanceRegistry.RDS37,
 		): FlightStart {
-			val entry = OrdnanceRegistry.RDS37
 			val burstHeight = entry.effectiveBurstHeight(targetY, maxBuildY.toDouble())
 			val burstY = targetY + burstHeight
 			val minY = (minBuildY + 4).toDouble()
@@ -246,4 +253,16 @@ class Tu16BomberEntity(type: EntityType<Tu16BomberEntity>, level: Level) : Abstr
 			return FlightStart(startX, startY, startZ)
 		}
 	}
+}
+
+/**
+ * Convair B-36 Peacemaker delivering the Mk 16 (EC-16). Only one B-36 was modified to carry it.
+ * Same level release over the ballistic lead point as the [Tu16BomberEntity].
+ */
+class B36BomberEntity(type: EntityType<B36BomberEntity>, level: Level) : Tu16BomberEntity(type, level) {
+	override val entry: OrdnanceEntry
+		get() = OrdnanceRegistry.MK16
+
+	override fun createBomb(level: ServerLevel, x: Double, y: Double, z: Double): Rds37Entity =
+		Mk16Entity(level, x, y, z)
 }

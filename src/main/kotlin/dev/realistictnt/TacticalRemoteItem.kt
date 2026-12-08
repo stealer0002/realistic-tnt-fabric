@@ -252,11 +252,18 @@ class TacticalRemoteItem(properties: Properties) : Item(properties) {
 						dropSpeed = state.dropSpeed,
 						minBuildY = level.minY,
 						maxBuildY = level.maxY,
+						entry = entry,
 					)
 					pathX = start.startX
 					pathZ = start.startZ
 					level.getChunk(floor(start.startX).toInt() shr 4, floor(start.startZ).toInt() shr 4)
-					val bomber = Tu16BomberEntity(ModContent.TU16_ENTITY, level).apply {
+					val bomber = (
+						if (entry.id == OrdnanceRegistry.MK16.id) {
+							B36BomberEntity(ModContent.B36_ENTITY, level)
+						} else {
+							Tu16BomberEntity(ModContent.TU16_ENTITY, level)
+						}
+					).apply {
 						setPos(start.startX, start.startY, start.startZ)
 						launch(
 							hx = hx,

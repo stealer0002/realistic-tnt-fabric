@@ -310,7 +310,12 @@ object CinematicShots {
 	const val CUT_FADE_FRAMES: Int = 5
 
 	/** Sequences are chosen by id; an id the camera does not know shoots like the MOAB. */
-	fun known(id: String): String = if (id == RDS37 || id == SC500 || id == TROCANO) id else MOAB
+	fun known(id: String): String = when (id) {
+		RDS37, SC500, TROCANO -> id
+		// The Mk 16 falls from a B-36 under a parachute like the RDS-37 from its Tu-16.
+		"mk16" -> RDS37
+		else -> MOAB
+	}
 
 	fun phase(plan: CinePlan, s: SceneSample): CinePhase = when {
 		known(plan.id) == SC500 && plan.formation > 1 && s.released && (s.pending > 0 || s.payload != null) -> CinePhase.LINE

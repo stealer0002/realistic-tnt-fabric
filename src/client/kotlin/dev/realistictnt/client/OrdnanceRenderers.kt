@@ -123,8 +123,10 @@ private object OrdnanceRenderHelper {
  * Renders the 3-block Soviet RDS-37 thermonuclear bomb (dark body with red hammer & sickle) and
  * its large parachute canopy during high-altitude airburst drops.
  */
-class Rds37Renderer(context: EntityRendererProvider.Context) :
-	EntityRenderer<Rds37Entity, ThreeBlockOrdnanceRenderState>(context) {
+class Rds37Renderer(
+	context: EntityRendererProvider.Context,
+	private val block: Block = ModContent.RDS37,
+) : EntityRenderer<Rds37Entity, ThreeBlockOrdnanceRenderState>(context) {
 
 	private val blockModelResolver: BlockModelResolver = context.blockModelResolver
 	private val parts = MoabDeliveryParts(blockModelResolver)
@@ -152,7 +154,7 @@ class Rds37Renderer(context: EntityRendererProvider.Context) :
 		OrdnanceRenderHelper.extractThreeBlockModels(
 			resolver = blockModelResolver,
 			parts = parts,
-			block = ModContent.RDS37,
+			block = block,
 			state = state,
 			useAirModels = state.aerial,
 		)
