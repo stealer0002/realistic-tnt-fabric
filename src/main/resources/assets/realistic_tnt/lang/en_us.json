@@ -130,5 +130,8 @@
   "realistic_tnt.config.fallout": "Fallout",
   "realistic_tnt.config.fallout.tip": "Nuclear blasts leave wind-blown radioactive fallout on the chunks downwind.",
   "realistic_tnt.config.radiation_sickness": "Radiation sickness",
-  "realistic_tnt.config.radiation_sickness.tip": "Players soak up a dose in fallout and get radiation sickness from it."
+  "realistic_tnt.config.radiation_sickness.tip": "Players soak up a dose in fallout and get radiation sickness from it.",
+  "effect.realistic_tnt.radiation_sickness": "Radiation Sickness",
+  "death.attack.realistic_tnt.radiation": "%1$s died of radiation sickness",
+  "death.attack.realistic_tnt.radiation.player": "%1$s died of radiation sickness while fighting %2$s"
 }

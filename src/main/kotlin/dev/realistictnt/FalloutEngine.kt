@@ -135,27 +135,16 @@ object FalloutEngine {
 	}
 
 	/**
-	 * Acute radiation syndrome by stage: nausea from ~0.4 Sv, then weakness and hunger, then the
-	 * gut and blood stages (poison), and past ~8 Sv the body gives out (wither).
+	 * Acute radiation syndrome by stage, as the mod's own [RadiationEffects.RADIATION_SICKNESS] (level I to V)
+	 * plus waves of vanilla nausea for the vomiting. Refreshed every second while the dose stays high.
 	 */
 	private fun applySickness(player: ServerPlayer, doseSv: Double) {
 		val stage = FalloutMath.sicknessStage(doseSv)
 		if (stage <= 0) return
-		val rng = player.random
-		fun give(effect: net.minecraft.core.Holder<net.minecraft.world.effect.MobEffect>, ticks: Int, amp: Int) {
-			player.addEffect(MobEffectInstance(effect, ticks, amp, false, false, true))
+		player.addEffect(MobEffectInstance(RadiationEffects.RADIATION_SICKNESS, 100, stage - 1, false, true, true))
+		if (player.random.nextInt(if (stage >= 3) 8 else 25) == 0) {
+			player.addEffect(MobEffectInstance(MobEffects.NAUSEA, 140, 0, false, false, false))
 		}
-		if (rng.nextInt(if (stage >= 3) 6 else 20) == 0) give(MobEffects.NAUSEA, 160, 0)
-		if (stage >= 2) {
-			give(MobEffects.HUNGER, 60, if (stage >= 4) 1 else 0)
-			give(MobEffects.WEAKNESS, 60, if (stage >= 3) 1 else 0)
-		}
-		if (stage >= 3) {
-			give(MobEffects.SLOWNESS, 60, 0)
-			give(MobEffects.MINING_FATIGUE, 60, 0)
-		}
-		if (stage >= 4 && rng.nextInt(15) == 0) give(MobEffects.POISON, 80, 0)
-		if (stage >= 5) give(MobEffects.WITHER, 60, if (doseSv >= 12.0) 1 else 0)
 	}
 
 	/** Answers a notebook map request: the hot chunks around ([x], [z]) and the puffs still in the air. */

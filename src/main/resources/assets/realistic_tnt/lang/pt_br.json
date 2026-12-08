@@ -130,5 +130,8 @@
   "realistic_tnt.config.fallout": "Fallout",
   "realistic_tnt.config.fallout.tip": "Explosões nucleares deixam poeira radioativa levada pelo vento nos chunks a favor do vento.",
   "realistic_tnt.config.radiation_sickness": "Síndrome de radiação",
-  "realistic_tnt.config.radiation_sickness.tip": "Jogadores acumulam dose no fallout e ficam doentes por radiação."
+  "realistic_tnt.config.radiation_sickness.tip": "Jogadores acumulam dose no fallout e ficam doentes por radiação.",
+  "effect.realistic_tnt.radiation_sickness": "Síndrome de Radiação",
+  "death.attack.realistic_tnt.radiation": "%1$s morreu de síndrome de radiação",
+  "death.attack.realistic_tnt.radiation.player": "%1$s morreu de síndrome de radiação lutando contra %2$s"
 }

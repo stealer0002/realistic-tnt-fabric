@@ -27,6 +27,7 @@ object RealisticTnt : ModInitializer {
 		ModAttachments.init()
 		ModContent.init()
 		ModSoundEvents.init()
+		RadiationEffects.init()
 		ModNetworking.init()
 		FalloutNetworking.init()
 		FuseController.initTicketType()

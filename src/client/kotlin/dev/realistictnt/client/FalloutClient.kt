@@ -261,3 +261,50 @@ object GeigerHud : HudElement {
 		gui.text(font, windLine, x + padX + 3, y + padY + (font.lineHeight + 3) * 2, 0xFFAAAAAA.toInt(), true)
 	}
 }
+
+/**
+ * What radiation sickness looks like from the inside: a sickly green vignette that pulses harder each
+ * stage, and, in a really hot field, the white flashes in the eye that astronauts and reactor
+ * accidents describe (particles hitting the retina).
+ */
+object RadiationOverlay : HudElement {
+	val ID: Identifier = Identifier.fromNamespaceAndPath(RealisticTnt.MOD_ID, "radiation_overlay")
+	private val random = java.util.Random()
+
+	override fun extractRenderState(gui: GuiGraphicsExtractor, deltaTracker: DeltaTracker) {
+		if (CinematicClient.isActive()) return
+		val client = Minecraft.getInstance()
+		val player = client.player ?: return
+		val effect = player.getEffect(dev.realistictnt.RadiationEffects.RADIATION_SICKNESS)
+		val stage = if (effect != null) effect.amplifier + 1 else 0
+		val w = gui.guiWidth()
+		val h = gui.guiHeight()
+		if (stage > 0) {
+			val t = (player.tickCount + deltaTracker.getGameTimeDeltaPartialTick(false)) / 20.0
+			val pulse = 0.65 + 0.35 * sin(t * (1.2 + stage * 0.5))
+			val maxAlpha = (0.10 + 0.07 * stage) * pulse
+			val band = (minOf(w, h) * (0.10 + 0.03 * stage)).toInt().coerceAtLeast(8)
+			val steps = 8
+			for (i in 0 until steps) {
+				val a = (maxAlpha * (1.0 - i.toDouble() / steps) * 255).toInt().coerceIn(0, 255)
+				val color = (a shl 24) or 0x6FBF1A
+				val inset = band * i / steps
+				val thick = (band / steps).coerceAtLeast(1)
+				gui.fill(inset, inset, w - inset, inset + thick, color)
+				gui.fill(inset, h - inset - thick, w - inset, h - inset, color)
+				gui.fill(inset, inset + thick, inset + thick, h - inset - thick, color)
+				gui.fill(w - inset - thick, inset + thick, w - inset, h - inset - thick, color)
+			}
+		}
+		val rate = FalloutClient.rate
+		if (rate >= 50.0) {
+			val flashes = min(12, (kotlin.math.log10(rate) * 2.0).toInt())
+			for (i in 0 until flashes) {
+				if (random.nextInt(4) != 0) continue
+				val x = random.nextInt(w)
+				val y = random.nextInt(h)
+				gui.fill(x, y, x + 1, y + 1, 0xCCFFFFFF.toInt())
+			}
+		}
+	}
+}
