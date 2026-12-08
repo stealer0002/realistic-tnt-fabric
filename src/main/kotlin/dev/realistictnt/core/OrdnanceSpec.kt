@@ -12,6 +12,9 @@ enum class DeliveryType {
 	CARGO_DROP,
 	BOMBER_DROP,
 	DIVE,
+
+	/** No aircraft: a fixed test device fired in place, from a distance (Ivy Mike in its shot cab). */
+	SURFACE_SHOT,
 }
 
 enum class AircraftKind {
@@ -122,11 +125,17 @@ data class MoabMultiblockOffsets(
  * Modular catalog of heavy ordnance entries and assembly recipes.
  */
 object OrdnanceRegistry {
+	/**
+	 * Ivy Mike was never a bomb: it was a ~74 t cryogenic test device (the "Sausage" plus its liquid
+	 * deuterium plant) fired in a shot cab on Elugelab, a surface burst. No aircraft carried it, so the
+	 * notebook fires it in place ([DeliveryType.SURFACE_SHOT]). The id stays "moab" (an old leftover of the
+	 * GBU-43 this slot once held) because worlds and items already store it.
+	 */
 	val MOAB = OrdnanceEntry(
 		id = "moab",
 		code = "IVY MIKE",
 		displayName = "Ivy Mike",
-		subtitle = "Atomic device · Airburst 1.8 m",
+		subtitle = "Test device · Surface burst",
 		country = "US",
 		countryLabel = "USA",
 		flagTexture = "textures/gui/flag_us.png",
@@ -135,37 +144,38 @@ object OrdnanceRegistry {
 		baseYield = OrdnanceSpec.MOAB_BASE_YIELD,
 		minPowerMult = 0.5f,
 		maxPowerMult = 4.0f,
-		detonationMode = DetonationMode.AIRBURST,
-		burstHeight = OrdnanceSpec.MOAB_BURST_HEIGHT,
+		detonationMode = DetonationMode.CONTACT,
+		burstHeight = 0.0,
 		opensCrater = true,
 		blastProfile = BlastProfile.STANDARD,
-		deliveryType = DeliveryType.CARGO_DROP,
-		supportsParachute = true,
+		deliveryType = DeliveryType.SURFACE_SHOT,
+		supportsParachute = false,
+		// Unused: no aircraft flies a surface shot. Kept because every entry carries an aircraft spec.
 		aircraft = AircraftSpec(
 			kind = AircraftKind.MC130_US,
 			modelId = "realistic_tnt:mc130",
 			texturePath = "textures/entity/mc130.png",
-			liveryName = "MC-130 Combat Talon II",
+			liveryName = "None (fixed test device)",
 			engineSoundId = "realistic_tnt:aircraft.drone",
 			enginePitch = 1.0f,
 		),
 		sounds = OrdnanceSounds(
 			engineSoundId = "realistic_tnt:aircraft.drone",
 			enginePitch = 1.0f,
-			warningSirenSoundId = "realistic_tnt:moab.siren",
+			warningSirenSoundId = null,
 			diveSirenSoundId = null,
 			anthemSoundId = "realistic_tnt:anthem.us",
 		),
 		cardSpecs = listOf(
-			CardSpecLine("Type", "Thermonuclear"),
+			CardSpecLine("Type", "Thermonuclear test device"),
 			CardSpecLine("Country", "United States"),
 			CardSpecLine("Test", "Operation Ivy"),
 			CardSpecLine("Date", "1 Nov 1952"),
-			CardSpecLine("Site", "Enewetak Atoll"),
+			CardSpecLine("Site", "Elugelab, Enewetak Atoll"),
 			CardSpecLine("Real yield", "10.4 Mt"),
-			CardSpecLine("Mass", "~74 t"),
+			CardSpecLine("Mass", "~74 t with cryo plant"),
 		),
-		contextNote = null,
+		contextNote = "Not a weapon: too heavy to fly. It vaporised the island of Elugelab and left a crater about 1.9 km wide.",
 		warningBadge = true,
 		defaultKeyLabel = "K",
 		shockProfile = OrdnanceSpec.MOAB_SHOCK,
@@ -377,7 +387,7 @@ object OrdnanceRegistry {
 			id = "moab",
 			outputItemId = "realistic_tnt:moab",
 			titleKey = "block.realistic_tnt.moab",
-			summary = "Ivy Mike atomic device · ${BlastMath.formatYield(OrdnanceSpec.MOAB_BASE_YIELD)} in game · Airburst 1.8 m",
+			summary = "Ivy Mike thermonuclear test device · ${BlastMath.formatYield(OrdnanceSpec.MOAB_BASE_YIELD)} in game · Surface burst",
 			ingredients = listOf(
 				IngredientSpec("minecraft:iron_block", 4),
 				IngredientSpec("realistic_tnt:tnt_x1000", 2),
@@ -503,7 +513,8 @@ object OrdnanceSpec {
 	const val MOAB_BASE_YIELD: Float = 1.04e10f
 
 	/**
-	 * Height above the ground where the fuze fires (airburst 1.8 m above the target).
+	 * Height above the ground where a heavy bomb's fuze fires (1.8 m, a surface burst for cratering).
+	 * Used by air drops; Ivy Mike itself is fired on the ground (burst height 0).
 	 */
 	const val MOAB_BURST_HEIGHT: Double = 1.8
 

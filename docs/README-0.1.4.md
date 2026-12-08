@@ -21,8 +21,8 @@ Every bomb can be placed as a block and lit, with redstone, Flint and Steel, a F
 ### Ivy Mike
 
 * **Bomb:** the first thermonuclear device, at its real yield of **10.4 Mt**. The power setting scales it from `×0.5` to `×4.0`.
-* **Delivery:** a C-130 drops it on a parachute.
-* **Burst:** it fires 1.8 m above the ground, the same height whether it is placed or dropped. That height counts as a surface burst, so it digs a full crater.
+* **Delivery:** none. The real device weighed ~74 t with its cryogenic plant and was never a weapon. The Tactical Notebook sets it on the target and fires it after a 10 s countdown.
+* **Burst:** it fires on the ground, like the real shot in its shot cab on Elugelab, so it digs a full crater.
 * **Shock:** it reaches the 512-block destruction cap. A player with no protection takes lethal damage out to 500 blocks.
 * **Crater:** it forms in stages over a few seconds, so the game does not freeze.
 

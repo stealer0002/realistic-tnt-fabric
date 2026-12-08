@@ -238,9 +238,9 @@ class TacticalRemotePanel(
 		) { dir ->
 			applyState(state.copy(powerMult = stepFloat(state.powerMult, dir, 0.1f, entry.minPowerMult, entry.maxPowerMult)))
 		}
-		// A dive bomber flies its own profile, so speed and altitude do not apply to it.
+		// A dive bomber flies its own profile and a surface shot does not fly, so speed and altitude do not apply.
 		val dive = entry.deliveryType == DeliveryType.DIVE
-		if (dive) {
+		if (dive || entry.deliveryType == DeliveryType.SURFACE_SHOT) {
 			disabledStepRow(ui, 80, "Drop speed")
 			disabledStepRow(ui, 98, "Drop altitude")
 		} else {
