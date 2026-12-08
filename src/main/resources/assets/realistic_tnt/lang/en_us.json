@@ -166,5 +166,8 @@
   "item.realistic_tnt.prussian_blue": "Prussian Blue",
   "item.realistic_tnt.prussian_blue.tip1": "Binds caesium: your body sheds dose 5x faster for half a day",
   "item.realistic_tnt.prussian_blue.tip2": "Take after exposure, somewhere clean",
-  "realistic_tnt.pill.prussian_blue.taken": "Took Prussian blue: decorporation for half a day"
+  "realistic_tnt.pill.prussian_blue.taken": "Took Prussian blue: decorporation for half a day",
+  "item.realistic_tnt.valued_tnt.yield": "Yield: %s TNT",
+  "item.realistic_tnt.valued_tnt.reach": "Crater ~%s blocks · stand back %s+ blocks",
+  "item.realistic_tnt.valued_tnt.tip": "Stacks next to each other add up into one bigger blast"
 }

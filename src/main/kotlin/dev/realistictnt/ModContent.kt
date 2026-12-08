@@ -288,7 +288,7 @@ object ModContent {
 		Registry.register(
 			BuiltInRegistries.ITEM,
 			itemKey,
-			BlockItem(block, itemProps)
+			ValuedTntItem(block, worth, itemProps)
 		)
 		return block
 	}

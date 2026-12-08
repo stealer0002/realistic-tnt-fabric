@@ -166,5 +166,8 @@
   "item.realistic_tnt.prussian_blue": "Azul da Prússia",
   "item.realistic_tnt.prussian_blue.tip1": "Prende o césio: o corpo elimina dose 5x mais rápido por meio dia",
   "item.realistic_tnt.prussian_blue.tip2": "Tome depois da exposição, num lugar limpo",
-  "realistic_tnt.pill.prussian_blue.taken": "Tomou azul da Prússia: descontaminação por meio dia"
+  "realistic_tnt.pill.prussian_blue.taken": "Tomou azul da Prússia: descontaminação por meio dia",
+  "item.realistic_tnt.valued_tnt.yield": "Potência: %s de TNT",
+  "item.realistic_tnt.valued_tnt.reach": "Cratera ~%s blocos · fique a %s+ blocos",
+  "item.realistic_tnt.valued_tnt.tip": "Blocos encostados somam numa explosão maior"
 }
