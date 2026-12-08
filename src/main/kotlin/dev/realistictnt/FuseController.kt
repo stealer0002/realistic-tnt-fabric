@@ -44,6 +44,14 @@ object FuseController {
 	private var suppressEntityLoad: Boolean = false
 
 	private var fuseTicketType: TicketType = TicketType.PORTAL
+
+	/**
+	 * Keeps the far part of a strike's blast area loaded without simulating it. Simulating ~1,000 chunks
+	 * (every mob, dropped item and random tick in them) for the whole life of a megaton crater halved the
+	 * server's tick rate; the crater only needs the chunks loaded to write blocks into them.
+	 */
+	private var areaTicketType: TicketType = TicketType.PORTAL
+	private val areaRefCounts: MutableMap<String, MutableMap<Int2, Int>> = HashMap()
 	var usingPortalFallback: Boolean = false
 		private set
 
@@ -56,6 +64,11 @@ object FuseController {
 					0L,
 					TicketType.FLAG_LOADING or TicketType.FLAG_SIMULATION or TicketType.FLAG_KEEP_DIMENSION_ACTIVE
 				)
+			)
+			areaTicketType = Registry.register(
+				BuiltInRegistries.TICKET_TYPE,
+				Identifier.fromNamespaceAndPath(RealisticTnt.MOD_ID, "blast_area"),
+				TicketType(0L, TicketType.FLAG_LOADING or TicketType.FLAG_KEEP_DIMENSION_ACTIVE)
 			)
 			usingPortalFallback = false
 		} catch (t: Throwable) {
@@ -220,6 +233,29 @@ object FuseController {
 	fun holdChunks(level: ServerLevel, chunks: Collection<Int2>, on: Boolean) {
 		val dimension = WorldOps.dimensionId(level)
 		for (c in chunks) holdChunk(level, dimension, c, on)
+	}
+
+	/** Like [holdChunks], but the chunks are only kept loaded, not simulated (see [areaTicketType]). */
+	fun holdAreaChunks(level: ServerLevel, chunks: Collection<Int2>, on: Boolean) = BlastPerfProfiler.measureAuto(BlastPerfProfiler.Stage.TICKETS) {
+		if (usingPortalFallback) {
+			holdChunks(level, chunks, on)
+			return@measureAuto
+		}
+		val counts = areaRefCounts.getOrPut(WorldOps.dimensionId(level)) { HashMap() }
+		for (chunk in chunks) {
+			val prev = counts[chunk] ?: 0
+			if (on) {
+				counts[chunk] = prev + 1
+				if (prev == 0) level.chunkSource.addTicketWithRadius(areaTicketType, ChunkPos(chunk.x, chunk.z), 1)
+			} else if (prev > 0) {
+				if (prev == 1) {
+					counts.remove(chunk)
+					level.chunkSource.removeTicketWithRadius(areaTicketType, ChunkPos(chunk.x, chunk.z), 1)
+				} else {
+					counts[chunk] = prev - 1
+				}
+			}
+		}
 	}
 
 	private fun burningMassOf(dimension: String, cell: Int3): FuseState? =
@@ -477,6 +513,7 @@ object FuseController {
 		fuses.removeAll { it.dimension == dimension }
 		releases.removeAll { it.dimension == dimension }
 		chunkRefCounts.remove(dimension)
+		areaRefCounts.remove(dimension)
 	}
 
 	fun onServerStopping() {
@@ -484,5 +521,6 @@ object FuseController {
 		releases.clear()
 		counted.clear()
 		chunkRefCounts.clear()
+		areaRefCounts.clear()
 	}
 }

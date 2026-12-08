@@ -56,7 +56,11 @@ object RealisticTnt : ModInitializer {
 			BlastPerfProfiler.beginLevelTick()
 			val tickStartNs = System.nanoTime()
 			try {
-				val deadlineNs = GlobalBlastBudget.deadlineNs(tickStartNs, BlastConfig.get())
+				// When the server is already behind, the crater takes a smaller slice so the game keeps 20 TPS.
+				val serverMs = level.server.averageTickTimeNanos / 1_000_000.0
+				val budgetNs = (GlobalBlastBudget.deadlineNs(tickStartNs, BlastConfig.get()) - tickStartNs) *
+					GlobalBlastBudget.loadScale(serverMs)
+				val deadlineNs = tickStartNs + budgetNs.toLong()
 				BlastPerfProfiler.measure(BlastPerfProfiler.Stage.FUSES) {
 					FuseController.onLevelTick(level)
 				}

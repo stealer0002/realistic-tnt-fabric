@@ -57,9 +57,10 @@ object PerfWatch {
 			if (e is FallingBlockEntity) falling++
 		}
 		RealisticTnt.LOGGER.warn(
-			"[realistic_tnt] lag: {} slow ticks in {} (worst {} ms, avg {} ms). Mod ms/tick: total={} {}. World: blasts={} fireTicks/s={} entities={} fallingBlocks={} players={}",
+			"[realistic_tnt] lag: {} slow ticks in {} (worst {} ms, avg {} ms). Mod ms/tick: total={} {}. Worst mod tick {} ms: {}. World: blasts={} fireTicks/s={} entities={} fallingBlocks={} players={}",
 			slowTicks, samples, fmt(worstMs), fmt(sumMs / samples.coerceAtLeast(1)),
 			fmt(snap.cumulativeMs(BlastPerfProfiler.Stage.TOTAL_MOD_TICK.key) / ticks), perTick.ifEmpty { "-" },
+			fmt(snap.worstModTickMs), snap.formatWorstBreakdown().ifEmpty { "-" },
 			BlastEngine.blasts.size, fireTicks * 20L / WINDOW_TICKS, entities, falling, level.players().size,
 		)
 	}

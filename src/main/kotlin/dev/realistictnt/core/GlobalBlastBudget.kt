@@ -59,6 +59,18 @@ object GlobalBlastBudget {
 		return tickStartNs + ms.toLong() * 1_000_000L
 	}
 
+	/**
+	 * Share of the blast budget to use when the server's average tick takes [serverTickMs]: all of it up to
+	 * [BUSY_TICK_MS], then shrinking in proportion, down to [MIN_LOAD_SCALE]. Feeds back on itself: a smaller
+	 * slice lowers the average tick, which hands the slice back.
+	 */
+	fun loadScale(serverTickMs: Double): Double =
+		if (!serverTickMs.isFinite() || serverTickMs <= BUSY_TICK_MS) 1.0
+		else (BUSY_TICK_MS / serverTickMs).coerceAtLeast(MIN_LOAD_SCALE)
+
+	const val BUSY_TICK_MS: Double = 40.0
+	const val MIN_LOAD_SCALE: Double = 0.2
+
 	fun beginTick(deadlineNs: Long): TickBudget = TickBudget(deadlineNs = deadlineNs)
 
 	fun carveColumnsCap(radius: Double, remainingCols: Double, workScale: Double): Double {

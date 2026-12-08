@@ -109,6 +109,9 @@ class TacticalRemoteItem(properties: Properties) : Item(properties) {
 		/** Countdown before a surface-shot device fires, in ticks (10 s). */
 		const val SURFACE_SHOT_COUNTDOWN_TICKS: Int = 200
 
+		/** Chunk radius around ground zero that keeps simulating during a strike (falling bomb, debris). */
+		private const val SIMULATED_CORE_CHUNKS: Int = 3
+
 		private const val REMOTE_TAG_KEY = "realistic_tnt_remote"
 		private const val KEY_SELECTED_ID = "selected_id"
 		private const val KEY_AIRBURST = "airburst"
@@ -382,9 +385,14 @@ class TacticalRemoteItem(properties: Properties) : Item(properties) {
 				} else {
 					LinkedHashSet(StrikeTargeting.chunkPath(pathX, pathZ, target.x, target.z))
 				}
-				holdChunks.addAll(BlastMath.holdArea(Int3(bx, target.y.toInt(), bz), emptyList(), state.effectiveYield().toLong()))
 				holdChunks.addAll(diveAimChunks)
-				StrikeChunkHolds.hold(level, holdChunks.toList(), player.uuid, flying)
+				// Only the flight path and the ground zero simulate; the rest of the blast area is just kept loaded.
+				val area = ArrayList<Int2>()
+				for (c in BlastMath.holdArea(Int3(bx, target.y.toInt(), bz), emptyList(), state.effectiveYield().toLong())) {
+					val near = abs(c.x - (bx shr 4)) <= SIMULATED_CORE_CHUNKS && abs(c.z - (bz shr 4)) <= SIMULATED_CORE_CHUNKS
+					if (near) holdChunks.add(c) else if (c !in holdChunks) area.add(c)
+				}
+				StrikeChunkHolds.hold(level, holdChunks.toList(), player.uuid, flying, area)
 			}
 			if (state.cinematic) {
 				val burst = if (entry.detonationMode == DetonationMode.AIRBURST) {

@@ -105,4 +105,13 @@ class GlobalBlastBudgetTest {
 		val serialized = BlastConfig.defaultFileText()
 		assertTrue(serialized.contains("TICK_BUDGET_MS = ${BlastConstants.DEFAULT_TICK_BUDGET_MS}"))
 	}
+
+	@Test
+	fun loadScaleShrinksTheBlastSliceOnlyWhenTheServerIsBehind() {
+		kotlin.test.assertEquals(1.0, GlobalBlastBudget.loadScale(30.0))
+		kotlin.test.assertEquals(1.0, GlobalBlastBudget.loadScale(GlobalBlastBudget.BUSY_TICK_MS))
+		kotlin.test.assertEquals(0.5, GlobalBlastBudget.loadScale(80.0), 1e-9)
+		kotlin.test.assertEquals(GlobalBlastBudget.MIN_LOAD_SCALE, GlobalBlastBudget.loadScale(10_000.0))
+		kotlin.test.assertEquals(1.0, GlobalBlastBudget.loadScale(Double.NaN))
+	}
 }
