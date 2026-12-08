@@ -1178,20 +1178,27 @@ void main() {
     }
 
     if (winter > 0.001) {
-        // Claude M32: nuclear winter. Soot hides the blue sky behind a low brown-grey ceiling (the sun only
-        // glows through it), the land loses its colour and light, and a thick haze eats the distance.
+        // Claude M32: nuclear winter. Soot hides the sky behind a low, near-black ceiling (the sun is only a dull
+        // smear through it), the land loses its colour and light, and a cold grey murk swallows everything past a
+        // few dozen blocks. The look ramps in fast (sqrt), so even a moderate winter feels oppressive.
+        float w = sqrt(winter);
         float wday = tnt_daylight();
-        vec3 ash = vec3(0.30, 0.285, 0.27) * (0.18 + 0.82 * wday);
+        vec3 ash = vec3(0.17, 0.165, 0.16) * (0.12 + 0.88 * wday);
+        vec3 murk = vec3(0.13, 0.135, 0.14) * (0.10 + 0.90 * wday);
         float luma = dot(colour, vec3(0.2126, 0.7152, 0.0722));
         if (!ground) {
             vec3 sunDirW = normalize(SunDirAndDetail.xyz + vec3(0.0, 0.001, 0.0));
-            float sunGlow = pow(max(dot(dir, sunDirW), 0.0), 24.0) * wday;
-            colour = mix(colour, ash * (0.55 + 0.45 * luma), 0.88 * winter)
-                + vec3(0.9, 0.5, 0.25) * (sunGlow * 0.25 * winter);
+            float sunGlow = pow(max(dot(dir, sunDirW), 0.0), 40.0) * wday;
+            // Darker towards the zenith: the ceiling hangs low and heavy over the horizon.
+            float up = clamp(dir.y, 0.0, 1.0);
+            vec3 ceiling = mix(ash, ash * 0.45, up);
+            colour = mix(colour, ceiling * (0.6 + 0.4 * luma), 0.97 * w)
+                + vec3(0.55, 0.30, 0.15) * (sunGlow * 0.12 * w);
         } else {
-            vec3 grey = mix(colour, vec3(luma), 0.55 * winter) * (1.0 - 0.42 * winter);
-            float fogAmt = (1.0 - exp(-scene_dist / mix(900.0, 70.0, winter))) * winter;
-            colour = mix(grey, ash * 0.8, fogAmt * 0.85);
+            // Washed out and cold: most of the colour gone, a faint blue-grey cast, much less light.
+            vec3 grey = mix(colour, vec3(luma) * vec3(0.93, 0.97, 1.0), 0.85 * w) * (1.0 - 0.62 * w);
+            float fogAmt = (1.0 - exp(-scene_dist / mix(700.0, 22.0, w))) * w;
+            colour = mix(grey, murk, fogAmt * 0.96);
         }
     }
 

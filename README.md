@@ -188,10 +188,10 @@ Everything lives in `config/realistic_tnt.conf` as `KEY = value` lines. The file
 | `MUSHROOM_FULL_YIELD` | `5000` | TNT count for a fully formed mushroom cloud |
 | `CLOUD_LINGER_SECS` | `240` | Seconds a full mushroom cloud stays in the sky after the blast (`0` turns it off, max `1800`) |
 | `NUCLEAR_WINTER` | `true` | Soot from what burns after a big blast (a firestorm) darkens the overworld sky for days, with ash, snow, ice and cold. A blast over ocean or desert burns nothing and brings no winter, like the 1950s tests |
-| `WINTER_SOOT_BLOCKS` | `200000` | Blocks burnt in a blast's fire zone (for one in-game day) that bring the winter to about 63% |
+| `WINTER_SOOT_BLOCKS` | `50000` | Blocks burnt in a blast's fire zone (for one in-game day) that bring the winter to about 63% |
 | `THERMAL_PULSE_YIELD` | `1000000` | Smallest TNT count (1 kt) whose thermal pulse sets fires |
-| `WINTER_HALF_LIFE_DAYS` | `3` | In-game days for the winter to fade by half (`0.1–100`) |
-| `WINTER_FREEZE` | `true` | Players out under a dark winter sky slowly freeze (leather armour keeps them warm) |
+| `WINTER_HALF_LIFE_DAYS` | `5` | In-game days for the winter to fade by half (`0.1–100`) |
+| `WINTER_FREEZE` | `true` | Players out under a dark winter sky freeze, starve and die of frostbite. A roof over your head or a fire, campfire or lava nearby keeps you alive; each leather piece helps |
 | `DEBRIS_PERCENT` | `5` | Share of destroyed blocks thrown as flying debris |
 | `LIFT_YIELD` | `4.0` | Yield where blasts start lifting the surface |
 | `LIFT_THROWS` | `20` | Max lifted blocks launched as flying debris |

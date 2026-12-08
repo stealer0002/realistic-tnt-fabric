@@ -130,7 +130,7 @@
   "realistic_tnt.config.winter_half_life_days": "Winter half-life (days)",
   "realistic_tnt.config.winter_half_life_days.tip": "In-game days for the winter to fade by half. The config file accepts 0.1 to 100.",
   "realistic_tnt.config.winter_freeze": "Winter freezes",
-  "realistic_tnt.config.winter_freeze.tip": "Players out under a dark winter sky slowly freeze.",
+  "realistic_tnt.config.winter_freeze.tip": "Players out under a dark winter sky freeze, starve and die of frostbite. A roof or a fire nearby saves you; leather helps.",
   "realistic_tnt.config.fallout": "Fallout",
   "realistic_tnt.config.fallout.tip": "Nuclear blasts leave wind-blown radioactive fallout on the chunks downwind.",
   "realistic_tnt.config.radiation_sickness": "Radiation sickness",

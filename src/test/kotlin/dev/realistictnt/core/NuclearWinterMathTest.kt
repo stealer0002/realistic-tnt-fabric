@@ -67,13 +67,13 @@ class NuclearWinterMathTest {
 	@Test
 	fun sootComesFromBurntBlocksNotYield() {
 		assertEquals(0.0f, NuclearWinterMath.sootDose(0))
-		val village = NuclearWinterMath.sootDose(3_000)
+		val village = NuclearWinterMath.sootDose(500)
 		val forest = NuclearWinterMath.sootDose(BlastConstants.WINTER_SOOT_BLOCKS.toInt())
 		assertTrue(village < NuclearWinterMath.VISIBLE, "a burnt village barely shows ($village)")
 		assertEquals(0.632f, forest, 0.01f)
 		assertTrue(NuclearWinterMath.sootDose(1_000_000) in forest..1.0f)
 		// Burning in steps adds up to the same sky as burning all at once.
-		val half = NuclearWinterMath.sootDose(100_000)
+		val half = NuclearWinterMath.sootDose(BlastConstants.WINTER_SOOT_BLOCKS.toInt() / 2)
 		assertEquals(forest, NuclearWinterMath.combine(half, half), 1e-4f)
 		BlastConfig.setForTest(BlastConfig.DEFAULTS.copy(nuclearWinter = false))
 		assertEquals(0.0f, NuclearWinterMath.sootDose(1_000_000))
@@ -101,10 +101,23 @@ class NuclearWinterMathTest {
 	fun effectsScaleWithIntensity() {
 		assertEquals(0, NuclearWinterMath.frostColumns(0.05f))
 		assertTrue(NuclearWinterMath.frostColumns(0.9f) > NuclearWinterMath.frostColumns(0.2f))
-		assertEquals(0.0f, NuclearWinterMath.chillPerTick(0.3f))
-		assertEquals(3.0f, NuclearWinterMath.chillPerTick(1.0f), 1e-6f)
-		assertFalse(NuclearWinterMath.maxSnowLayers(1.0f) > 5)
+		assertEquals(0.0f, NuclearWinterMath.chillPerTick(0.1f))
+		assertEquals(8.0f, NuclearWinterMath.chillPerTick(1.0f), 1e-6f)
+		assertEquals(8, NuclearWinterMath.maxSnowLayers(1.0f))
+		assertEquals(0.0f, NuclearWinterMath.diebackChance(0.1f))
+		assertEquals(1.0f, NuclearWinterMath.diebackChance(1.0f), 1e-6f)
 		assertTrue(NuclearWinterMath.sunlight(1.0f) < NuclearWinterMath.sunlight(0.0f))
+	}
+
+	@Test
+	fun darkestWinterKillsTheUnprepared() {
+		val bare = NuclearWinterMath.frostbitePerSecond(1.0f, 0, warm = false)
+		assertTrue(20.0f / bare < 60.0f, "a bare player dies in under a minute (${20.0f / bare} s)")
+		assertTrue(NuclearWinterMath.frostbitePerSecond(1.0f, 4, warm = false) in 0.01f..bare * 0.3f)
+		assertEquals(0.0f, NuclearWinterMath.frostbitePerSecond(1.0f, 0, warm = true))
+		assertEquals(0.0f, NuclearWinterMath.frostbitePerSecond(0.1f, 0, warm = false))
+		assertTrue(NuclearWinterMath.hungerPerSecond(1.0f) > NuclearWinterMath.hungerPerSecond(0.3f))
+		assertTrue(NuclearWinterMath.sunlight(1.0f) < 0.1f)
 	}
 
 	@Test

@@ -118,30 +118,55 @@ object NuclearWinterMath {
 	/** Below this the winter has no effect at all (and the post pass is skipped). */
 	const val VISIBLE: Float = 0.02f
 
-	/** How much sunlight the soot lets through (1 = clear sky). */
-	fun sunlight(intensity: Float): Float = 1.0f - 0.7f * intensity.coerceIn(0.0f, 1.0f)
+	/** How much sunlight the soot lets through (1 = clear sky, 0.06 at the darkest winter). */
+	fun sunlight(intensity: Float): Float = 1.0f - 0.94f * intensity.coerceIn(0.0f, 1.0f)
 
-	/** Surface columns per player per second that get a chance at frost (snow or ice). */
+	/** Surface columns per player per second that get a chance at frost, dying plants and snow. */
 	fun frostColumns(intensity: Float): Int =
-		if (intensity < FROST_FROM) 0 else min(48, (intensity * 40.0f).toInt() + 2)
+		if (intensity < FROST_FROM) 0 else min(160, (intensity * 150.0f).toInt() + 4)
 
-	/** Snow layers the winter can pile up on the ground. */
+	/** Snow layers the winter can pile up on the ground (up to knee deep). */
 	fun maxSnowLayers(intensity: Float): Int =
-		if (intensity < FROST_FROM) 0 else (1 + ((intensity - FROST_FROM) / (1.0f - FROST_FROM) * 4.0f).toInt()).coerceIn(1, 5)
+		if (intensity < FROST_FROM) 0 else (1 + ((intensity - FROST_FROM) / (1.0f - FROST_FROM) * 7.0f).toInt()).coerceIn(1, 8)
 
-	const val FROST_FROM: Float = 0.12f
+	const val FROST_FROM: Float = 0.08f
+
+	/** Winter where plants under the open sky start to die (leaves drop, grass turns to dirt). */
+	const val DIEBACK_FROM: Float = 0.2f
+
+	/** Chance that a living plant on a frosted column dies this time. */
+	fun diebackChance(intensity: Float): Float =
+		if (intensity < DIEBACK_FROM) 0.0f else (0.15f + 0.85f * (intensity - DIEBACK_FROM) / (1.0f - DIEBACK_FROM)).coerceIn(0.0f, 1.0f)
 
 	/** Winter where exposed players start to freeze. */
-	const val FREEZE_FROM: Float = 0.4f
+	const val FREEZE_FROM: Float = 0.15f
 
 	/**
 	 * Frozen ticks an exposed player gains per tick, after the 2 per tick vanilla thaws out of powder snow.
-	 * Zero below [FREEZE_FROM]; 3 per tick (fully frozen in about 45 s) at the darkest winter.
+	 * Zero below [FREEZE_FROM]; 8 per tick (fully frozen in about 7 s) at the darkest winter.
 	 */
 	fun chillPerTick(intensity: Float): Float =
-		if (intensity < FREEZE_FROM) 0.0f else 3.0f * ((intensity - FREEZE_FROM) / (1.0f - FREEZE_FROM)).coerceIn(0.0f, 1.0f)
+		if (intensity < FREEZE_FROM) 0.0f else 8.0f * ((intensity - FREEZE_FROM) / (1.0f - FREEZE_FROM)).coerceIn(0.0f, 1.0f)
 
-	/** Ash particles per client tick around the camera. */
+	/**
+	 * Health a fully frozen, exposed player loses per second on top of vanilla's freeze damage (which leather
+	 * armour switches off). Up to 2 per second, so a bare player out in the darkest winter dies in under a
+	 * minute. Each leather piece takes off a fifth; [warm] (a fire nearby) stops it.
+	 */
+	fun frostbitePerSecond(intensity: Float, leatherPieces: Int, warm: Boolean): Float {
+		if (warm || intensity < FREEZE_FROM) return 0.0f
+		val cold = ((intensity - FREEZE_FROM) / (1.0f - FREEZE_FROM)).coerceIn(0.0f, 1.0f)
+		return 2.0f * cold * (1.0f - 0.2f * leatherPieces.coerceIn(0, 4))
+	}
+
+	/** Food exhaustion per second an exposed player burns just to stay warm (4 is one hunger point). */
+	fun hungerPerSecond(intensity: Float): Float =
+		if (intensity < FREEZE_FROM) 0.0f else 1.2f * intensity.coerceIn(0.0f, 1.0f)
+
+	/** Winter where the sun is too weak to burn zombies and skeletons. */
+	const val SUNLESS_FROM: Float = 0.35f
+
+	/** Ash and snow particles per client tick around the camera. */
 	fun ashPerTick(intensity: Float): Int =
-		if (intensity < VISIBLE) 0 else (intensity * 18.0f).toInt() + 1
+		if (intensity < VISIBLE) 0 else (intensity * 70.0f).toInt() + 2
 }

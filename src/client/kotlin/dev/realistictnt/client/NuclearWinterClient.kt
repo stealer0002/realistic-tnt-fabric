@@ -46,13 +46,21 @@ object NuclearWinterClient {
 		if (ash <= 0) return
 		val cam = CinematicClient.viewerPos() ?: client.player?.let { V3(it.x, it.eyeY, it.z) } ?: return
 		val rand = level.random
+		// Ash and snow blow sideways with the same wind that drifts the mushroom cloud, harder the darker it gets.
+		val wind = NuclearWinterMath.windAt(level.gameTime.toDouble(), level.getRainLevel(1.0f), level.getThunderLevel(1.0f))
+		val gust = 0.04 + 0.08 * shown
 		for (i in 0 until ash) {
-			val x = cam.x + (rand.nextDouble() - 0.5) * 40.0
-			val y = cam.y + rand.nextDouble() * 18.0 - 4.0
-			val z = cam.z + (rand.nextDouble() - 0.5) * 40.0
+			val x = cam.x + (rand.nextDouble() - 0.5) * 36.0
+			val y = cam.y + rand.nextDouble() * 16.0 - 3.0
+			val z = cam.z + (rand.nextDouble() - 0.5) * 36.0
 			if (!level.canSeeSky(BlockPos.containing(x, y, z))) continue
-			val kind = if (rand.nextFloat() < 0.7f) ParticleTypes.WHITE_ASH else ParticleTypes.ASH
-			level.addParticle(kind, x, y, z, 0.0, -0.02, 0.0)
+			val roll = rand.nextFloat()
+			val kind = when {
+				roll < 0.45f -> ParticleTypes.SNOWFLAKE
+				roll < 0.80f -> ParticleTypes.WHITE_ASH
+				else -> ParticleTypes.ASH
+			}
+			level.addParticle(kind, x, y, z, wind[0] * gust, -0.05 - 0.05 * shown, wind[1] * gust)
 		}
 	}
 
