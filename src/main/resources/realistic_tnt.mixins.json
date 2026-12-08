@@ -8,6 +8,8 @@
 		"FallingBlockEntityInvoker",
 		"FallingBlockImpactMixin",
 		"FireBlockMixin",
+		"FireSpreadMixin",
+		"MobSunMixin",
 		"ServerLevelEntityManagerAccessor",
 		"ServerExplosionMixin",
 		"TntBlockMixin"

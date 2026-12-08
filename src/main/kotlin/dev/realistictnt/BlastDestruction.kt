@@ -6,6 +6,7 @@ import net.minecraft.world.level.block.state.properties.BlockStateProperties
 import dev.realistictnt.core.BlastConfig
 import dev.realistictnt.core.BlastConstants
 import dev.realistictnt.core.BlastMath
+import dev.realistictnt.core.ScorchMath
 import dev.realistictnt.core.BlastProfile
 import dev.realistictnt.core.FacadeMath
 import dev.realistictnt.core.GlobalBlastBudget
@@ -522,7 +523,7 @@ object BlastDestruction {
 		z: Int,
 	): Pair<Int, Int> {
 		if (BlastMath.columnDistance(center, x, z) > reach) return 0 to 0
-		if (BlastMath.unit(BlastMath.mix(Int3(x, 41, z), blastId), 0uL) >= BlastConstants.FIRE_CHANCE) {
+		if (BlastMath.unit(BlastMath.mix(Int3(x, 41, z), blastId), 0uL) >= ScorchMath.fireChance(BlastMath.columnDistance(center, x, z), reach)) {
 			return 0 to 0
 		}
 		val top = WorldOps.surfaceHeight(level, Heightmap.Types.WORLD_SURFACE, x, z) ?: return 1 to 0
@@ -610,7 +611,7 @@ object BlastDestruction {
 				val melt = BlastMath.unit(BlastMath.mix(Int3(x, 8, z), blastId), 0uL)
 				val core = when {
 					r >= radius * 0.3 -> null
-					melt < 0.3 -> magma
+					melt < ScorchMath.magmaChance(r, radius) -> magma
 					fused && melt < 0.5 -> obsidian
 					else -> null
 				}
@@ -639,6 +640,8 @@ object BlastDestruction {
 				}
 				if (colClearedLo <= colClearedHi) {
 					WorldOps.refreshColumnHeightmapsCleared(chunk, lx, lz, colClearedLo, colClearedHi)
+					// Houses on the crater's edge lose the ground under them.
+					if (r >= radius * 0.7) StructuralCollapse.noteClearedColumn(level, x, z, colClearedLo, colClearedHi)
 				}
 			}
 			if (changedHere > 0) WorldOps.finishChunkSectionBatch(level, chunk, wasEmpty)
@@ -942,7 +945,8 @@ object BlastDestruction {
 					blast.profile,
 				) ?: continue
 				val seed = BlastMath.mix(Int3(x, 13, z), blastId)
-				val push = basePush * (0.75 + 0.5 * BlastMath.unit(seed, 0uL))
+				val shade = blast.shadow?.let { it.factor(x, chunk.getHeight(Heightmap.Types.WORLD_SURFACE, lx, lz), z) } ?: 1.0
+				val push = basePush * (0.75 + 0.5 * BlastMath.unit(seed, 0uL)) * shade
 				val near = nearestDist(x.toDouble() + 0.5, z.toDouble() + 0.5)
 				if (push < BlastConstants.LIFT_PUSH) {
 					if (near <= 96.0 && dustPuffs < BlastConstants.LIFT_PUFFS &&
@@ -1022,6 +1026,7 @@ object BlastDestruction {
 					changedHere++
 				}
 				WorldOps.refreshColumnHeightmapsCleared(chunk, lx, lz, low, high)
+				StructuralCollapse.noteClearedColumn(level, x, z, low, high)
 
 				if (near > BlastConstants.SEEN_FLYING) continue
 
@@ -1124,13 +1129,17 @@ object BlastDestruction {
 		return impacts
 	}
 
+	/** Wood, leaves and the like on top of a column: what a firestorm turns into soot (not grass or flowers). */
+	private fun isFuel(state: BlockState): Boolean = state.ignitedByLava() && !state.`is`(BlockTags.REPLACEABLE)
+
 	fun ignite(level: ServerLevel, blast: BlastState, from: Double, to: Double, deadlineNs: Long = Long.MAX_VALUE) {
-		if (!ThermobaricProfile.setsFire(blast.profile) || System.nanoTime() >= deadlineNs) return
+		if (!BlastMath.setsFire(blast.yieldTnt, BlastConfig.get(), blast.profile) || System.nanoTime() >= deadlineNs) return
 		val reach = BlastMath.fireReach(blast.yieldTnt, BlastMath.shockSize(blast.size, blast.shock), BlastConfig.get(), blast.profile)
 		val blastId = blast.id.toULong()
 		val fireState = Blocks.FIRE.defaultBlockState()
 		var tried = 0
 		var lit = 0
+		var fuel = 0.0
 		val chunkSource = level.chunkSource
 		val byChunk = LinkedHashMap<Long, ColBuf>()
 		BlastMath.forEachRingColumn(blast.center, from, to) { x, z ->
@@ -1157,7 +1166,8 @@ object BlastDestruction {
 				val x = cols.x(ci)
 				val z = cols.z(ci)
 				if (BlastMath.columnDistance(blast.center, x, z) > reach) continue
-				if (BlastMath.unit(BlastMath.mix(Int3(x, 41, z), blastId), 0uL) >= BlastConstants.FIRE_CHANCE) continue
+				val chance = ScorchMath.fireChance(BlastMath.columnDistance(blast.center, x, z), reach)
+				if (BlastMath.unit(BlastMath.mix(Int3(x, 41, z), blastId), 0uL) >= chance) continue
 				tried++
 				val lx = x and 15
 				val lz = z and 15
@@ -1165,6 +1175,8 @@ object BlastDestruction {
 				if (top !in (minY + 1)..maxY) continue
 				val st = sections[chunk.getSectionIndex(top)].getBlockState(lx, top and 15, lz)
 				val below = sections[chunk.getSectionIndex(top - 1)].getBlockState(lx, (top - 1) and 15, lz)
+				// Each sampled column stands for 1/chance columns of the disc: an unbiased count of the fuel.
+				if (isFuel(below)) fuel += 1.0 / chance
 				if (st.isAir && !below.isAir && below.fluidState.isEmpty) {
 					mutablePos.set(x, top, z)
 					WorldOps.writeSectionBlock(level, chunk, x, top, z, fireState, st, mutablePos)
@@ -1175,6 +1187,7 @@ object BlastDestruction {
 			}
 			if (changed > 0) WorldOps.finishChunkSectionBatch(level, chunk, wasEmpty)
 		}
+		NuclearWinter.onFuel(level, fuel)
 		if (tried > 0) {
 			WorldOps.debug { "ignite ${from.toInt()}..${to.toInt()}: $tried tried, $lit lit" }
 		}
@@ -1249,7 +1262,7 @@ object BlastDestruction {
 				val melt = BlastMath.unit(BlastMath.mix(Int3(x, 8, z), blastId), 0uL)
 				val core = when {
 					r >= radius * 0.3 -> null
-					melt < 0.3 -> magma
+					melt < ScorchMath.magmaChance(r, radius) -> magma
 					fused && melt < 0.5 -> obsidian
 					else -> null
 				}
@@ -1515,7 +1528,7 @@ object BlastDestruction {
 		minZ: Int,
 		deadlineNs: Long = Long.MAX_VALUE,
 	): Pair<Int, Boolean> {
-		if (!record.fire || !ThermobaricProfile.setsFire(record.profile) || record.yieldTnt < BlastConstants.FIRE_YIELD) {
+		if (!record.fire || !BlastMath.setsFire(record.yieldTnt, record.tuning(), record.profile) || record.yieldTnt < BlastConstants.FIRE_YIELD) {
 			return 0 to true
 		}
 		val radius = record.radius()
@@ -1529,6 +1542,7 @@ object BlastDestruction {
 		val blastId = record.blastId.toULong()
 		var lit = 0
 		var changed = 0
+		var fuel = 0.0
 		val done = record.doneBefore(chunk.pos.pack(), DeferredBlastMath.PASS_IGNITE)
 		val fireState = Blocks.FIRE.defaultBlockState()
 		val minY = chunk.minY
@@ -1548,11 +1562,13 @@ object BlastDestruction {
 				val r = BlastMath.columnDistance(center, x, z)
 				if (r < minR || r > maxR) continue
 				if (done > 0.0 && r <= done) continue
-				if (BlastMath.unit(BlastMath.mix(Int3(x, 41, z), blastId), 0uL) >= BlastConstants.FIRE_CHANCE) continue
+				val chance = ScorchMath.fireChance(BlastMath.columnDistance(center, x, z), reach)
+				if (BlastMath.unit(BlastMath.mix(Int3(x, 41, z), blastId), 0uL) >= chance) continue
 				val top = chunk.getHeight(Heightmap.Types.WORLD_SURFACE, lx, lz) + 1
 				if (top !in (minY + 1)..maxY) continue
 				val st = sections[chunk.getSectionIndex(top)].getBlockState(lx, top and 15, lz)
 				val below = sections[chunk.getSectionIndex(top - 1)].getBlockState(lx, (top - 1) and 15, lz)
+				if (isFuel(below)) fuel += 1.0 / chance
 				if (st.isAir && !below.isAir && below.fluidState.isEmpty) {
 					mutablePos.set(x, top, z)
 					WorldOps.writeSectionBlock(level, chunk, x, top, z, fireState, st, mutablePos)
@@ -1563,6 +1579,7 @@ object BlastDestruction {
 			}
 		}
 		if (changed > 0) WorldOps.finishChunkSectionBatch(level, chunk, wasEmpty)
+		NuclearWinter.onFuel(level, fuel)
 		return lit to completed
 	}
 
@@ -1851,7 +1868,8 @@ object BlastDestruction {
 							val d2 = dx * dx + dy * dy + dz * dz
 							if (d2 <= from2 || d2 > to2) continue
 							val pos = Int3(x, y, z)
-							val dist = sqrt(d2)
+							// Behind a hill or a building the front arrives weaker: treat the window as farther away.
+							val dist = sqrt(d2) / (blast.shadow?.factor(x, y, z) ?: 1.0)
 							if (!BlastMath.glassShatters(pos, blast.seed, dist, range, blast.shock.glassSureFraction)) continue
 							if (!glass && !fixture && facadeMaterial == null) {
 								if (gustReaction(level, state, pos, fx < BlastConstants.GLASS_FX_PER_TICK)) {
@@ -1891,6 +1909,9 @@ object BlastDestruction {
 									if (!WorldOps.setBlockLoadSafe(level, x, y, z, replacement)) null
 									else listOf(BlockPos(x, y, z) to state)
 								} ?: continue
+								if (outcome == FacadeMath.Damage.REMOVE) {
+									for ((editedPos, _) in edits) StructuralCollapse.noteRemoved(level, editedPos.x, editedPos.y, editedPos.z)
+								}
 								for ((editedPos, oldState) in edits) {
 									if (fx < BlastConstants.GLASS_FX_PER_TICK) {
 										level.levelEvent(LevelEvent.PARTICLES_DESTROY_BLOCK, editedPos, Block.getId(oldState))
@@ -2083,8 +2104,10 @@ object BlastDestruction {
 			) ?: continue
 			val covered = entity is LivingEntity && WorldOps.hasBlastCover(entity, blast.center)
 			val enclosed = !covered && blast.profile == BlastProfile.THERMOBARIC && entity is LivingEntity && isEnclosedSpace(level, entity)
-			val damage = ThermobaricProfile.applyDamageModifiers(shockDamage, covered, enclosed, blast.profile)
-			val push = if (covered) rawPush * 0.2 else rawPush
+			// Out in the open, a hill or a building between the entity and the blast still takes the edge off.
+			val shade = if (covered) 1.0 else blast.shadow?.factorAt(entity.x, entity.y, entity.z) ?: 1.0
+			val damage = ThermobaricProfile.applyDamageModifiers((shockDamage * shade).toFloat(), covered, enclosed, blast.profile)
+			val push = if (covered) rawPush * 0.2 else rawPush * shade
 			if (damage >= 0.5f) {
 				val cooldown = entity.invulnerableTime
 				entity.invulnerableTime = 0

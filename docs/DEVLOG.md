@@ -183,8 +183,8 @@ The scenario is a sea 7 blocks deep, with a beach that rises 1 block every 8 up 
 
 ### 6. Known limitations / next steps
 - Blasts in slots 1 and 2 are not included in the cloud deck cut: only the largest, in slot 0, sorts correctly against the deck.
-- The mushroom cloud still lives only `lifeSecs` (12·√(size/4.8) s). Real mushroom clouds last minutes, and stretching that requires changing the slot lifecycle.
-- The mushroom shape is still M13's union of blobs. Left as next steps: a true torus SDF, poloidal roll and a stem "skirt".
+- ~~The mushroom cloud still lives only `lifeSecs`.~~ Done in M32 (lingering clouds).
+- ~~The mushroom shape is still M13's union of blobs.~~ M32 adds the full poloidal roll, the stem skirt and the late pancake.
 - The cost of the destruction passes (lift: up to 235 ms per tick with 1000 TNT) was not optimized. The sync makes the visual wait, but the server is still slow on those ticks. A safe next step is a `coverOf` cache per `BlockState`.
 - The performance logs (`perf …`) and the tsunami census only run with `REALISTIC_TNT_DEBUG`.
 
@@ -255,3 +255,19 @@ Per-pass measurement before the fix: carving at 100–370 ms per tick, lift at 1
 
   The window pass added well under 1 ms per tick in this test.
 - Files: `BlastDestruction.kt` (`shatterWindows`), `BlastEngine.kt`, `core/BlastMath.kt` (`glassShatterChance`, `glassShatters`, `isWindowGlass`, `BlastState.glassReached`), `core/BlastConstants.kt`, `BlastMathTest.kt`.
+
+## Mushroom clouds that last minutes, and nuclear winter (Claude M32, 2026-12-07)
+
+### Lingering mushroom cloud
+- When the server is done with a blast that made a mushroom, the client hands the cloud off to a `LingeringCloud` that keeps drawing on the client's own clock for `CLOUD_LINGER_SECS` (240 s for a full mushroom, x0.6 to x1.6 by size; about 3 min for 5k TNT and 5 to 7 min for megaton bombs). Blasts dropped early (other dimension, evicted, out of reach) do not linger.
+- Lingering clouds share the 3 shader slots with live blasts but always lose to them (score x0.3).
+- Shape over time (`tnt_cloud`, driven by `late`, 0 during the blast to 1 at the end): the cap keeps climbing a little (+30 %), spreads to about 2x its width and flattens into a pancake, the vortex ring keeps rolling but slows down, the stem tears into patches and dissolves, the cloud turns a dirty brown-grey and fades out over the last 30 %.
+- Poloidal roll: the whole torus tube now turns with the roll (weight 1 instead of 0.5), so the billows climb the middle and pour down the outside. A condensation skirt clings to the stem between t = 1 and 9.
+- Wind: `NuclearWinterMath.windAt` depends only on game time and weather (rain x1.6, thunder x2.5), so every client agrees without a packet. The client integrates the drift of each cap every tick (`driftWithWind`) and passes it in the new `Blast0Drift..Blast2Drift` uniforms; the stem shears from the ground to the cap, and once the stem is gone the bounding sphere follows only the cap.
+
+### Nuclear winter
+- Server: `NuclearWinterData` (saved with the overworld) holds the winter intensity and the soot still rising. The soot comes from fire, not yield: every block fire consumes inside a recent blast's fire zone (`firesTo`, for one in-game day) counts, and `n` burnt blocks add `1 - exp(-n / WINTER_SOOT_BLOCKS)` (combined so it saturates). Blasts from `THERMAL_PULSE_YIELD` (1 kt) set fires with their thermal pulse. The soot reaches the sky over about 2.5 min and washes out with a half-life of `WINTER_HALF_LIFE_DAYS`.
+- Effects around each player every 10 ticks: snow layers pile up (up to 5 at the darkest), still water freezes, and from 40 % on players under the open sky gain frozen ticks like in powder snow (`WINTER_FREEZE`; creative and leather armour are immune).
+- Client: `nuclear_winter` packet every 5 s and on join; `NuclearWinterClient` eases the shown value and drops ash around the camera. The shockwave post pass now also runs during a winter (`WinterParams` uniform): brown-grey soot sky with a dim sun glow, desaturated and darker land, thick haze, and less sun on any mushroom cloud.
+- `/tnt winter` shows the intensity, `/tnt winter <0..1>` sets it and `/tnt winter clear` ends it.
+- **The network format changed** (new `nuclear_winter` packet): client and server need the same jar.

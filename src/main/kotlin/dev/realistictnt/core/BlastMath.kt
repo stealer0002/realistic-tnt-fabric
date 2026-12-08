@@ -136,6 +136,12 @@ data class BlastState(
 	/** Resumable chunk cursor inside the current [glassReached]..glassTo shell. */
 	@Transient var glassScanCursor: Int = 0,
 	@Transient var glassScanTarget: Double = -1.0,
+	/** Shock shadow of the terrain and buildings around this blast (built on first use, live only). */
+	@Transient var shadow: ShockShadowField? = null,
+	/** Furthest radius whose buildings the shock front has already hit. */
+	@Transient var structReached: Double = 0.0,
+	@Transient var structScanCursor: Int = 0,
+	@Transient var structScanTarget: Double = -1.0,
 ) {
 	fun origin(): DoubleArray {
 		val y = ground ?: (center[1] - size.toDouble() * 0.45)
@@ -367,10 +373,12 @@ object BlastMath {
 	/**
 	 * Uncapped crater scale (CRATER * cbrt(Y)) the tsunami uses for its water sampling ring and wave
 	 * start radius, so the wave geometry stays as in 0.1.3 even above the CRATER_MAX_RADIUS cap.
+	 * Capped at 512 (the largest crater cap): a megaton nuke put the ring at ~11 km, 1.6 M columns rebuilt
+	 * per ring step, which froze the server for minutes after a Castle Bravo or Ivy Mike near water.
 	 */
 	fun legacyTsunamiCraterRadius(yieldTnt: Float): Double {
 		if (yieldTnt <= 0.0f) return 0.0
-		return BlastConstants.CRATER * cbrt(yieldTnt.toDouble())
+		return min(BlastConstants.CRATER * cbrt(yieldTnt.toDouble()), 512.0)
 	}
 
 	fun rimReach(
@@ -641,16 +649,21 @@ object BlastMath {
 		if (yieldTnt >= tuning.liftYield) liftReach(yieldTnt, size, tuning) else 0.0
 
 	/**
-	 * Reach of the secondary fires a blast leaves behind. Only thermobaric blasts (Trocano) set fires;
-	 * every other blast, nukes included, returns 0 (their shock still breaks, pushes and lifts blocks).
+	 * Whether a blast sets secondary fires: thermobaric blasts (Trocano) always do, and any blast of at least
+	 * [Tuning.thermalPulseYield] does with its thermal pulse (the flash of a nuke sets a city alight, which is
+	 * where the soot of a nuclear winter comes from).
 	 */
+	fun setsFire(yieldTnt: Float, tuning: Tuning = BlastConfig.get(), profile: BlastProfile = BlastProfile.STANDARD): Boolean =
+		ThermobaricProfile.setsFire(profile) || yieldTnt >= tuning.thermalPulseYield
+
+	/** Reach of the secondary fires a blast leaves behind; 0 for blasts that set none ([setsFire]). */
 	fun fireReach(
 		yieldTnt: Float,
 		size: Float,
 		tuning: Tuning = BlastConfig.get(),
 		profile: BlastProfile = BlastProfile.STANDARD,
 	): Double {
-		if (!ThermobaricProfile.setsFire(profile)) return 0.0
+		if (!setsFire(yieldTnt, tuning, profile)) return 0.0
 		val wood = pushReach(yieldTnt, size, tuning.breaksAt[BlastConstants.WOOD], tuning)
 		val base = max(craterRadius(yieldTnt, tuning, profile) * BlastConstants.FIRE_REACH, wood * 1.3)
 		return min(base * ThermobaricProfile.fireReachScale(profile), tuning.destructionMaxRadius.toDouble())
@@ -662,7 +675,7 @@ object BlastMath {
 		tuning: Tuning = BlastConfig.get(),
 		profile: BlastProfile = BlastProfile.STANDARD,
 	): Double =
-		if (tuning.fire && ThermobaricProfile.setsFire(profile) && yieldTnt >= BlastConstants.FIRE_YIELD) {
+		if (tuning.fire && setsFire(yieldTnt, tuning, profile) && yieldTnt >= BlastConstants.FIRE_YIELD) {
 			fireReach(yieldTnt, size, tuning, profile)
 		} else {
 			0.0
@@ -1133,6 +1146,18 @@ object BlastMath {
 	private val coverCache = java.util.concurrent.ConcurrentHashMap<String, Cover>()
 
 	fun coverOf(fullName: String): Cover = coverCache.getOrPut(fullName) { coverOfUncached(fullName) }
+
+	/**
+	 * Fallback for a block from another mod that no tag placed: its blast resistance picks the tier, measured
+	 * against vanilla (glass 0.3, planks 3, stone and bricks 6, obsidian 1200).
+	 */
+	fun coverByResistance(resistance: Float): Cover = when {
+		!resistance.isFinite() || resistance < 0.0f -> Cover.HARD
+		resistance < 1.0f -> Cover.breaks(BlastConstants.FRAGILE)
+		resistance <= 3.0f -> Cover.breaks(BlastConstants.WOOD)
+		resistance <= 6.0f -> Cover.breaks(BlastConstants.MASONRY)
+		else -> Cover.HARD
+	}
 
 	private fun coverOfUncached(fullName: String): Cover {
 		if (!fullName.startsWith("minecraft:")) return Cover.HARD

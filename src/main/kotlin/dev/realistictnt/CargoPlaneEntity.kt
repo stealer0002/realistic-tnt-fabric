@@ -179,8 +179,14 @@ class CargoPlaneEntity(type: EntityType<CargoPlaneEntity>, level: Level) : Entit
 		val lead = MoabDelivery.extractionDrift(SPEED)
 		val rx = targetX - headingX * lead
 		val rz = targetZ - headingZ * lead
-		val bomb: Entity = if (ordnanceId == OrdnanceRegistry.TROCANO.id) {
-			TrocanoEntity(level, rx, y, rz).apply {
+		val cradleBomb: TrocanoEntity? = when (ordnanceId) {
+			OrdnanceRegistry.TROCANO.id -> TrocanoEntity(level, rx, y, rz)
+			OrdnanceRegistry.CASTLE_BRAVO.id -> CastleBravoEntity(level, rx, y, rz)
+			OrdnanceRegistry.GBU43.id -> Gbu43Entity(level, rx, y, rz)
+			else -> null
+		}
+		val bomb: Entity = if (cradleBomb != null) {
+			cradleBomb.apply {
 				setParachute(parachute)
 				siren = this@CargoPlaneEntity.siren
 				dropSpeed = this@CargoPlaneEntity.dropSpeed

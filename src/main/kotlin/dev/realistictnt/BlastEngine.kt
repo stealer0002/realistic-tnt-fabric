@@ -395,6 +395,10 @@ object BlastEngine {
 		blasts.add(blast)
 		StrikeChunkHolds.onBlast(source, blast.id)
 		BlastEffects.onBlastCreated(level, blast, crumbs)
+		// Only nuclear devices (Ivy Mike, RDS-37) carry the nuclear shock profile; conventional TNT never leaves fallout.
+		if (shock === OrdnanceSpec.MOAB_SHOCK) {
+			FalloutEngine.onNuclearBlast(level, centerArr, added)
+		}
 		UnderwaterBlastEffects.onBlastCreated(level, blast)
 		TsunamiEngine.trySpawnFromBlast(level, blast)
 		WorldOps.debug { "detonate dim=$dimension yield=$added big=$big buried=$buried folded=${folded.size} thrown=$thrown" }
@@ -597,6 +601,16 @@ object BlastEngine {
 			}
 			lap(4)
 
+			// Shock shadow: march the terrain rays a little ahead of every shock pass, so hills and buildings are
+			// read before the front knocks them down.
+			val shadow = StructuralShock.shadowOf(level, b, tuning)
+			if (shadow != null && budget.hasTime()) {
+				val ahead = max(front, max(b.shockReached, b.lifted)) + 24.0
+				BlastPerfProfiler.measure(BlastPerfProfiler.Stage.SHOCKWAVE) {
+					shadow.prewarm(ahead.toInt(), budget.deadlineNs)
+				}
+			}
+
 			if (b.big && b.yieldTnt >= tuning.liftYield && b.lifted < liftTo &&
 				budget.liftColumnsRemaining > 0.0 && budget.hasTime()
 			) {
@@ -697,6 +711,14 @@ object BlastEngine {
 					budget.glassSectionsRemaining = max(0, budget.glassSectionsRemaining - 16)
 				}
 			}
+			// The shock front against buildings: walls give way where the push beats them, and what loses its
+			// support comes down through StructuralCollapse.
+			val structTo = min(StructuralShock.reach(b, tuning), b.shockReached)
+			if (b.structReached < structTo && budget.hasTime()) {
+				b.structReached = BlastPerfProfiler.measure(BlastPerfProfiler.Stage.GLASS) {
+					StructuralShock.sweep(level, b, viewers, b.structReached, structTo, budget.deadlineNs)
+				}
+			}
 			lap(7)
 
 			if (b.big && ranRingWork) adaptWorkScale(b, (System.nanoTime() - jobStart) / 1_000_000.0, budgetMs)
@@ -725,7 +747,8 @@ object BlastEngine {
 			val destRange = BlastMath.destructionShockRange(it.yieldTnt, it.size, it.shock, tuning)
 			val gRange = BlastMath.glassRange(it.yieldTnt, it.size, it.shock, tuning)
 			val shockDone = it.shockReached >= destRange - 1e-3 &&
-				it.glassReached >= min(gRange, it.shockReached) - 1e-3
+				it.glassReached >= min(gRange, it.shockReached) - 1e-3 &&
+				it.structReached >= min(StructuralShock.reach(it, tuning), it.shockReached) - 1e-3
 			val remove = it.dimension == dimension && it.impacts.isEmpty() && it.suctions.isEmpty() && it.ticks > BlastMath.lifeTicks(it.size) &&
 				((!it.big && shockDone) || (it.passesDone && shockDone) || it.ticks > BlastMath.lifeTicks(it.size) * 3)
 			if (remove) WaveReactions.forget(it.id)

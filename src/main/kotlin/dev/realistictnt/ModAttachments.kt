@@ -18,6 +18,27 @@ object ModAttachments {
 		Codec.LONG.listOf()
 	)
 
+	/** Whole-body radiation dose in sievert. Not copied on death: a respawn starts clean. */
+	@JvmField
+	val RADIATION_DOSE: AttachmentType<Double> = AttachmentRegistry.createPersistent(
+		Identifier.fromNamespaceAndPath(RealisticTnt.MOD_ID, "radiation_dose"),
+		Codec.DOUBLE
+	)
+
+	/** Game time until which potassium iodide protects the thyroid. */
+	@JvmField
+	val IODINE_UNTIL: AttachmentType<Long> = AttachmentRegistry.createPersistent(
+		Identifier.fromNamespaceAndPath(RealisticTnt.MOD_ID, "iodine_until"),
+		Codec.LONG
+	)
+
+	/** Game time until which Prussian blue speeds up decorporation. */
+	@JvmField
+	val PRUSSIAN_UNTIL: AttachmentType<Long> = AttachmentRegistry.createPersistent(
+		Identifier.fromNamespaceAndPath(RealisticTnt.MOD_ID, "prussian_until"),
+		Codec.LONG
+	)
+
 	fun init() {
 		// Triggers static initialization.
 	}

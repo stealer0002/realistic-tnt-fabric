@@ -2,6 +2,7 @@ package dev.realistictnt.client.holo
 
 import com.mojang.blaze3d.vertex.PoseStack
 import com.mojang.blaze3d.vertex.VertexConsumer
+import dev.realistictnt.client.UiPalette
 import net.minecraft.client.gui.Font
 import net.minecraft.client.multiplayer.ClientLevel
 import net.minecraft.client.Minecraft
@@ -44,17 +45,17 @@ object HoloLayout {
 
 /** Colours used by the panels. Values with an alpha of 0x80 or more are negative as Int, hence toInt(). */
 object HoloColors {
-	val BG = 0xD0060D16.toInt()
+	val BG = UiPalette.PANEL_BG
 	val HEADER_BG = 0xC0103040.toInt()
 	val CARD_BG = 0xB0101C28.toInt()
-	val CYAN = 0xFF38E0FF.toInt()
+	val CYAN = UiPalette.CYAN
 	val CYAN_DIM = 0x8038E0FF.toInt()
-	val AMBER = 0xFFFFB13B.toInt()
-	val TEXT = 0xFFE4F6FF.toInt()
-	val DIM = 0xFF8FA5B6.toInt()
-	val GREEN = 0xFF57F59A.toInt()
-	val RED = 0xFFFF6565.toInt()
-	val EDGE = 0xFF2D4A5C.toInt()
+	val AMBER = UiPalette.AMBER
+	val TEXT = UiPalette.TEXT
+	val DIM = UiPalette.DIM
+	val GREEN = UiPalette.SAFE
+	val RED = UiPalette.LETHAL
+	val EDGE = UiPalette.EDGE
 	val BTN = 0xE0183A4D.toInt()
 	val BTN_RED = 0xE0B02A2A.toInt()
 	val BTN_ORANGE = 0xE0B5651D.toInt()
@@ -144,8 +145,8 @@ abstract class HoloPanel(open val title: String, val origin: Vec3, facing: Vec3)
 	/** Called once by the controller right after this panel becomes the open one. */
 	open fun onOpen() {}
 
-	/** Country code whose national anthem plays while this panel is open, or null for none. */
-	open fun anthemCountry(): String? = null
+	/** Sound event id of the anthem that plays while this panel is open, or null for none. */
+	open fun anthemSoundId(): String? = null
 
 	/** Advances [tick] and runs [onTick]. Called by the controller once per client tick. */
 	fun advanceTick() {

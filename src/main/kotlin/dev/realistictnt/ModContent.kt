@@ -21,8 +21,10 @@ import net.minecraft.world.item.ItemStack
 import net.minecraft.world.item.Items
 import net.minecraft.world.level.block.Block
 import net.minecraft.world.level.block.Blocks
+import net.minecraft.world.level.block.RotatedPillarBlock
 import net.minecraft.world.level.block.SoundType
 import net.minecraft.world.level.block.state.BlockBehaviour
+import net.minecraft.world.level.material.MapColor
 
 object ModContent {
 	val TNT_X2: ValuedTntBlock = registerValuedTnt("tnt_x2", 2L)
@@ -51,6 +53,28 @@ object ModContent {
 		TacticalRemoteItem(Item.Properties().setId(key).stacksTo(1))
 	}
 
+	val GEIGER_COUNTER: Item = registerItem("geiger_counter") { key ->
+		GeigerCounterItem(Item.Properties().setId(key).stacksTo(1))
+	}
+
+	val DOSIMETER: Item = registerItem("dosimeter") { key ->
+		DosimeterItem(Item.Properties().setId(key).stacksTo(1))
+	}
+
+	val POTASSIUM_IODIDE: Item = registerItem("potassium_iodide") { key ->
+		RadiationPillItem(
+			Item.Properties().setId(key).stacksTo(16), "potassium_iodide",
+			{ ModAttachments.IODINE_UNTIL }, dev.realistictnt.core.RadiationMath.IODINE_TICKS,
+		)
+	}
+
+	val PRUSSIAN_BLUE: Item = registerItem("prussian_blue") { key ->
+		RadiationPillItem(
+			Item.Properties().setId(key).stacksTo(16), "prussian_blue",
+			{ ModAttachments.PRUSSIAN_UNTIL }, dev.realistictnt.core.RadiationMath.PRUSSIAN_TICKS,
+		)
+	}
+
 	val MOAB: MoabBlock = registerBlock("moab") { key ->
 		MoabBlock(
 			BlockBehaviour.Properties.of()
@@ -73,6 +97,18 @@ object ModContent {
 		TrocanoBlock(ordnanceBlockProperties(key, strength = 2.0f))
 	}
 
+	val CASTLE_BRAVO: CastleBravoBlock = registerBlock("castle_bravo") { key ->
+		CastleBravoBlock(ordnanceBlockProperties(key, strength = 2.0f))
+	}
+
+	val GBU43: Gbu43Block = registerBlock("gbu43") { key ->
+		Gbu43Block(ordnanceBlockProperties(key, strength = 2.0f))
+	}
+
+	val MK16: Mk16Block = registerBlock("mk16") { key ->
+		Mk16Block(ordnanceBlockProperties(key, strength = 2.0f))
+	}
+
 	val BOMB_ASSEMBLY_TABLE: BombAssemblyBlock = registerBlock("bomb_assembly_table") { key ->
 		BombAssemblyBlock(
 			BlockBehaviour.Properties.of()
@@ -81,6 +117,15 @@ object ModContent {
 				.noOcclusion()
 				.sound(SoundType.METAL)
 		)
+	}
+
+	/** Log the fire ate but left standing: black, brittle, drops charcoal. Keeps the log's axis. */
+	val CHARRED_LOG: RotatedPillarBlock = registerBlock("charred_log") { key ->
+		RotatedPillarBlock(charredProperties(key, 1.0f))
+	}
+
+	val CHARRED_PLANKS: Block = registerBlock("charred_planks") { key ->
+		Block(charredProperties(key, 0.8f))
 	}
 
 	private val MOAB_ENTITY_KEY: ResourceKey<EntityType<*>> = ResourceKey.create(
@@ -172,6 +217,39 @@ object ModContent {
 			.build(key)
 	}
 
+	val CASTLE_BRAVO_ENTITY: EntityType<CastleBravoEntity> = registerEntityType("castle_bravo") { key ->
+		EntityType.Builder.of(::CastleBravoEntity, MobCategory.MISC)
+			.sized(1.4f, 1.0f)
+			.clientTrackingRange(12)
+			.updateInterval(1)
+			.build(key)
+	}
+
+	val GBU43_ENTITY: EntityType<Gbu43Entity> = registerEntityType("gbu43") { key ->
+		EntityType.Builder.of(::Gbu43Entity, MobCategory.MISC)
+			.sized(1.4f, 1.0f)
+			.clientTrackingRange(12)
+			.updateInterval(1)
+			.build(key)
+	}
+
+	val MK16_ENTITY: EntityType<Mk16Entity> = registerEntityType("mk16") { key ->
+		EntityType.Builder.of(::Mk16Entity, MobCategory.MISC)
+			.sized(1.4f, 1.0f)
+			.clientTrackingRange(12)
+			.updateInterval(1)
+			.build(key)
+	}
+
+	val B36_ENTITY: EntityType<B36BomberEntity> = registerEntityType("b36") { key ->
+		EntityType.Builder.of(::B36BomberEntity, MobCategory.MISC)
+			.sized(50.0f, 12.0f)
+			.clientTrackingRange(40)
+			.updateInterval(1)
+			.noSave()
+			.build(key)
+	}
+
 	val TU16_ENTITY: EntityType<Tu16BomberEntity> = registerEntityType("tu16") { key ->
 		EntityType.Builder.of(::Tu16BomberEntity, MobCategory.MISC)
 			.sized(35.0f, 10.0f)
@@ -189,6 +267,27 @@ object ModContent {
 			.noSave()
 			.build(key)
 	}
+
+	/** Black rain streak: soot and fallout washed out of a young nuclear cloud. Client-side only. */
+	val BLACK_RAIN_PARTICLE: SimpleParticleType = Registry.register(
+		BuiltInRegistries.PARTICLE_TYPE,
+		id("black_rain"),
+		FabricParticleTypes.simple()
+	)
+
+	/** Grey fallout ash sifting down from an older cloud. Client-side only. */
+	val FALLOUT_ASH_PARTICLE: SimpleParticleType = Registry.register(
+		BuiltInRegistries.PARTICLE_TYPE,
+		id("fallout_ash"),
+		FabricParticleTypes.simple()
+	)
+
+	/** Snow greyed by soot, falling through a nuclear winter. Client-side only. */
+	val SOOTY_SNOW_PARTICLE: SimpleParticleType = Registry.register(
+		BuiltInRegistries.PARTICLE_TYPE,
+		id("sooty_snow"),
+		FabricParticleTypes.simple()
+	)
 
 	/** Soft white puff left behind the MC-130 engines and wingtips. Client-side only. */
 	val CONTRAIL_PARTICLE: SimpleParticleType = Registry.register(
@@ -212,11 +311,20 @@ object ModContent {
 				output.accept(Items.TNT)
 				output.accept(DETONATOR)
 				output.accept(TACTICAL_REMOTE)
+				output.accept(GEIGER_COUNTER)
+				output.accept(DOSIMETER)
+				output.accept(POTASSIUM_IODIDE)
+				output.accept(PRUSSIAN_BLUE)
 				output.accept(MOAB)
 				output.accept(RDS37)
 				output.accept(SC500)
 				output.accept(TROCANO)
+				output.accept(CASTLE_BRAVO)
+				output.accept(GBU43)
+				output.accept(MK16)
 				output.accept(BOMB_ASSEMBLY_TABLE)
+				output.accept(CHARRED_LOG)
+				output.accept(CHARRED_PLANKS)
 				for (block in VALUED_BLOCKS) {
 					output.accept(block)
 				}
@@ -248,7 +356,7 @@ object ModContent {
 		Registry.register(
 			BuiltInRegistries.ITEM,
 			itemKey,
-			BlockItem(block, itemProps)
+			ValuedTntItem(block, worth, itemProps)
 		)
 		return block
 	}
@@ -267,6 +375,13 @@ object ModContent {
 		val itemKey = ResourceKey.create(Registries.ITEM, id(path))
 		return Registry.register(BuiltInRegistries.ITEM, itemKey, factory(itemKey))
 	}
+
+	private fun charredProperties(key: ResourceKey<Block>, strength: Float): BlockBehaviour.Properties =
+		BlockBehaviour.Properties.of()
+			.setId(key)
+			.mapColor(MapColor.COLOR_BLACK)
+			.strength(strength)
+			.sound(SoundType.WOOD)
 
 	private fun ordnanceBlockProperties(key: ResourceKey<Block>, strength: Float): BlockBehaviour.Properties =
 		BlockBehaviour.Properties.of()

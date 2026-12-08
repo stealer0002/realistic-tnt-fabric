@@ -5,7 +5,7 @@
 <h1 align="center">Realistic TNT</h1>
 
 <p align="center">
-  <b>Progressive craters · synced shockwaves · mushroom clouds · real-water tsunamis · Ivy Mike · RDS-37 · Stuka · Trocano · TNT up to x1,000,000</b><br/>
+  <b>Progressive craters · synced shockwaves · mushroom clouds · real-water tsunamis · Ivy Mike · Mk 16 · Castle Bravo · MOAB · RDS-37 · Stuka · Trocano · TNT up to x1,000,000</b><br/>
   A Fabric mod for Minecraft Java Edition that keeps megablasts smooth at 20 TPS.
 </p>
 
@@ -38,10 +38,10 @@
 <td width="50%" valign="top">
 
 ### 🕳️ Progressive craters
-- **Multi-stage destruction:** crater carving, raised rims, wall slumping, surface lift and flying debris. The shockwave flattens plants, leaves and glass, throws wood and dirt and knocks buildings down. Only thermobaric blasts (Trocano) leave secondary fires.
+- **Multi-stage destruction:** crater carving, raised rims, wall slumping, surface lift and flying debris. The shockwave flattens plants, leaves and glass, throws wood and dirt and knocks buildings down. Secondary fires come from the Trocano (its in-game blast uses a thermobaric-style profile; the real bomb's fill was never published) and from the thermal pulse of any blast of 1 kt or more, like the flash of a nuke.
 - **Shattered windows:** glass and panes break as the shockwave sweeps past, all the way to the end of its reach, with a natural falloff near the edge. Cities feel the blast.
 - **Thermal scorching:** blasts cook the ground into `blackstone`, `glass` and `coarse_dirt`.
-- **Deferred megablasts:** chunks that were unloaded during a huge blast get their crater, rim, scorch (and Trocano fires) when they load later, even after a server restart.
+- **Deferred megablasts:** chunks that were unloaded during a huge blast get their crater, rim, scorch (and fires) when they load later, even after a server restart.
 - **Smooth at scale:** adaptive tick budgeting and chunk batching keep `100,000+` TNT from freezing the server.
 
 </td>
@@ -76,12 +76,12 @@
 <tr>
 <td width="50%" valign="top">
 
-### 💣 Heavy ordnance: Ivy Mike, RDS-37, Stuka and Trocano
+### 💣 Heavy ordnance: Ivy Mike, Mk 16, Castle Bravo, MOAB, RDS-37, Stuka and Trocano
 - **3-block cradle:** place it on the ground and light it with redstone, Flint & Steel, a Fire Charge, a nearby explosion, or a linked Remote Detonator.
-- **Ivy Mike, 10.4 Mt real yield:** the bomb is the Ivy Mike, and its real 10.4 Mt yield is what it delivers in game. The Tactical Notebook's power setting scales it from `×0.5` to `×4.0` (5.2 Mt to 41.6 Mt). One yield unit is one kilogram of TNT.
+- **Ivy Mike, 10.4 Mt real yield:** the first thermonuclear device, and its real 10.4 Mt yield is what it delivers in game. The Tactical Notebook's power setting scales it from `×0.5` to `×4.0` (5.2 Mt to 41.6 Mt). One yield unit is one kilogram of TNT.
 - **Scale limits:** Minecraft cannot simulate kilometres, so the reach is capped: destruction at 512 blocks (`DESTRUCTION_MAX_RADIUS`), craters at 250 blocks (`CRATER_MAX_RADIUS`) and shockwave visuals at 1500 blocks (`VISUAL_MAX_RADIUS`).
-- **Airburst 1.8 m, like the real bomb:** a placed or air-dropped Ivy Mike fires 1.8 m above the ground, low enough to act as a surface burst: it digs a full crater up to the 250-block cap. Its shock reaches the 512-block destruction cap: structural damage and window breakage reach it (no fires: only the thermobaric Trocano sets fires), and a bare player takes lethal shock damage out to 500 blocks.
-- **Air-raid siren:** a real siren wails at the target and on the falling bomb, and whenever a placed bomb is lit. Audible up to about 256 blocks.
+- **A test device, not a bomb:** the real Ivy Mike was a ~74 t cryogenic device fired in a shot cab on Elugelab, too heavy for any aircraft. So no plane brings it: you place it, or the Tactical Notebook sets it on the target and fires it after a 10 s countdown. It is a surface burst, like the real shot: it digs a full crater up to the 250-block cap. Its shock reaches the 512-block destruction cap: structural damage, window breakage and the fires of its thermal pulse reach it, and a bare player takes lethal shock damage out to 500 blocks.
+- **Air-raid siren:** a real siren wails at the target and on the falling bomb, and whenever a placed bomb is lit (not the Ivy Mike: it was a test shot on an evacuated atoll). Audible up to about 256 blocks.
 
 </td>
 <td width="50%" valign="top">
@@ -96,6 +96,29 @@
 </table>
 
 See [docs/README-0.1.4.md](docs/README-0.1.4.md) for the 0.1.4 release notes: ordnance details, recipes, and menu controls.
+
+## 🎯 Arsenal
+
+<p align="center"><img src="docs/media/arsenal_gallery.png" alt="The arsenal: seven historical bombs, nose colour = class" width="100%" /></p>
+
+On the RDS-37, Mk 16, Castle Bravo, MOAB, SC 500 and Trocano items the nose colour tells the class at a glance: **red = nuclear**, **orange = large blast with fires**, **black = conventional**.
+
+| | Bomb | Class | Yield | Delivery |
+|:---:|---|---|---|---|
+| <img src="src/main/resources/assets/realistic_tnt/textures/gui/moab_thumb.png" width="160" alt="Ivy Mike" /> | **Ivy Mike** (US, 1952) | 🔴 Nuclear | 10.4 Mt, `×0.5` to `×4.0` | None: fired in place (surface shot) |
+| <img src="src/main/resources/assets/realistic_tnt/textures/gui/rds37_thumb.png" width="160" alt="RDS-37" /> | **RDS-37** (USSR, 1955) | 🔴 Nuclear | 1.6 Mt | Tu-16, parachute, high airburst |
+| <img src="src/main/resources/assets/realistic_tnt/textures/gui/sc500_thumb.png" width="160" alt="Stuka SC 500" /> | **SC 500** (Germany) | ⚫ Conventional | ~220 kg of explosive | Ju 87 dive, up to 90 in formation |
+| <img src="src/main/resources/assets/realistic_tnt/textures/gui/trocano_thumb.png" width="160" alt="Trocano" /> | **Trocano** (Brazil) | 🟠 Large blast | ~9.5 t (estimate, official data is restricted), sets fires even below the 1 kt thermal pulse | C-130, parachute |
+| <img src="src/main/resources/assets/realistic_tnt/textures/gui/castle_bravo_thumb.png" width="160" alt="Castle Bravo" /> | **Castle Bravo** (US, 1954) | 🔴 Nuclear | 15 Mt surface burst, the heaviest fallout | C-130, parachute |
+| <img src="src/main/resources/assets/realistic_tnt/textures/gui/gbu43_thumb.png" width="160" alt="GBU-43/B MOAB" /> | **GBU-43/B MOAB** (US, 2017) | ⚫ Conventional | ~8.5 t of H6 (~11 t TNT, est.) | MC-130 extraction, GPS-guided freefall |
+| <img src="src/main/resources/assets/realistic_tnt/textures/gui/mk16_thumb.png" width="160" alt="Mk 16" /> | **Mk 16 / EC-16** (US, 1954) | 🔴 Nuclear | 7 Mt (design 6-8 Mt, est.), the weaponized Ivy Mike | B-36, parachute, high airburst |
+
+
+---
+
+## ☢️ Nuclear winter & fallout
+
+After a big blast the fallout drifts downwind as a radioactive plume, with black rain and ash, and chunks it crosses stay hot: carry a Geiger counter, and watch the mobs that survive a heavy dose mutate. If enough burns, the soot closes the sky for days: a near-black ceiling with a rust horizon, sooty snow, dry lightning behind the clouds, and a cold that kills anyone caught outside. See [docs/README-0.1.4.1.md](docs/README-0.1.4.1.md) for everything new in 0.1.4.1.
 
 ---
 
@@ -163,6 +186,8 @@ See the [0.1.3 release notes](https://github.com/stealer0002/realistic-tnt-fabri
 
 Everything lives in `config/realistic_tnt.conf` as `KEY = value` lines. The file is created automatically at `config/realistic_tnt.conf` the first time the game (or server) starts.
 
+**In-game screen:** with [Mod Menu](https://modrinth.com/mod/modmenu) installed, open *Mods → Realistic TNT → Config* to change the common settings with sliders and toggles. Saving writes the same file and applies right away in singleplayer. On a dedicated server, the server's own file decides destruction and tsunamis. Expert keys stay file-only.
+
 | Key | Default | What it does |
 |---|:---:|---|
 | `TNT_FLASH` | `1.0` | Screen flash and afterimage strength. **Set to `0` for photosensitivity.** |
@@ -170,12 +195,18 @@ Everything lives in `config/realistic_tnt.conf` as `KEY = value` lines. The file
 | `TNT_DETAIL` | `1` | Shader quality: `0` low, `1` normal, `2` high |
 | `MUSHROOM_MIN_YIELD` | `1000` | TNT count where the mushroom cloud starts to form |
 | `MUSHROOM_FULL_YIELD` | `5000` | TNT count for a fully formed mushroom cloud |
+| `CLOUD_LINGER_SECS` | `240` | Seconds a full mushroom cloud stays in the sky after the blast (`0` turns it off, max `1800`) |
+| `NUCLEAR_WINTER` | `true` | Soot from what burns after a big blast (a firestorm) darkens the overworld sky for days, with ash, snow, ice and cold. A blast over ocean or desert burns nothing and brings no winter, like the 1950s tests |
+| `WINTER_SOOT_BLOCKS` | `50000` | Blocks burnt in a blast's fire zone (for one in-game day) that bring the winter to about 63% |
+| `THERMAL_PULSE_YIELD` | `1000000` | Smallest TNT count (1 kt) whose thermal pulse sets fires |
+| `WINTER_HALF_LIFE_DAYS` | `5` | In-game days for the winter to fade by half (`0.1–100`) |
+| `WINTER_FREEZE` | `true` | Players out under a dark winter sky freeze, starve and die of frostbite. A roof over your head or a fire, campfire or lava nearby keeps you alive; each leather piece helps |
 | `DEBRIS_PERCENT` | `5` | Share of destroyed blocks thrown as flying debris |
 | `LIFT_YIELD` | `4.0` | Yield where blasts start lifting the surface |
 | `LIFT_THROWS` | `20` | Max lifted blocks launched as flying debris |
 | `MAX_THROW_SPEED` | `1.6` | Speed cap for thrown blocks |
 | `MAX_FALLING` | `1024` | Cap on falling-block entities |
-| `SCORCH` / `FIRE` | `true` | Thermal scorching / secondary fires (thermobaric blasts such as the Trocano only) |
+| `SCORCH` / `FIRE` | `true` | Thermal scorching / secondary fires (the Trocano, and the thermal pulse of blasts from `THERMAL_PULSE_YIELD` up) |
 | `KNOCKBACK` | `1.35` | Knockback multiplier |
 | `TSUNAMI` | `true` | Water blasts create tsunamis |
 | `TSUNAMI_MIN_YIELD` | `10` | Smallest blast that makes a wave |
@@ -204,7 +235,8 @@ There are also expert keys (`ESCAPE_SPEED`, `MAX_FOLD`, `BREAKS_AT`). Leave them
 ## ❤️ Credits & license
 
 - Original mod by **stealer0002**: [horizon-realistic-tnt](https://github.com/stealer0002/horizon-realistic-tnt)
-- Java Edition / Fabric port by **Gemini 4 Neon**
+- Java Edition / Fabric port by **stealer0002**, built with the help of **Gemini 4 Neon** (Antigravity)
+- Anthems of the newer bombs, both public domain: *The Star-Spangled Banner*, U.S. Marine Band, c. 1953 (Library of Congress) for the Castle Bravo and the Mk 16; *The Star-Spangled Banner*, U.S. Navy Band, 2022 for the GBU-43/B MOAB
 - Released under the **[MIT License](LICENSE)**
 
 <p align="center"><sub>Light the fuse responsibly. 🧨</sub></p>

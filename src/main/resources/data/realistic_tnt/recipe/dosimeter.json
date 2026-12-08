@@ -1,0 +1,19 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "equipment",
+  "key": {
+    "Q": "minecraft:quartz",
+    "P": "minecraft:glass_pane",
+    "G": "minecraft:gold_nugget",
+    "I": "minecraft:iron_ingot"
+  },
+  "pattern": [
+    " P ",
+    "GQG",
+    " I "
+  ],
+  "result": {
+    "id": "realistic_tnt:dosimeter",
+    "count": 1
+  }
+}

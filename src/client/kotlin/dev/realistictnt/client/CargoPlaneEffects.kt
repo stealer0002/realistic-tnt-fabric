@@ -1,5 +1,6 @@
 package dev.realistictnt.client
 
+import dev.realistictnt.B36BomberEntity
 import dev.realistictnt.CargoPlaneEntity
 import dev.realistictnt.ModSoundEvents
 import dev.realistictnt.StukaEntity
@@ -70,6 +71,21 @@ object CargoPlaneEffects {
 							exhaustZ = CARGO_EXHAUST_Z,
 							engineY = CargoPlaneModel.ENGINE_Y.toDouble(),
 							engineX = CargoPlaneModel.ENGINE_X,
+						)
+					}
+				}
+				is B36BomberEntity -> {
+					aliveDrones.add(entity.uuid)
+					ensureDrone(client, entity, entity.entry.sounds.enginePitch)
+					if (player.distanceToSqr(entity) <= CONTRAIL_RANGE * CONTRAIL_RANGE) {
+						recordLevelContrail(
+							entity = entity,
+							yawDeg = entity.planeYaw(),
+							exhaustZ = B36Model.EXHAUST_Z.toDouble(),
+							engineY = B36Model.ENGINE_Y.toDouble(),
+							engineX = B36Model.ENGINE_X,
+							pairCentre = B36Model.ENGINE_X,
+							widthScale = 0.85,
 						)
 					}
 				}

@@ -1,0 +1,20 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "equipment",
+  "key": {
+    "G": "minecraft:gold_ingot",
+    "C": "minecraft:copper_ingot",
+    "R": "minecraft:redstone",
+    "Q": "minecraft:quartz",
+    "P": "minecraft:glass_pane"
+  },
+  "pattern": [
+    "CPC",
+    "GRG",
+    "CQC"
+  ],
+  "result": {
+    "id": "realistic_tnt:geiger_counter",
+    "count": 1
+  }
+}

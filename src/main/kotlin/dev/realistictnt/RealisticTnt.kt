@@ -27,7 +27,10 @@ object RealisticTnt : ModInitializer {
 		ModAttachments.init()
 		ModContent.init()
 		ModSoundEvents.init()
+		RadiationEffects.init()
 		ModNetworking.init()
+		FalloutNetworking.init()
+		LodMap.init()
 		FuseController.initTicketType()
 
 		CommandRegistrationCallback.EVENT.register { dispatcher, _, _ ->
@@ -53,7 +56,11 @@ object RealisticTnt : ModInitializer {
 			BlastPerfProfiler.beginLevelTick()
 			val tickStartNs = System.nanoTime()
 			try {
-				val deadlineNs = GlobalBlastBudget.deadlineNs(tickStartNs, BlastConfig.get())
+				// When the server is already behind, the crater takes a smaller slice so the game keeps 20 TPS.
+				val serverMs = level.server.averageTickTimeNanos / 1_000_000.0
+				val budgetNs = (GlobalBlastBudget.deadlineNs(tickStartNs, BlastConfig.get()) - tickStartNs) *
+					GlobalBlastBudget.loadScale(serverMs)
+				val deadlineNs = tickStartNs + budgetNs.toLong()
 				BlastPerfProfiler.measure(BlastPerfProfiler.Stage.FUSES) {
 					FuseController.onLevelTick(level)
 				}
@@ -61,9 +68,15 @@ object RealisticTnt : ModInitializer {
 					StrikeChunkHolds.onLevelTick(level)
 				}
 				BlastEngine.onLevelTick(level, deadlineNs)
+				if (StructuralCollapse.hasWork(level) && System.nanoTime() < deadlineNs) {
+					BlastPerfProfiler.measure(BlastPerfProfiler.Stage.FALLING) {
+						StructuralCollapse.tick(level, deadlineNs)
+					}
+				}
 				BlastPerfProfiler.measure(BlastPerfProfiler.Stage.CINEMATIC) {
 					CinematicSessions.onLevelTick(level)
 				}
+				BlastPerfProfiler.measure(BlastPerfProfiler.Stage.WINTER) { NuclearWinter.onLevelTick(level) }
 				if (TsunamiEngine.hasPendingWork(level) && System.nanoTime() < deadlineNs) {
 					BlastPerfProfiler.measure(BlastPerfProfiler.Stage.TSUNAMI) {
 						TsunamiEngine.onLevelTick(level, deadlineNs)
@@ -74,6 +87,9 @@ object RealisticTnt : ModInitializer {
 						ChunkRelightQueue.tick(level, deadlineNs)
 					}
 				}
+				// Fallout runs every tick regardless of the blast budget: it is cheap and the plume must keep moving.
+				BlastPerfProfiler.measure(BlastPerfProfiler.Stage.FALLOUT) { FalloutEngine.onLevelTick(level) }
+				BlastPerfProfiler.measure(BlastPerfProfiler.Stage.FIRE_ENGINE) { FireEngine.onLevelTick(level) }
 				if (System.nanoTime() < deadlineNs) {
 					BlastPerfProfiler.measure(BlastPerfProfiler.Stage.DEFERRED) {
 						DeferredBlastEngine.onLevelTick(level, deadlineNs)
@@ -81,6 +97,7 @@ object RealisticTnt : ModInitializer {
 				}
 			} finally {
 				BlastPerfProfiler.endLevelTick(WorldOps.dimensionId(level), System.nanoTime() - tickStartNs)
+				if (level === level.server.overworld()) PerfWatch.onOverworldTick(level)
 			}
 		}
 		ServerLevelEvents.UNLOAD.register { _, level ->
@@ -91,15 +108,23 @@ object RealisticTnt : ModInitializer {
 			DeferredBlastEngine.onLevelUnload(level)
 			TsunamiEngine.onLevelUnload(level)
 			ChunkRelightQueue.onLevelUnload(level)
+			StructuralCollapse.onLevelUnload(level)
 		}
 		ServerLifecycleEvents.SERVER_STOPPING.register { server ->
 			CinematicSessions.onServerStopping()
+			LodMap.onServerStopping()
 			StrikeChunkHolds.onServerStopping()
 			FuseController.onServerStopping()
 			BlastEngine.onServerStopping()
 			DeferredBlastEngine.onServerStopping()
 			TsunamiEngine.onServerStopping(server)
 			ChunkRelightQueue.onServerStopping()
+			StructuralCollapse.clearAll()
+			NuclearWinter.onServerStopping()
+			FireEngine.onServerStopping()
+		}
+		ServerPlayConnectionEvents.JOIN.register { handler, _, _ ->
+			NuclearWinter.sendTo(handler.player)
 		}
 		ServerPlayConnectionEvents.DISCONNECT.register { handler, _ ->
 			CinematicSessions.onDisconnect(handler.player)

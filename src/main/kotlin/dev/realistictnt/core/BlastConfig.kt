@@ -3,6 +3,8 @@ package dev.realistictnt.core
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
 import java.nio.file.Path
+import java.nio.file.AtomicMoveNotSupportedException
+import java.nio.file.StandardCopyOption
 import java.nio.file.StandardOpenOption
 
 data class Tuning(
@@ -25,6 +27,13 @@ data class Tuning(
 	val maxThrowSpeed: Double = BlastConstants.DEFAULT_MAX_THROW_SPEED,
 	val mushroomMinYield: Float = BlastConstants.MUSHROOM_MIN_YIELD,
 	val mushroomFullYield: Float = BlastConstants.MUSHROOM_FULL_YIELD,
+	val cloudLingerSecs: Float = BlastConstants.CLOUD_LINGER_SECS,
+	val nuclearWinter: Boolean = BlastConstants.DEFAULT_NUCLEAR_WINTER,
+	val winterSootBlocks: Float = BlastConstants.WINTER_SOOT_BLOCKS,
+	/** Blasts at least this big set fires with their thermal pulse, not only the thermobaric ones. */
+	val thermalPulseYield: Float = BlastConstants.THERMAL_PULSE_YIELD,
+	val winterHalfLifeDays: Float = BlastConstants.WINTER_HALF_LIFE_DAYS,
+	val winterFreeze: Boolean = BlastConstants.DEFAULT_WINTER_FREEZE,
 	val tsunami: Boolean = BlastConstants.DEFAULT_TSUNAMI,
 	val tsunamiMinYield: Float = BlastConstants.TSUNAMI_MIN_YIELD,
 	val tsunamiMaxHeight: Int = BlastConstants.TSUNAMI_MAX_HEIGHT,
@@ -35,6 +44,20 @@ data class Tuning(
 	val craterMaxRadius: Int = BlastConstants.DEFAULT_CRATER_MAX_RADIUS,
 	val destructionMaxRadius: Int = BlastConstants.DEFAULT_DESTRUCTION_MAX_RADIUS,
 	val visualMaxRadius: Int = BlastConstants.DEFAULT_VISUAL_MAX_RADIUS,
+	/** Hills and buildings between the blast and a point shield it from the shock front. */
+	val shockShadow: Boolean = true,
+	/** The shock breaks building walls, and blocks left without support collapse in a cascade. */
+	val collapse: Boolean = true,
+	/** Nuclear blasts leave wind-blown radioactive fallout on the chunks downwind. */
+	val fallout: Boolean = true,
+	/** Players soak up a radiation dose in fallout and get radiation sickness from it. */
+	val radiationSickness: Boolean = true,
+	/** Fire spreads with the wind, leaves charred wood, smokes black and grows into firestorms. */
+	val realisticFire: Boolean = true,
+	/** Multiplayer: only operators may launch notebook strikes (the singleplayer or LAN host always may). */
+	val strikeOpsOnly: Boolean = true,
+	/** Multiplayer: seconds a player waits between notebook strikes, whatever the notebook says (host exempt). */
+	val strikeCooldownSecs: Int = 30,
 )
 
 object BlastConfig {
@@ -85,9 +108,35 @@ object BlastConfig {
 		}
 	}
 
+	/**
+	 * Saves [tuning] to the config file (used by the in-game config screen) and makes it the
+	 * live config right away. Writes to a temp file first so a crash never leaves half a file.
+	 */
+	fun save(configDir: Path, tuning: Tuning, warn: (String) -> Unit = {}): Boolean {
+		current = tuning
+		val path = configDir.resolve(FILE_NAME)
+		return try {
+			Files.createDirectories(configDir)
+			val tmp = configDir.resolve("$FILE_NAME.tmp")
+			Files.writeString(tmp, fileText(tuning), StandardCharsets.UTF_8)
+			try {
+				Files.move(tmp, path, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
+			} catch (_: AtomicMoveNotSupportedException) {
+				Files.move(tmp, path, StandardCopyOption.REPLACE_EXISTING)
+			}
+			true
+		} catch (e: Exception) {
+			warn("Could not save $path: ${e.message}")
+			false
+		}
+	}
+
 	/** The commented first-launch config file. Every value is taken from [DEFAULTS]. */
-	fun defaultFileText(): String {
-		val d = DEFAULTS
+	fun defaultFileText(): String = fileText(DEFAULTS)
+
+	/** The commented config file for [d]. Parsing it gives back [d]. */
+	fun fileText(d: Tuning): String {
+		val isDefault = d == DEFAULTS
 		val sections = listOf(
 			"Visuals" to listOf(
 				Setting("TNT_FLASH", d.tntFlash, "screen flash strength, 0 to 2 (0 for photosensitivity)"),
@@ -95,6 +144,14 @@ object BlastConfig {
 				Setting("TNT_DETAIL", d.tntDetail, "shader quality: 0 low, 1 normal, 2 high"),
 				Setting("MUSHROOM_MIN_YIELD", d.mushroomMinYield, "TNT count where the mushroom cloud starts to form"),
 				Setting("MUSHROOM_FULL_YIELD", d.mushroomFullYield, "TNT count for a fully formed mushroom cloud"),
+				Setting("CLOUD_LINGER_SECS", d.cloudLingerSecs, "seconds a full mushroom cloud stays in the sky, 0 to 1800"),
+			),
+			"Nuclear winter" to listOf(
+				Setting("NUCLEAR_WINTER", d.nuclearWinter, "soot from what burns after a big blast darkens the sky and brings ash, snow and ice"),
+				Setting("WINTER_SOOT_BLOCKS", d.winterSootBlocks, "blocks burnt in a blast's fire zone that bring the winter to about 63%"),
+				Setting("THERMAL_PULSE_YIELD", d.thermalPulseYield, "smallest TNT count whose thermal pulse sets fires (thermobaric blasts always do)"),
+				Setting("WINTER_HALF_LIFE_DAYS", d.winterHalfLifeDays, "in-game days for the winter to fade by half, 0.1 to 100"),
+				Setting("WINTER_FREEZE", d.winterFreeze, "players out under a dark winter sky freeze, starve and die of frostbite (a roof or a fire nearby saves them)"),
 			),
 			"Destruction" to listOf(
 				Setting("DEBRIS_PERCENT", d.debrisPercent, "% of destroyed blocks thrown as flying debris, 0 to 100"),
@@ -103,8 +160,10 @@ object BlastConfig {
 				Setting("MAX_THROW_SPEED", d.maxThrowSpeed, "speed cap for thrown blocks (max 3.9)"),
 				Setting("MAX_FALLING", d.maxFalling, "cap on falling-block entities"),
 				Setting("SCORCH", d.scorch, "scorched ground"),
-				Setting("FIRE", d.fire, "secondary fires (thermobaric blasts only, e.g. Trocano)"),
+				Setting("FIRE", d.fire, "secondary fires (thermobaric blasts such as the Trocano, and the thermal pulse of blasts from THERMAL_PULSE_YIELD up)"),
 				Setting("KNOCKBACK", d.knockback, "knockback multiplier"),
+				Setting("SHOCK_SHADOW", d.shockShadow, "hills and buildings shield what is behind them from the shock"),
+				Setting("COLLAPSE", d.collapse, "the shock breaks building walls and unsupported blocks collapse"),
 			),
 			"Tsunami" to listOf(
 				Setting("TSUNAMI", d.tsunami, "blasts in water make tsunamis"),
@@ -115,6 +174,17 @@ object BlastConfig {
 			),
 			"Bombs" to listOf(
 				Setting("ANTHEM", d.anthem, "national anthem while the Tactical Remote menu is open"),
+			),
+			"Fallout" to listOf(
+				Setting("FALLOUT", d.fallout, "nuclear blasts leave wind-blown radioactive fallout"),
+				Setting("RADIATION_SICKNESS", d.radiationSickness, "players in fallout get radiation sickness"),
+			),
+			"Fire" to listOf(
+				Setting("REALISTIC_FIRE", d.realisticFire, "fire spreads with the wind, chars wood, smokes and grows into firestorms"),
+			),
+			"Multiplayer" to listOf(
+				Setting("STRIKE_OPS_ONLY", d.strikeOpsOnly, "only operators launch Tactical Remote strikes (the world host always can)"),
+				Setting("STRIKE_COOLDOWN_SECS", d.strikeCooldownSecs, "seconds between a player's strikes, 0 to 3600 (the world host is exempt)"),
 			),
 			"Performance" to listOf(
 				Setting("DEFERRED_CHUNKS", d.deferredChunks, "finish craters in chunks that load later"),
@@ -133,9 +203,13 @@ object BlastConfig {
 			),
 		)
 		val out = StringBuilder()
-		out.append("# Realistic TNT config. Edit a value and restart the game.\n")
+		out.append("# Realistic TNT config. Edit a value and restart the game, or use the in-game screen (Mod Menu).\n")
 		out.append("# Format: KEY = value. Lines starting with # are ignored.\n")
-		out.append("# Every value below is the default. Delete this file to go back to defaults.\n")
+		if (isDefault) {
+			out.append("# Every value below is the default. Delete this file to go back to defaults.\n")
+		} else {
+			out.append("# Saved from the in-game config screen. Delete this file to go back to defaults.\n")
+		}
 		sections.forEach { (title, settings) ->
 			out.append('\n').append("# --- $title ---\n")
 			settings.forEach { out.append(it.line()).append('\n') }
@@ -193,12 +267,25 @@ object BlastConfig {
 		"MAX_THROW_SPEED" -> value.toDoubleOrNull()?.takeIf { it.isFinite() && it > 0.0 && it <= 3.9 }?.let { config.copy(maxThrowSpeed = it) }
 		"MUSHROOM_MIN_YIELD" -> value.toFloatOrNull()?.takeIf { it.isFinite() && it > 0.0f }?.let { config.copy(mushroomMinYield = it) }
 		"MUSHROOM_FULL_YIELD" -> value.toFloatOrNull()?.takeIf { it.isFinite() && it > 0.0f }?.let { config.copy(mushroomFullYield = it) }
+		"CLOUD_LINGER_SECS" -> value.toFloatOrNull()?.takeIf { it.isFinite() && it in 0.0f..1800.0f }?.let { config.copy(cloudLingerSecs = it) }
+		"NUCLEAR_WINTER" -> value.toBooleanStrictOrNull()?.let { config.copy(nuclearWinter = it) }
+		"WINTER_SOOT_BLOCKS" -> value.toFloatOrNull()?.takeIf { it.isFinite() && it >= 1.0f }?.let { config.copy(winterSootBlocks = it) }
+		"THERMAL_PULSE_YIELD" -> value.toFloatOrNull()?.takeIf { it.isFinite() && it > 0.0f }?.let { config.copy(thermalPulseYield = it) }
+		"WINTER_HALF_LIFE_DAYS" -> value.toFloatOrNull()?.takeIf { it.isFinite() && it in 0.1f..100.0f }?.let { config.copy(winterHalfLifeDays = it) }
+		"WINTER_FREEZE" -> value.toBooleanStrictOrNull()?.let { config.copy(winterFreeze = it) }
 		"TSUNAMI" -> value.toBooleanStrictOrNull()?.let { config.copy(tsunami = it) }
 		"TSUNAMI_MIN_YIELD" -> value.toFloatOrNull()?.takeIf { it.isFinite() && it > 0.0f }?.let { config.copy(tsunamiMinYield = it) }
 		"TSUNAMI_MAX_HEIGHT" -> value.toIntOrNull()?.takeIf { it in 2..64 }?.let { config.copy(tsunamiMaxHeight = it) }
 		"TSUNAMI_FLOOD" -> value.toBooleanStrictOrNull()?.let { config.copy(tsunamiFlood = it) }
 		"TSUNAMI_SHADER" -> value.toBooleanStrictOrNull()?.let { config.copy(tsunamiShader = it) }
+		"SHOCK_SHADOW" -> value.toBooleanStrictOrNull()?.let { config.copy(shockShadow = it) }
+		"COLLAPSE" -> value.toBooleanStrictOrNull()?.let { config.copy(collapse = it) }
 		"ANTHEM" -> value.toBooleanStrictOrNull()?.let { config.copy(anthem = it) }
+		"FALLOUT" -> value.toBooleanStrictOrNull()?.let { config.copy(fallout = it) }
+		"RADIATION_SICKNESS" -> value.toBooleanStrictOrNull()?.let { config.copy(radiationSickness = it) }
+		"REALISTIC_FIRE" -> value.toBooleanStrictOrNull()?.let { config.copy(realisticFire = it) }
+		"STRIKE_OPS_ONLY" -> value.toBooleanStrictOrNull()?.let { config.copy(strikeOpsOnly = it) }
+		"STRIKE_COOLDOWN_SECS" -> value.toIntOrNull()?.takeIf { it in 0..3600 }?.let { config.copy(strikeCooldownSecs = it) }
 		"CRATER_MAX_RADIUS" -> value.toIntOrNull()?.takeIf { it in 16..512 }?.let { config.copy(craterMaxRadius = it) }
 		"DESTRUCTION_MAX_RADIUS" -> value.toIntOrNull()?.takeIf { it in 64..1024 }?.let { config.copy(destructionMaxRadius = it) }
 		"VISUAL_MAX_RADIUS" -> value.toIntOrNull()?.takeIf { it in 256..4000 }?.let { config.copy(visualMaxRadius = it) }

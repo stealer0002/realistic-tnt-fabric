@@ -10,7 +10,14 @@ import java.util.UUID
 /** One reservation follows each of its aircraft, then its payload, then its actual (possibly merged) blast. */
 object StrikeChunkHolds {
 	/** [aircraft] stays as launched; [carriers] swaps each aircraft for its bomb on release (the cinematic camera reads both). */
-	class Hold(val level: ServerLevel, val chunks: List<Int2>, val player: UUID, val carriers: MutableList<Entity>) {
+	class Hold(
+		val level: ServerLevel,
+		val chunks: List<Int2>,
+		val player: UUID,
+		val carriers: MutableList<Entity>,
+		/** Far part of the blast area: kept loaded, not simulated. */
+		val area: List<Int2> = emptyList(),
+	) {
 		val blastIds = mutableListOf<Long>()
 		val aircraft: List<Entity> = carriers.toList()
 	}
@@ -69,11 +76,12 @@ object StrikeChunkHolds {
 	// Bound outstanding ticket work even when an item has zero cooldown.
 	fun canLaunch(player: UUID): Boolean = holds.size < 16 && holds.count { it.player == player } < 4
 
-	fun hold(level: ServerLevel, chunks: List<Int2>, player: UUID, planes: List<Entity>): Hold {
+	fun hold(level: ServerLevel, chunks: List<Int2>, player: UUID, planes: List<Entity>, area: List<Int2> = emptyList()): Hold {
 		FuseController.holdChunks(level, chunks, true)
+		FuseController.holdAreaChunks(level, area, true)
 		// The strike's own hold is in place: the notebook preload is no longer needed.
 		TargetPreload.release(player)
-		return Hold(level, chunks, player, planes.toMutableList()).also { holds.add(it) }
+		return Hold(level, chunks, player, planes.toMutableList(), area).also { holds.add(it) }
 	}
 
 	/** False once the hold is released (event over, level unloaded). */
@@ -112,7 +120,10 @@ object StrikeChunkHolds {
 			if (hold.level !== level) return@removeAll false
 			// Done once every aircraft or bomb is gone and every blast it caused is over.
 			val done = hold.carriers.all { it.isRemoved } && hold.blastIds.none { it in live }
-			if (done) FuseController.holdChunks(level, hold.chunks, false)
+			if (done) {
+				FuseController.holdChunks(level, hold.chunks, false)
+				FuseController.holdAreaChunks(level, hold.area, false)
+			}
 			done
 		}
 	}
@@ -131,6 +142,7 @@ object StrikeChunkHolds {
 		holds.removeAll {
 			if (it.level !== level) return@removeAll false
 			FuseController.holdChunks(level, it.chunks, false)
+			FuseController.holdAreaChunks(level, it.area, false)
 			true
 		}
 	}

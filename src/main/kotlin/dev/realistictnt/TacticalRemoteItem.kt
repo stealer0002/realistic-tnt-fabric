@@ -3,6 +3,7 @@ package dev.realistictnt
 import dev.realistictnt.core.BlastMath
 import dev.realistictnt.core.BlastPerfProfiler
 import dev.realistictnt.core.CinematicPlanner
+import dev.realistictnt.core.CinematicShots
 import dev.realistictnt.core.V3
 import dev.realistictnt.core.DeliveryType
 import dev.realistictnt.core.DetonationMode
@@ -70,19 +71,19 @@ class TacticalRemoteItem(properties: Properties) : Item(properties) {
 				"Airburst ${entry.burstHeight} m"
 			}
 		}
-		val chuteText = if (entry.supportsParachute) {
-			"Parachute: ${if (state.parachute) "On" else "Off"}"
-		} else {
-			"Dive release"
+		val chuteText = when {
+			entry.deliveryType == DeliveryType.SURFACE_SHOT -> "Fired in place"
+			entry.supportsParachute -> "Parachute: ${if (state.parachute) "On" else "Off"}"
+			else -> "Dive release"
 		}
 		tooltipAdder.accept(
 			Component.literal("$burstText · $chuteText")
 				.withStyle { it.withColor(0xAAAAAA) }
 		)
-		val altText = if (entry.deliveryType == DeliveryType.DIVE) {
-			"Dive Alt: ${DiveBombDelivery.APPROACH_ALTITUDE.toInt()}m"
-		} else {
-			"Drop Alt: ${state.dropAltitude}m"
+		val altText = when (entry.deliveryType) {
+			DeliveryType.DIVE -> "Dive Alt: ${DiveBombDelivery.APPROACH_ALTITUDE.toInt()}m"
+			DeliveryType.SURFACE_SHOT -> "Countdown: ${SURFACE_SHOT_COUNTDOWN_TICKS / 20} s"
+			else -> "Drop Alt: ${state.dropAltitude}m"
 		}
 		tooltipAdder.accept(
 			Component.literal(altText)
@@ -105,6 +106,12 @@ class TacticalRemoteItem(properties: Properties) : Item(properties) {
 	}
 
 	companion object {
+		/** Countdown before a surface-shot device fires, in ticks (10 s). */
+		const val SURFACE_SHOT_COUNTDOWN_TICKS: Int = 200
+
+		/** Chunk radius around ground zero that keeps simulating during a strike (falling bomb, debris). */
+		private const val SIMULATED_CORE_CHUNKS: Int = 3
+
 		private const val REMOTE_TAG_KEY = "realistic_tnt_remote"
 		private const val KEY_SELECTED_ID = "selected_id"
 		private const val KEY_AIRBURST = "airburst"
@@ -169,6 +176,7 @@ class TacticalRemoteItem(properties: Properties) : Item(properties) {
 			if (!StrikeChunkHolds.canLaunch(player.uuid) || player.cooldowns.isOnCooldown(stack)) {
 				return false
 			}
+			if (!StrikeRules.tryStrike(player)) return false
 			val state = readState(stack).sanitized()
 			val level = player.level()
 			if (!StrikeTargeting.coordsValid(targetX, targetZ) || !level.worldBorder.isWithinBounds(targetX, targetZ)) {
@@ -185,6 +193,8 @@ class TacticalRemoteItem(properties: Properties) : Item(properties) {
 			val target = Vec3(bx + 0.5, level.getHeight(Heightmap.Types.MOTION_BLOCKING, bx, bz).toDouble(), bz + 0.5)
 
 			val entry = state.selectedEntry()
+			val bombs = if (entry.deliveryType == DeliveryType.DIVE) StrikeFormation.sanitize(state.formation) else 1
+			if (!StrikeRules.hasBombs(player, entry.blockId, entry.displayName, bombs)) return false
 			// Where the aircraft starts, so its path to the target can be held loaded.
 			var pathX = target.x
 			var pathZ = target.z
@@ -246,11 +256,18 @@ class TacticalRemoteItem(properties: Properties) : Item(properties) {
 						dropSpeed = state.dropSpeed,
 						minBuildY = level.minY,
 						maxBuildY = level.maxY,
+						entry = entry,
 					)
 					pathX = start.startX
 					pathZ = start.startZ
 					level.getChunk(floor(start.startX).toInt() shr 4, floor(start.startZ).toInt() shr 4)
-					val bomber = Tu16BomberEntity(ModContent.TU16_ENTITY, level).apply {
+					val bomber = (
+						if (entry.id == OrdnanceRegistry.MK16.id) {
+							B36BomberEntity(ModContent.B36_ENTITY, level)
+						} else {
+							Tu16BomberEntity(ModContent.TU16_ENTITY, level)
+						}
+					).apply {
 						setPos(start.startX, start.startY, start.startZ)
 						launch(
 							hx = hx,
@@ -265,6 +282,22 @@ class TacticalRemoteItem(properties: Properties) : Item(properties) {
 						)
 					}
 					listOf(bomber)
+				}
+				DeliveryType.SURFACE_SHOT -> {
+					// No aircraft: the device appears on the target, as if emplaced in its shot cab, and is
+					// fired remotely after a countdown (Ivy Mike was fired from a ship 50 km away).
+					val yaw = (Math.toDegrees(kotlin.math.atan2(-hx, hz))).toFloat()
+					val device = MoabEntity(level, target.x, target.y, target.z).apply {
+						ordnanceId = entry.id
+						siren = false
+						setAerial(false)
+						setParachute(false)
+						setFuse(SURFACE_SHOT_COUNTDOWN_TICKS)
+						setPowerMult(state.powerMult)
+						setBombYaw(yaw)
+						launcher = player.uuid
+					}
+					listOf(device)
 				}
 				DeliveryType.DIVE -> {
 					val leadPlan = DiveBombDelivery.divePlan(
@@ -325,6 +358,8 @@ class TacticalRemoteItem(properties: Properties) : Item(properties) {
 				level.addFreshEntity(plane).also { if (!it) plane.discard() }
 			}
 			if (flying.isEmpty()) return false
+			StrikeRules.noteStrike(player)
+			StrikeRules.takeBombs(player, entry.blockId, bombs)
 			// Keep the bomb's path and the blast area ticking until the blast is over (HOLD_CHUNKS sized).
 			var diveStartX = pathX
 			var diveStartZ = pathZ
@@ -350,9 +385,14 @@ class TacticalRemoteItem(properties: Properties) : Item(properties) {
 				} else {
 					LinkedHashSet(StrikeTargeting.chunkPath(pathX, pathZ, target.x, target.z))
 				}
-				holdChunks.addAll(BlastMath.holdArea(Int3(bx, target.y.toInt(), bz), emptyList(), state.effectiveYield().toLong()))
 				holdChunks.addAll(diveAimChunks)
-				StrikeChunkHolds.hold(level, holdChunks.toList(), player.uuid, flying)
+				// Only the flight path and the ground zero simulate; the rest of the blast area is just kept loaded.
+				val area = ArrayList<Int2>()
+				for (c in BlastMath.holdArea(Int3(bx, target.y.toInt(), bz), emptyList(), state.effectiveYield().toLong())) {
+					val near = abs(c.x - (bx shr 4)) <= SIMULATED_CORE_CHUNKS && abs(c.z - (bz shr 4)) <= SIMULATED_CORE_CHUNKS
+					if (near) holdChunks.add(c) else if (c !in holdChunks) area.add(c)
+				}
+				StrikeChunkHolds.hold(level, holdChunks.toList(), player.uuid, flying, area)
 			}
 			if (state.cinematic) {
 				val burst = if (entry.detonationMode == DetonationMode.AIRBURST) {
@@ -361,7 +401,7 @@ class TacticalRemoteItem(properties: Properties) : Item(properties) {
 					0.0
 				}
 				val plan = CinematicPlanner.plan(
-					id = entry.id,
+					id = if (entry.deliveryType == DeliveryType.SURFACE_SHOT) CinematicShots.SURFACE else entry.id,
 					target = V3(target.x, target.y, target.z),
 					hx = hx,
 					hz = hz,
@@ -391,7 +431,7 @@ class TacticalRemoteItem(properties: Properties) : Item(properties) {
 				1.4f,
 			)
 			val modeLabel = when (entry.detonationMode) {
-				DetonationMode.CONTACT -> "Contact"
+				DetonationMode.CONTACT -> if (entry.deliveryType == DeliveryType.SURFACE_SHOT) "Surface burst" else "Contact"
 				DetonationMode.AIRBURST -> if (entry.burstHeight > 10.0) {
 					"Airburst ${entry.effectiveBurstHeight(target.y, level.maxY.toDouble()).toInt()}m"
 				} else {
@@ -400,7 +440,7 @@ class TacticalRemoteItem(properties: Properties) : Item(properties) {
 			}
 			player.sendOverlayMessage(
 				Component.literal(
-					"${entry.code} ${entry.displayName} inbound (${target.x.toInt()}, ${target.y.toInt()}, ${target.z.toInt()}) · $modeLabel · ${BlastMath.formatYield(state.effectiveYield())} (${formatMult(state.powerMult)}x)"
+					"${entry.code} ${entry.displayName} ${if (entry.deliveryType == DeliveryType.SURFACE_SHOT) "armed, firing in ${SURFACE_SHOT_COUNTDOWN_TICKS / 20} s" else "inbound"} (${target.x.toInt()}, ${target.y.toInt()}, ${target.z.toInt()}) · $modeLabel · ${BlastMath.formatYield(state.effectiveYield())} (${formatMult(state.powerMult)}x)"
 				).withStyle { it.withColor(0xFFAA00) }
 			)
 			return true

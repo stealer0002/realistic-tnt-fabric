@@ -21,8 +21,8 @@ Every bomb can be placed as a block and lit, with redstone, Flint and Steel, a F
 ### Ivy Mike
 
 * **Bomb:** the first thermonuclear device, at its real yield of **10.4 Mt**. The power setting scales it from `×0.5` to `×4.0`.
-* **Delivery:** a C-130 drops it on a parachute.
-* **Burst:** it fires 1.8 m above the ground, the same height whether it is placed or dropped. That height counts as a surface burst, so it digs a full crater.
+* **Delivery:** none. The real device weighed ~74 t with its cryogenic plant and was never a weapon. The Tactical Notebook sets it on the target and fires it after a 10 s countdown.
+* **Burst:** it fires on the ground, like the real shot in its shot cab on Elugelab, so it digs a full crater.
 * **Shock:** it reaches the 512-block destruction cap. A player with no protection takes lethal damage out to 500 blocks.
 * **Crater:** it forms in stages over a few seconds, so the game does not freeze.
 
@@ -50,10 +50,23 @@ Every bomb can be placed as a block and lit, with redstone, Flint and Steel, a F
 
 ### Trocano
 
-* **Bomb:** the Brazilian large-blast (thermobaric-type) bomb, about 9.5 t.
+* **Bomb:** the Brazilian large-blast bomb built by IAE/DCTA (2004-2011). Its real mass and fill were never published, so the ~9.5 t yield here is an estimate. The fires are a game choice, not an official "thermobaric" spec.
 * **Delivery:** an Air Force C-130 drops it on a parachute.
 * **Burst:** it fires 1.8 m above the ground. It pulls air back toward the centre after the blast.
-* **Fire:** it is the **only bomb that sets fires**. Its crater is smaller than the Stuka's.
+* **Fire:** it is the only **conventional** bomb that sets fires (nuclear bombs from 1 kt up set fires with their thermal pulse). Its crater is smaller than the Stuka's.
+
+---
+
+## Fire
+
+With **Realistic Fire** on (config `REALISTIC_FIRE`, on by default), every fire in the world, not just bomb fires, behaves more like the real thing:
+
+* **Wind:** embers ride the world wind (the same wind that carries fallout) and light fuel 2 to 6 blocks downwind. Calm days barely spread; a stiff breeze runs a fire across a forest. Rain stops the embers.
+* **Black smoke:** burning blocks pour black smoke that leans with the wind.
+* **Charred wood:** logs and planks the fire eats are often left standing as Charred Logs and Charred Planks. Charred logs drop charcoal.
+* **Firestorm:** where a lot burns at once (a wooden town, a forest after a nuke), the area turns into a firestorm, like Hamburg in 1943 or Hiroshima in 1945. It sucks air and mobs in towards its core, sets anyone close on fire, throws embers in every direction and raises a tall black column.
+* **Soot:** blocks that burn after a nuclear blast feed the nuclear winter's soot, so a nuke over a wooden city darkens the sky and one over a desert does not.
+* **Cost:** the extra work runs only where fire is already burning and is capped per tick.
 
 ---
 
@@ -161,7 +174,7 @@ In each scenario it checks:
 
 - the accuracy of the hit;
 - the crater or the flattening;
-- that only the Trocano sets fires;
+- that only the Trocano and nuclear bombs (thermal pulse, 1 kt and up) set fires;
 - that the player takes no damage;
 - that every chunk ticket is released;
 - the server tick time.

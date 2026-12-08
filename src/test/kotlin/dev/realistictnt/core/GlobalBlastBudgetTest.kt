@@ -54,11 +54,11 @@ class GlobalBlastBudgetTest {
 		assertFalse(budget.hasTime(nowNs = 2_000L))
 		assertTrue(budget.hasTime(nowNs = 999L))
 
-		// Carve cap scales down for deep craters (32_000 / depthEst, max 600) and never exceeds remainingCols
+		// Carve cap scales down for deep craters (64_000 / depthEst, max 1200) and never exceeds remainingCols
 		val deepCap = GlobalBlastBudget.carveColumnsCap(radius = 250.0, remainingCols = 1200.0, workScale = 1.0)
-		assertTrue(deepCap in 100.0..200.0, "deepCap=$deepCap")
+		assertTrue(deepCap in 300.0..400.0, "deepCap=$deepCap")
 		val shallowCap = GlobalBlastBudget.carveColumnsCap(radius = 16.0, remainingCols = 1200.0, workScale = 1.0)
-		assertTrue(shallowCap <= 600.0, "shallowCap=$shallowCap")
+		assertTrue(shallowCap <= 1200.0, "shallowCap=$shallowCap")
 		assertEquals(2, GlobalBlastBudget.DEFAULT_IMPACTS_PER_TICK)
 		val tinyRemain = GlobalBlastBudget.carveColumnsCap(radius = 27.0, remainingCols = 50.0, workScale = 1.0)
 		assertEquals(50.0, tinyRemain, 1e-9)
@@ -104,5 +104,14 @@ class GlobalBlastBudgetTest {
 
 		val serialized = BlastConfig.defaultFileText()
 		assertTrue(serialized.contains("TICK_BUDGET_MS = ${BlastConstants.DEFAULT_TICK_BUDGET_MS}"))
+	}
+
+	@Test
+	fun loadScaleShrinksTheBlastSliceOnlyWhenTheServerIsBehind() {
+		kotlin.test.assertEquals(1.0, GlobalBlastBudget.loadScale(30.0))
+		kotlin.test.assertEquals(1.0, GlobalBlastBudget.loadScale(GlobalBlastBudget.BUSY_TICK_MS))
+		kotlin.test.assertEquals(0.5, GlobalBlastBudget.loadScale(80.0), 1e-9)
+		kotlin.test.assertEquals(GlobalBlastBudget.MIN_LOAD_SCALE, GlobalBlastBudget.loadScale(10_000.0))
+		kotlin.test.assertEquals(1.0, GlobalBlastBudget.loadScale(Double.NaN))
 	}
 }

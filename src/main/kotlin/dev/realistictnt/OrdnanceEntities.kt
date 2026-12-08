@@ -1,5 +1,6 @@
 package dev.realistictnt
 
+import net.minecraft.world.level.gamerules.GameRules
 import dev.realistictnt.core.DiveBombDelivery
 import dev.realistictnt.core.MoabDelivery
 import dev.realistictnt.core.OrdnanceEntry
@@ -63,6 +64,11 @@ object OrdnanceEntitySupport {
 		placed: Boolean = false,
 	) {
 		if (entity.isRemoved) return
+		// Same rule as the TNT blocks: with tntExplodes off a dropped bomb is a dud.
+		if (!level.gameRules.get(GameRules.TNT_EXPLODES)) {
+			entity.discard()
+			return
+		}
 		val plan = OrdnanceSpec.detonationPlan(entry, powerMult, placed)
 		entity.setPos(entity.x, burstY, entity.z)
 		BlastEngine.withBlastOptions(plan.airburst, plan.noCrater, plan.profile) {
@@ -308,8 +314,8 @@ abstract class AbstractOrdnanceEntity(
  * Trocano 3-block thermobaric bomb: C-130 cradle extraction/freefall with lateral guidance,
  * 1.8 m airburst, and [dev.realistictnt.core.BlastProfile.THERMOBARIC].
  */
-class TrocanoEntity(
-	type: EntityType<TrocanoEntity>,
+open class TrocanoEntity(
+	type: EntityType<out TrocanoEntity>,
 	level: Level,
 ) : AbstractOrdnanceEntity(type, level) {
 	override val entry: OrdnanceEntry
@@ -401,7 +407,7 @@ class TrocanoEntity(
 		stageTicks = 0
 		entityData.set(DATA_PITCH, 0.0f)
 		val cradle = MoabCradleEntity(level, x, y, z)
-		cradle.ordnanceId = OrdnanceRegistry.TROCANO.id
+		cradle.ordnanceId = entry.id
 		cradle.launch(bombYaw(), deltaMovement.x, deltaMovement.z)
 		level.addFreshEntity(cradle)
 	}
@@ -432,6 +438,53 @@ class TrocanoEntity(
 			SynchedEntityData.defineId(TrocanoEntity::class.java, EntityDataSerializers.BOOLEAN)
 		private val DATA_PITCH: EntityDataAccessor<Float> =
 			SynchedEntityData.defineId(TrocanoEntity::class.java, EntityDataSerializers.FLOAT)
+	}
+}
+
+/**
+ * Castle Bravo "Shrimp" (TX-21): same C-130 cradle extraction as the [TrocanoEntity], but a nuclear
+ * surface burst, so it leaves the heaviest fallout plume in the mod.
+ */
+class CastleBravoEntity(
+	type: EntityType<CastleBravoEntity>,
+	level: Level,
+) : TrocanoEntity(type, level) {
+	override val entry: OrdnanceEntry
+		get() = OrdnanceRegistry.CASTLE_BRAVO
+
+	constructor(level: Level, x: Double, y: Double, z: Double) : this(ModContent.CASTLE_BRAVO_ENTITY, level) {
+		setPos(x, y, z)
+	}
+}
+
+/**
+ * GBU-43/B MOAB: the real conventional MOAB, extracted from an MC-130 like the [TrocanoEntity].
+ * (The legacy `moab` id belongs to the Ivy Mike and stays for old saves.)
+ */
+class Gbu43Entity(
+	type: EntityType<Gbu43Entity>,
+	level: Level,
+) : TrocanoEntity(type, level) {
+	override val entry: OrdnanceEntry
+		get() = OrdnanceRegistry.GBU43
+
+	constructor(level: Level, x: Double, y: Double, z: Double) : this(ModContent.GBU43_ENTITY, level) {
+		setPos(x, y, z)
+	}
+}
+
+/**
+ * Mk 16 (EC-16): the weaponized Ivy Mike, dropped by parachute from a B-36 like the RDS-37 from its Tu-16.
+ */
+class Mk16Entity(
+	type: EntityType<Mk16Entity>,
+	level: Level,
+) : Rds37Entity(type, level) {
+	override val entry: OrdnanceEntry
+		get() = OrdnanceRegistry.MK16
+
+	constructor(level: Level, x: Double, y: Double, z: Double) : this(ModContent.MK16_ENTITY, level) {
+		setPos(x, y, z)
 	}
 }
 
@@ -511,8 +564,8 @@ object Rds37Ballistics {
  * detonating at high-altitude airburst (>= 150 m above surface, clamped below build ceiling) with
  * no crater.
  */
-class Rds37Entity(
-	type: EntityType<Rds37Entity>,
+open class Rds37Entity(
+	type: EntityType<out Rds37Entity>,
 	level: Level,
 ) : AbstractOrdnanceEntity(type, level) {
 	override val entry: OrdnanceEntry

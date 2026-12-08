@@ -145,6 +145,24 @@
       }
     ]
   },
+  "anthem.us_1954": {
+    "subtitle": "subtitles.realistic_tnt.anthem.us",
+    "sounds": [
+      {
+        "name": "realistic_tnt:anthem/us_1954",
+        "stream": true
+      }
+    ]
+  },
+  "anthem.us_2017": {
+    "subtitle": "subtitles.realistic_tnt.anthem.us",
+    "sounds": [
+      {
+        "name": "realistic_tnt:anthem/us_2017",
+        "stream": true
+      }
+    ]
+  },
   "anthem.us": {
     "subtitle": "subtitles.realistic_tnt.anthem.us",
     "sounds": [
@@ -190,5 +208,19 @@
         "attenuation_distance": 256
       }
     ]
+  },
+  "geiger.click": {
+    "sounds": [
+      {
+        "name": "realistic_tnt:geiger/click1"
+      },
+      {
+        "name": "realistic_tnt:geiger/click2"
+      },
+      {
+        "name": "realistic_tnt:geiger/click3"
+      }
+    ],
+    "subtitle": "subtitles.realistic_tnt.geiger.click"
   }
 }
