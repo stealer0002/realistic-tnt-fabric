@@ -190,7 +190,7 @@ class RealisticTntConfigScreen(private val parent: Screen?) :
 				"realistic_tnt.config.section.nuclear", listOf(
 					Slider("cloud_linger_secs", 0.0, 1800.0, 10.0, { it.cloudLingerSecs.toDouble() }, { t, v -> t.copy(cloudLingerSecs = v.toFloat()) }),
 					Toggle("nuclear_winter", { it.nuclearWinter }, { t, v -> t.copy(nuclearWinter = v) }),
-					Slider("winter_min_yield", 10000.0, 2000000.0, 10000.0, { it.winterMinYield.toDouble() }, { t, v -> t.copy(winterMinYield = v.toFloat()) }),
+					Slider("winter_soot_blocks", 10000.0, 2000000.0, 10000.0, { it.winterSootBlocks.toDouble() }, { t, v -> t.copy(winterSootBlocks = v.toFloat()) }),
 					Slider("winter_half_life_days", 0.5, 30.0, 0.5, { it.winterHalfLifeDays.toDouble() }, { t, v -> t.copy(winterHalfLifeDays = v.toFloat()) }),
 					Toggle("winter_freeze", { it.winterFreeze }, { t, v -> t.copy(winterFreeze = v) }),
 					Toggle("fallout", { it.fallout }, { t, v -> t.copy(fallout = v) }),

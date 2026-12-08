@@ -3,6 +3,7 @@ package dev.realistictnt
 import net.minecraft.core.BlockPos
 import net.minecraft.core.Direction
 import net.minecraft.server.level.ServerLevel
+import net.minecraft.sounds.SoundEvent
 import net.minecraft.util.StringRepresentable
 import net.minecraft.world.entity.Entity
 import net.minecraft.world.level.block.state.BlockState
@@ -21,6 +22,9 @@ enum class MoabPart(private val wireName: String) : StringRepresentable {
 }
 
 class MoabBlock(properties: Properties) : ThreeBlockOrdnanceBlock(properties) {
+	// Ivy Mike was a test shot on an evacuated atoll: no air-raid siren, only the fuze ticking.
+	override val ignitionSiren: SoundEvent? = null
+
 	override fun createPrimedEntity(
 		level: ServerLevel,
 		core: BlockPos,

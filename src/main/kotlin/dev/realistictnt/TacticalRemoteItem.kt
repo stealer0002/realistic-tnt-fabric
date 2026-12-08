@@ -70,19 +70,19 @@ class TacticalRemoteItem(properties: Properties) : Item(properties) {
 				"Airburst ${entry.burstHeight} m"
 			}
 		}
-		val chuteText = if (entry.supportsParachute) {
-			"Parachute: ${if (state.parachute) "On" else "Off"}"
-		} else {
-			"Dive release"
+		val chuteText = when {
+			entry.deliveryType == DeliveryType.SURFACE_SHOT -> "Fired in place"
+			entry.supportsParachute -> "Parachute: ${if (state.parachute) "On" else "Off"}"
+			else -> "Dive release"
 		}
 		tooltipAdder.accept(
 			Component.literal("$burstText · $chuteText")
 				.withStyle { it.withColor(0xAAAAAA) }
 		)
-		val altText = if (entry.deliveryType == DeliveryType.DIVE) {
-			"Dive Alt: ${DiveBombDelivery.APPROACH_ALTITUDE.toInt()}m"
-		} else {
-			"Drop Alt: ${state.dropAltitude}m"
+		val altText = when (entry.deliveryType) {
+			DeliveryType.DIVE -> "Dive Alt: ${DiveBombDelivery.APPROACH_ALTITUDE.toInt()}m"
+			DeliveryType.SURFACE_SHOT -> "Countdown: ${SURFACE_SHOT_COUNTDOWN_TICKS / 20} s"
+			else -> "Drop Alt: ${state.dropAltitude}m"
 		}
 		tooltipAdder.accept(
 			Component.literal(altText)
@@ -105,6 +105,9 @@ class TacticalRemoteItem(properties: Properties) : Item(properties) {
 	}
 
 	companion object {
+		/** Countdown before a surface-shot device fires, in ticks (10 s). */
+		const val SURFACE_SHOT_COUNTDOWN_TICKS: Int = 200
+
 		private const val REMOTE_TAG_KEY = "realistic_tnt_remote"
 		private const val KEY_SELECTED_ID = "selected_id"
 		private const val KEY_AIRBURST = "airburst"
@@ -266,6 +269,21 @@ class TacticalRemoteItem(properties: Properties) : Item(properties) {
 					}
 					listOf(bomber)
 				}
+				DeliveryType.SURFACE_SHOT -> {
+					// No aircraft: the device appears on the target, as if emplaced in its shot cab, and is
+					// fired remotely after a countdown (Ivy Mike was fired from a ship 50 km away).
+					val yaw = (Math.toDegrees(kotlin.math.atan2(-hx, hz))).toFloat()
+					val device = MoabEntity(level, target.x, target.y, target.z).apply {
+						ordnanceId = entry.id
+						siren = false
+						setAerial(false)
+						setParachute(false)
+						setFuse(SURFACE_SHOT_COUNTDOWN_TICKS)
+						setPowerMult(state.powerMult)
+						setBombYaw(yaw)
+					}
+					listOf(device)
+				}
 				DeliveryType.DIVE -> {
 					val leadPlan = DiveBombDelivery.divePlan(
 						targetX = target.x,
@@ -391,7 +409,7 @@ class TacticalRemoteItem(properties: Properties) : Item(properties) {
 				1.4f,
 			)
 			val modeLabel = when (entry.detonationMode) {
-				DetonationMode.CONTACT -> "Contact"
+				DetonationMode.CONTACT -> if (entry.deliveryType == DeliveryType.SURFACE_SHOT) "Surface burst" else "Contact"
 				DetonationMode.AIRBURST -> if (entry.burstHeight > 10.0) {
 					"Airburst ${entry.effectiveBurstHeight(target.y, level.maxY.toDouble()).toInt()}m"
 				} else {
@@ -400,7 +418,7 @@ class TacticalRemoteItem(properties: Properties) : Item(properties) {
 			}
 			player.sendOverlayMessage(
 				Component.literal(
-					"${entry.code} ${entry.displayName} inbound (${target.x.toInt()}, ${target.y.toInt()}, ${target.z.toInt()}) · $modeLabel · ${BlastMath.formatYield(state.effectiveYield())} (${formatMult(state.powerMult)}x)"
+					"${entry.code} ${entry.displayName} ${if (entry.deliveryType == DeliveryType.SURFACE_SHOT) "armed, firing in ${SURFACE_SHOT_COUNTDOWN_TICKS / 20} s" else "inbound"} (${target.x.toInt()}, ${target.y.toInt()}, ${target.z.toInt()}) · $modeLabel · ${BlastMath.formatYield(state.effectiveYield())} (${formatMult(state.powerMult)}x)"
 				).withStyle { it.withColor(0xFFAA00) }
 			)
 			return true

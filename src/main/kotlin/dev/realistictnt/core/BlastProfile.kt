@@ -16,7 +16,7 @@ enum class BlastProfile {
  * atmospheric oxygen rather than relying on an internal oxidizer. That produces:
  * - a larger, longer-burning fireball ([FIREBALL_SIZE_MULTIPLIER], [FIREBALL_DURATION_MULTIPLIER]),
  * - stronger sustained overpressure push ([PUSH_MULTIPLIER]) and secondary fires ([setsFire]) with a wider ignition
- *   reach ([FIRE_REACH_MULTIPLIER]); standard blasts, nukes included, set no fires at all,
+ *   reach ([FIRE_REACH_MULTIPLIER]); standard blasts only set fires through the thermal pulse of a big one (BlastMath.setsFire),
  * - a shallower crater ([CRATER_MULTIPLIER]) because energy couples into the air rather than excavating rock,
  * - a trailing inward suction phase ([SUCTION_PUSH_RATIO], [SUCTION_DURATION_TICKS]) as oxygen is consumed and
  *   combustion gases cool,

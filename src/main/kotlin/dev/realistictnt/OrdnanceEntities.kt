@@ -308,8 +308,8 @@ abstract class AbstractOrdnanceEntity(
  * Trocano 3-block thermobaric bomb: C-130 cradle extraction/freefall with lateral guidance,
  * 1.8 m airburst, and [dev.realistictnt.core.BlastProfile.THERMOBARIC].
  */
-class TrocanoEntity(
-	type: EntityType<TrocanoEntity>,
+open class TrocanoEntity(
+	type: EntityType<out TrocanoEntity>,
 	level: Level,
 ) : AbstractOrdnanceEntity(type, level) {
 	override val entry: OrdnanceEntry
@@ -401,7 +401,7 @@ class TrocanoEntity(
 		stageTicks = 0
 		entityData.set(DATA_PITCH, 0.0f)
 		val cradle = MoabCradleEntity(level, x, y, z)
-		cradle.ordnanceId = OrdnanceRegistry.TROCANO.id
+		cradle.ordnanceId = entry.id
 		cradle.launch(bombYaw(), deltaMovement.x, deltaMovement.z)
 		level.addFreshEntity(cradle)
 	}
@@ -432,6 +432,22 @@ class TrocanoEntity(
 			SynchedEntityData.defineId(TrocanoEntity::class.java, EntityDataSerializers.BOOLEAN)
 		private val DATA_PITCH: EntityDataAccessor<Float> =
 			SynchedEntityData.defineId(TrocanoEntity::class.java, EntityDataSerializers.FLOAT)
+	}
+}
+
+/**
+ * Castle Bravo "Shrimp" (TX-21): same C-130 cradle extraction as the [TrocanoEntity], but a nuclear
+ * surface burst, so it leaves the heaviest fallout plume in the mod.
+ */
+class CastleBravoEntity(
+	type: EntityType<CastleBravoEntity>,
+	level: Level,
+) : TrocanoEntity(type, level) {
+	override val entry: OrdnanceEntry
+		get() = OrdnanceRegistry.CASTLE_BRAVO
+
+	constructor(level: Level, x: Double, y: Double, z: Double) : this(ModContent.CASTLE_BRAVO_ENTITY, level) {
+		setPos(x, y, z)
 	}
 }
 
