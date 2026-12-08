@@ -126,7 +126,9 @@ class BlastConfigTest {
 		"KNOCKBACK", "MAX_FALLING", "TNT_FLASH", "TNT_DISTORTION", "TNT_DETAIL", "DEFERRED_CHUNKS", "TICK_BUDGET_MS",
 		"DEBRIS_PERCENT", "LIFT_THROWS", "MAX_THROW_SPEED", "MUSHROOM_MIN_YIELD", "MUSHROOM_FULL_YIELD",
 		"TSUNAMI", "TSUNAMI_MIN_YIELD", "TSUNAMI_MAX_HEIGHT", "TSUNAMI_FLOOD", "TSUNAMI_SHADER", "ANTHEM",
-		"CRATER_MAX_RADIUS", "DESTRUCTION_MAX_RADIUS", "VISUAL_MAX_RADIUS", "FALLOUT", "RADIATION_SICKNESS",
+		"CRATER_MAX_RADIUS", "DESTRUCTION_MAX_RADIUS", "VISUAL_MAX_RADIUS", "SHOCK_SHADOW", "COLLAPSE",
+		"CLOUD_LINGER_SECS", "NUCLEAR_WINTER", "WINTER_MIN_YIELD", "WINTER_HALF_LIFE_DAYS", "WINTER_FREEZE",
+		"FALLOUT", "RADIATION_SICKNESS",
 	)
 
 	@Test
@@ -174,6 +176,27 @@ class BlastConfigTest {
 			assertEquals("ANTHEM = false\n", Files.readString(file))
 		} finally {
 			BlastConfig.setForTest(BlastConfig.DEFAULTS)
+		}
+	}
+
+	@Test
+	fun savedFileParsesBackToTheSameTuning() {
+		val dir = Files.createTempDirectory("rtnt-save")
+		try {
+			val tuning = BlastConfig.DEFAULTS.copy(
+				tntFlash = 0.35f, tntDetail = 2, scorch = false, debrisPercent = 40,
+				tsunamiMaxHeight = 30, anthem = false, craterMaxRadius = 128, breaksAt = listOf(0.5, 1.5, 2.5, 3.5),
+			)
+			assertTrue(BlastConfig.save(dir, tuning))
+			assertEquals(tuning, BlastConfig.get())
+			val text = Files.readString(dir.resolve(BlastConfig.FILE_NAME), StandardCharsets.UTF_8)
+			val warnings = mutableListOf<String>()
+			assertEquals(tuning, BlastConfig.parse(text) { warnings += it })
+			assertTrue(warnings.isEmpty(), warnings.toString())
+			assertFalse(Files.exists(dir.resolve(BlastConfig.FILE_NAME + ".tmp")))
+		} finally {
+			BlastConfig.setForTest(BlastConfig.DEFAULTS)
+			dir.toFile().deleteRecursively()
 		}
 	}
 }

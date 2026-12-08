@@ -12,6 +12,7 @@ import dev.realistictnt.BlastSpawnPayload
 import dev.realistictnt.BlastSyncPayload
 import dev.realistictnt.BlastTrailsPayload
 import dev.realistictnt.ModContent
+import dev.realistictnt.NuclearWinterPayload
 import dev.realistictnt.OpenAssemblyScreenPayload
 import dev.realistictnt.OpenTacticalRemotePayload
 import dev.realistictnt.RealisticTnt
@@ -138,6 +139,9 @@ object RealisticTntClient : ClientModInitializer {
 				HoloPanelController.openTacticalRemote(context.client(), payload.offHand)
 			}
 		}
+		ClientPlayNetworking.registerGlobalReceiver(NuclearWinterPayload.TYPE) { payload, context ->
+			context.client().execute { NuclearWinterClient.onSync(payload) }
+		}
 		ClientPlayNetworking.registerGlobalReceiver(CinematicStartPayload.TYPE) { payload, context ->
 			context.client().execute { CinematicClient.start(payload.plan) }
 		}
@@ -172,6 +176,7 @@ object RealisticTntClient : ClientModInitializer {
 		}
 		ClientTickEvents.END_CLIENT_TICK.register { client ->
 			ClientBlastManager.onClientTick(client)
+			NuclearWinterClient.onClientTick(client)
 			AutoShot.onClientTick(client)
 			CargoPlaneEffects.onClientTick(client)
 			ExploredMap.onClientTick(client)
@@ -183,8 +188,10 @@ object RealisticTntClient : ClientModInitializer {
 		ClientPlayConnectionEvents.DISCONNECT.register { _, _ ->
 			ExploredMap.disconnect()
 			TacticalRemotePanel.clearTargets()
+			dev.realistictnt.client.holo.StrikeLog.clear()
 			HoloPanelController.close()
 			ClientBlastManager.clear()
+			NuclearWinterClient.clear()
 			CinematicClient.end(false)
 			FalloutClient.clear()
 		}

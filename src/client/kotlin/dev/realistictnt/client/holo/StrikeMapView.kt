@@ -6,11 +6,15 @@ import dev.realistictnt.client.ClientPerfProfiler
 import dev.realistictnt.client.FalloutMapClient
 import dev.realistictnt.core.FalloutMath
 import dev.realistictnt.core.ExploredMapCache
+import dev.realistictnt.core.StrikePreview
 import net.minecraft.client.Minecraft
 import net.minecraft.client.renderer.texture.DynamicTexture
 import net.minecraft.resources.Identifier
 import net.minecraft.world.level.material.MapColor
+import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.sin
 import kotlin.math.floor
 import kotlin.math.roundToInt
 
@@ -58,6 +62,21 @@ class StrikeMapView(var centerX: Double, var centerZ: Double) {
 		val py = y0 + SIZE_PX / 2.0 + (wz - centerZ) / blocksPerPx
 		if (px < x0 || py < y0 || px >= x0 + SIZE_PX || py >= y0 + SIZE_PX) return null
 		return px.roundToInt() to py.roundToInt()
+	}
+
+	/** Points the view at world (x, z). */
+	fun centerOn(x: Double, z: Double) {
+		centerX = x
+		centerZ = z
+	}
+
+	/** True when panel pixel (px, py) is on a map drawn at (x0, y0). */
+	fun contains(x0: Int, y0: Int, px: Float, py: Float): Boolean =
+		px >= x0 && py >= y0 && px < x0 + SIZE_PX && py < y0 + SIZE_PX
+
+	/** Zooms in as far as possible while a circle of [radius] blocks still fills at most 80 % of the map. */
+	fun fitRadius(radius: Double) {
+		zoom = ZOOMS.indices.firstOrNull { ZOOMS[it] * TEX.toDouble() >= radius * 2.5 } ?: ZOOMS.size - 1
 	}
 
 	/** The map was pressed with the left button at panel pixel (px, py). */
@@ -121,6 +140,74 @@ class StrikeMapView(var centerX: Double, var centerZ: Double) {
 		}
 	}
 
+	/** Panel pixel of world (x, z) without clipping. */
+	private fun rawPixel(x0: Int, y0: Int, wx: Double, wz: Double): Pair<Double, Double> =
+		(x0 + SIZE_PX / 2.0 + (wx - centerX) / blocksPerPx) to (y0 + SIZE_PX / 2.0 + (wz - centerZ) / blocksPerPx)
+
+	/**
+	 * Damage rings around the target, dotted, clipped to the map. The windows ring is dashed so it
+	 * reads as "glass only", not as damage.
+	 */
+	fun drawRings(ui: HoloUi, x0: Int, y0: Int, tx: Double, tz: Double, rings: List<StrikePreview.Ring>) {
+		val (cx, cy) = rawPixel(x0, y0, tx, tz)
+		for (ring in rings) {
+			val r = ring.radius / blocksPerPx
+			if (r < 1.5) {
+				continue
+			}
+			val color = ringColor(ring.zone)
+			val dashed = ring.zone == StrikePreview.Zone.GLASS
+			val n = (2.0 * PI * r / 2.5).toInt().coerceIn(16, 400)
+			for (i in 0 until n) {
+				if (dashed && (i / 3) % 2 == 1) continue
+				val a = 2.0 * PI * i / n
+				val px = (cx + r * cos(a)).roundToInt()
+				val py = (cy + r * sin(a)).roundToInt()
+				if (px < x0 || py < y0 || px >= x0 + SIZE_PX || py >= y0 + SIZE_PX) continue
+				ui.fill(px, py, 1, 1, color, HoloUi.Z_TEXT - 0.02f)
+			}
+		}
+	}
+
+	/** Predicted fallout plume: a dotted cone from the target, downwind, widening to the cloud radius. */
+	fun drawPredictedPlume(ui: HoloUi, x0: Int, y0: Int, tx: Double, tz: Double, preview: StrikePreview.Preview, headingDeg: Double) {
+		if (preview.plumeLength <= 0.0) return
+		val (wx, wz) = StrikePreview.windVector(headingDeg)
+		val len = preview.plumeLength
+		val steps = (len / blocksPerPx / 4.0).toInt().coerceIn(8, 120)
+		for (i in 0..steps) {
+			val t = i.toDouble() / steps
+			val along = len * t
+			val half = preview.plumeRadius * (0.5 + 0.5 * t)
+			val ax = tx + wx * along
+			val az = tz + wz * along
+			for (side in intArrayOf(-1, 0, 1)) {
+				if (side == 0 && i % 2 == 1) continue
+				val sx = ax - wz * half * side
+				val sz = az + wx * half * side
+				pixelOf(x0, y0, sx, sz)?.let { (px, py) ->
+					ui.fill(px, py, 1, 1, if (side == 0) PLUME_AXIS else PLUME_EDGE, HoloUi.Z_TEXT - 0.03f)
+				}
+			}
+		}
+		// Arrow head at the far end of the axis.
+		pixelOf(x0, y0, tx + wx * len, tz + wz * len)?.let { (px, py) ->
+			ui.fill(px - 1, py - 1, 3, 3, PLUME_AXIS, HoloUi.Z_TEXT - 0.03f)
+		}
+	}
+
+	/** Earlier strikes as small grey crosses with the ordnance code next to them. */
+	fun drawHistory(ui: HoloUi, x0: Int, y0: Int, strikes: List<StrikeLog.Entry>) {
+		for (s in strikes) {
+			pixelOf(x0, y0, s.x + 0.5, s.z + 0.5)?.let { (px, py) ->
+				for (d in -2..2) {
+					ui.fill(px + d, py + d, 1, 1, HISTORY_COLOR, HoloUi.Z_TEXT - 0.01f)
+					ui.fill(px + d, py - d, 1, 1, HISTORY_COLOR, HoloUi.Z_TEXT - 0.01f)
+				}
+			}
+		}
+	}
+
 	/** Refills the texture when the view moved, or the explored data changed (at most twice a second). */
 	private fun redraw(tick: Long) {
 		val cache = ExploredMap.cache
@@ -171,6 +258,17 @@ class StrikeMapView(var centerX: Double, var centerZ: Double) {
 
 		private const val DRAG_PX = 3f
 		private val PUFF_COLOR = 0xFFC060FF.toInt()
+		private val PLUME_AXIS = 0xFFD070FF.toInt()
+		private val PLUME_EDGE = 0xC0A050E0.toInt()
+		private val HISTORY_COLOR = 0xFFB0B8C0.toInt()
+
+		/** Ring colour of a damage zone, also used by the legend. */
+		fun ringColor(zone: StrikePreview.Zone): Int = when (zone) {
+			StrikePreview.Zone.CRATER -> 0xFFFF3030.toInt()
+			StrikePreview.Zone.SCORCH -> 0xFFFF8A20.toInt()
+			StrikePreview.Zone.BLAST -> 0xFFFFE040.toInt()
+			StrikePreview.Zone.GLASS -> 0xFF70C8FF.toInt()
+		}
 
 		/** Alpha-blends ARGB [over] onto opaque ARGB [base]. */
 		private fun blend(base: Int, over: Int): Int {

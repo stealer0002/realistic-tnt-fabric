@@ -1,6 +1,7 @@
 package dev.realistictnt
 
 import com.mojang.brigadier.CommandDispatcher
+import com.mojang.brigadier.arguments.FloatArgumentType
 import com.mojang.brigadier.arguments.DoubleArgumentType
 import com.mojang.brigadier.arguments.LongArgumentType
 import dev.realistictnt.core.FalloutMath
@@ -19,6 +20,29 @@ object TntCommand {
 		dispatcher.register(
 			Commands.literal("tnt")
 				.requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
+				.then(
+					Commands.literal("winter")
+						.executes { ctx ->
+							val v = NuclearWinter.overworldIntensity(ctx.source.level)
+							ctx.source.sendSuccess({ Component.literal("Nuclear winter: %.0f%%".format(v * 100.0f)) }, false)
+							1
+						}
+						.then(
+							Commands.literal("clear").executes { ctx ->
+								NuclearWinter.set(ctx.source.level, 0.0f)
+								ctx.source.sendSuccess({ Component.literal("Nuclear winter cleared.") }, true)
+								1
+							}
+						)
+						.then(
+							Commands.argument("intensity", FloatArgumentType.floatArg(0.0f, 1.0f)).executes { ctx ->
+								val v = FloatArgumentType.getFloat(ctx, "intensity")
+								NuclearWinter.set(ctx.source.level, v)
+								ctx.source.sendSuccess({ Component.literal("Nuclear winter set to %.0f%%".format(v * 100.0f)) }, true)
+								1
+							}
+						)
+				)
 				.then(
 					Commands.literal("air")
 						.then(

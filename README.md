@@ -163,6 +163,8 @@ See the [0.1.3 release notes](https://github.com/stealer0002/realistic-tnt-fabri
 
 Everything lives in `config/realistic_tnt.conf` as `KEY = value` lines. The file is created automatically at `config/realistic_tnt.conf` the first time the game (or server) starts.
 
+**In-game screen:** with [Mod Menu](https://modrinth.com/mod/modmenu) installed, open *Mods → Realistic TNT → Config* to change the common settings with sliders and toggles. Saving writes the same file and applies right away in singleplayer. On a dedicated server, the server's own file decides destruction and tsunamis. Expert keys stay file-only.
+
 | Key | Default | What it does |
 |---|:---:|---|
 | `TNT_FLASH` | `1.0` | Screen flash and afterimage strength. **Set to `0` for photosensitivity.** |
@@ -170,6 +172,11 @@ Everything lives in `config/realistic_tnt.conf` as `KEY = value` lines. The file
 | `TNT_DETAIL` | `1` | Shader quality: `0` low, `1` normal, `2` high |
 | `MUSHROOM_MIN_YIELD` | `1000` | TNT count where the mushroom cloud starts to form |
 | `MUSHROOM_FULL_YIELD` | `5000` | TNT count for a fully formed mushroom cloud |
+| `CLOUD_LINGER_SECS` | `240` | Seconds a full mushroom cloud stays in the sky after the blast (`0` turns it off, max `1800`) |
+| `NUCLEAR_WINTER` | `true` | Huge blasts darken the overworld sky for days, with ash, snow, ice and cold |
+| `WINTER_MIN_YIELD` | `100000` | Smallest TNT count that starts a nuclear winter |
+| `WINTER_HALF_LIFE_DAYS` | `3` | In-game days for the winter to fade by half (`0.1–100`) |
+| `WINTER_FREEZE` | `true` | Players out under a dark winter sky slowly freeze (leather armour keeps them warm) |
 | `DEBRIS_PERCENT` | `5` | Share of destroyed blocks thrown as flying debris |
 | `LIFT_YIELD` | `4.0` | Yield where blasts start lifting the surface |
 | `LIFT_THROWS` | `20` | Max lifted blocks launched as flying debris |
@@ -204,7 +211,7 @@ There are also expert keys (`ESCAPE_SPEED`, `MAX_FOLD`, `BREAKS_AT`). Leave them
 ## ❤️ Credits & license
 
 - Original mod by **stealer0002**: [horizon-realistic-tnt](https://github.com/stealer0002/horizon-realistic-tnt)
-- Java Edition / Fabric port by **Gemini 4 Neon**
+- Java Edition / Fabric port by **stealer0002**, built with the help of **Gemini 4 Neon** (Antigravity)
 - Released under the **[MIT License](LICENSE)**
 
 <p align="center"><sub>Light the fuse responsibly. 🧨</sub></p>

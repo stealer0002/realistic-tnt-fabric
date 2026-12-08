@@ -47,6 +47,10 @@ layout(std140) uniform ShockwaveUniforms {
     vec4 Tsunami1Start2;
     vec4 Tsunami1Start3;
     vec4 CloudDrift;          // x = vanilla cloud height - camY, y = 1.0 when an Iris shaderpack is active (the hand is then already drawn and in depth), 0.0 otherwise, w = frame index (per-frame jitter); z unused
+    vec4 Blast0Drift;         // Claude M32: xz = wind drift of the mushroom cap (blocks), w = total cloud life (secs)
+    vec4 Blast1Drift;
+    vec4 Blast2Drift;
+    vec4 WinterParams;        // Claude M32: x = nuclear winter intensity (0..1), y = sunlight let through the soot
 };
 
 layout(location = 0) in vec2 texCoord;
@@ -67,6 +71,12 @@ struct TntBlast {
     // Claude M17: radius of the shock ring, clocked on server ticks and held at the real destruction.
     float front;
     float thermobaric;
+    // Claude M32: the cloud outlives the blast. drift = wind push on the cap (blocks), life = seconds the
+    // cloud is drawn, late = 0 during the blast to 1 at the end of the linger, fade = opacity left.
+    vec2 drift;
+    float life;
+    float late;
+    float fade;
 };
 
 struct TntCloud {
@@ -77,6 +87,11 @@ struct TntCloud {
     vec2 roll;
     float vortex;
     float mushroom;
+    // Claude M32: squash = vertical squash of the cap as it stabilises into a pancake, stem = 1 while the stem
+    // stands and 0 once it has dissolved, skirt = strength of the condensation collar around the stem.
+    float squash;
+    float stem;
+    float skirt;
 };
 
 vec3 tnt_encode(vec3 c) {
@@ -184,30 +199,36 @@ float tnt_scale(float size) {
     return sqrt(max(size / TNT_BASE_SIZE, 1.0));
 }
 
-void tnt_slot(int k, out vec4 posAge, out vec4 meta) {
+void tnt_slot(int k, out vec4 posAge, out vec4 meta, out vec4 drift) {
     if (k == 0) {
         posAge = Blast0PosAge;
         meta = Blast0Meta;
+        drift = Blast0Drift;
     } else if (k == 1) {
         posAge = Blast1PosAge;
         meta = Blast1Meta;
+        drift = Blast1Drift;
     } else {
         posAge = Blast2PosAge;
         meta = Blast2Meta;
+        drift = Blast2Drift;
     }
 }
 
 bool tnt_live(int k) {
     vec4 a;
     vec4 p;
-    tnt_slot(k, a, p);
-    return p.w > 0.5 && p.x > 0.0 && a.w >= 0.0 && a.w < TNT_LIFE * tnt_scale(p.x);
+    vec4 d;
+    tnt_slot(k, a, p, d);
+    float life = max(TNT_LIFE * tnt_scale(p.x), d.w);
+    return p.w > 0.5 && p.x > 0.0 && a.w >= 0.0 && a.w < life;
 }
 
 TntBlast tnt_blast(int k, vec3 eye) {
     vec4 a;
     vec4 p;
-    tnt_slot(k, a, p);
+    vec4 d;
+    tnt_slot(k, a, p, d);
     TntBlast b;
     // Uniform already stores origin - cameraPosition
     b.c = a.xyz - eye;
@@ -220,6 +241,13 @@ TntBlast tnt_blast(int k, vec3 eye) {
     b.flashVisibility = (mod(floor(flags / 2.0), 2.0) > 0.5) ? 0.04 : 1.0;
     b.thermobaric = mod(floor(flags / 4.0), 2.0);
     b.front = max(p.w - 1.0, 0.0);
+    float own = TNT_LIFE * tnt_scale(p.x);
+    b.life = max(own, d.w);
+    b.drift = d.xz;
+    bool lingers = b.life > own + 0.5;
+    float lateStart = own * 0.6;
+    b.late = lingers ? clamp((b.age - lateStart) / (b.life - lateStart), 0.0, 1.0) : 0.0;
+    b.fade = lingers ? tnt_fall(0.7, 1.0, b.late) : tnt_fall(TNT_LIFE * 0.45, TNT_LIFE, b.t);
     return b;
 }
 
@@ -233,23 +261,32 @@ float tnt_mushroom_strength(float size) {
 }
 
 TntCloud tnt_cloud(TntBlast b) {
-    float rise = 1.0 - exp(-b.t / 1.6);
+    // Growth runs on the blast's own clock; past it the cloud only stabilises, spreads and drifts.
+    float tg = min(b.t, TNT_LIFE);
+    float rise = 1.0 - exp(-tg / 1.6);
     float m = tnt_mushroom_strength(b.s);
+    float late = b.late * m;
     TntCloud cl;
-    cl.grow = 1.0 - exp(-b.t / 0.2);
-    cl.yc = b.s * (0.4 + 1.5 * rise * m);
-    cl.rc = b.s * (0.3 + 0.75 * cl.grow) * (1.0 + 0.06 * b.t);
-    cl.rs = b.s * (0.22 + 0.12 * cl.grow) * (1.0 + 0.05 * b.t);
-    float angle = b.t * 1.5 / (1.0 + 0.08 * b.t);
+    cl.grow = 1.0 - exp(-tg / 0.2);
+    cl.yc = b.s * (0.4 + 1.5 * rise * m) * (1.0 + 0.3 * late);
+    cl.rc = b.s * (0.3 + 0.75 * cl.grow) * (1.0 + 0.06 * tg) * (1.0 + 1.1 * late);
+    cl.rs = b.s * (0.22 + 0.12 * cl.grow) * (1.0 + 0.05 * tg) * (1.0 - 0.35 * late);
+    // Claude M32: poloidal roll of the vortex ring (up through the middle, out over the top, down the
+    // outside). It keeps turning after the blast, slowing down as the ring loses its heat.
+    float after = max(b.t - TNT_LIFE, 0.0);
+    float angle = tg * 1.5 / (1.0 + 0.08 * tg) + 5.4 * (1.0 - exp(-after / 30.0));
     cl.roll = vec2(cos(angle), sin(angle));
-    cl.vortex = smoothstep(0.25, 1.25, b.t) * m;
+    cl.vortex = smoothstep(0.25, 1.25, b.t) * m * (1.0 - 0.55 * smoothstep(0.35, 0.95, b.late));
     cl.mushroom = m;
+    cl.squash = 1.0 + 1.3 * late * late;
+    cl.stem = 1.0 - smoothstep(0.2, 0.7, b.late);
+    cl.skirt = m * smoothstep(1.0, 2.0, b.t) * tnt_fall(4.0, 9.0, b.t);
     return cl;
 }
 
 vec3 tnt_shape(vec3 q, TntBlast b, TntCloud cl, int octaves) {
     float rr = length(q.xz);
-    float dy = q.y - cl.yc;
+    float dy = (q.y - cl.yc) * cl.squash;
     float core = cl.rc * 0.59;
     vec2 tube = vec2(rr - core, dy);
     float ball = length(vec2(rr, dy * 1.25)) / cl.rc;
@@ -263,14 +300,16 @@ vec3 tnt_shape(vec3 q, TntBlast b, TntCloud cl, int octaves) {
     float fireBall = ball / fireScale;
     // Noise can lower puff by at most 0.7. Outside all four envelopes
     // density is zero even at maximum displacement, so skip warp and fBm.
+    float stemReach = (cl.skirt > 0.001) ? 3.4 : 2.661;
     if (fireBall > 1.751 && be > 1.701 &&
         (cl.mushroom == 0.0 || (e > 1.751 &&
-         (rr > cl.rs * 2.661 || q.y < -0.401 || q.y > cl.yc + cl.rc * 0.1)))) {
+         (cl.stem < 0.01 || rr > cl.rs * stemReach || q.y < -0.401 || q.y > cl.yc + cl.rc * 0.1)))) {
         return vec3(0.0);
     }
     vec2 turned = vec2(dot(tube, vec2(cl.roll.x, -cl.roll.y)), dot(tube, cl.roll.yx));
     vec2 unit = q.xz / max(rr, 0.001 * b.s);
-    float weight = 0.5 * cl.vortex * tnt_fall(1.0, 1.65, torus) * smoothstep(0.03, 0.2, rr / cl.rc);
+    // The whole tube turns with the roll, so its billows visibly climb the inside and pour down the outside.
+    float weight = cl.vortex * tnt_fall(1.0, 1.65, torus) * smoothstep(0.03, 0.2, rr / cl.rc);
     vec2 shift = (turned - tube) * weight;
     vec3 sample_pos = q + vec3(unit.x * shift.x, shift.y, unit.y * shift.x);
     float warp = tnt_noise(q * (0.9 / b.s) + vec3(b.seed * 4.1, -b.t * 0.2, 1.7)) - 0.5;
@@ -282,9 +321,17 @@ vec3 tnt_shape(vec3 q, TntBlast b, TntCloud cl, int octaves) {
     float cap = tnt_fall(0.55, 1.05, e + puff) * (0.6 + 0.6 * n) * cl.mushroom;
     float span = smoothstep(-0.4, 0.5, q.y) * tnt_fall(cl.yc - cl.rc * 0.4, cl.yc + cl.rc * 0.1, q.y);
     float stem = tnt_fall(cl.rs * 0.8, cl.rs * 1.4, rr + puff * cl.rs * 1.8) * span * 0.8 * cl.mushroom;
+    // Claude M32: an old stem tears into patches before it is gone.
+    stem *= cl.stem * smoothstep(1.0 - cl.stem, 1.25 - cl.stem, n + 0.25);
     float low = tnt_fall(0.75, 1.0, be + puff) * 0.75 * exp(-b.t / (5.0 * fireDur));
     float fireball = tnt_fall(0.55, 1.05, fireBall + puff) * (0.6 + 0.6 * n) * exp(-burn / 0.85);
-    float density = max(max(cap, stem), max(low, fireball));
+    float skirt = 0.0;
+    if (cl.skirt > 0.001) {
+        // Condensation collar: a thin wet ring that clings to the stem halfway up, then evaporates.
+        vec2 sk = vec2((rr - cl.rs * 2.1) / (cl.rs * 0.75), (q.y - cl.yc * 0.5) / (b.s * 0.07));
+        skirt = tnt_fall(0.6, 1.0, length(sk) + puff * 0.6) * cl.skirt * 0.55;
+    }
+    float density = max(max(cap, stem), max(low, max(fireball, skirt)));
 
     float heart = tnt_fall(0.1, 1.05, e + puff * 0.7);
     float patches = smoothstep(burn * 0.22 - 0.1, burn * 0.22 + 0.3, n);
@@ -306,7 +353,7 @@ float tnt_daylight() {
 
 float tnt_density_fast(vec3 q, TntBlast b, TntCloud cl, bool withNoise) {
     float rr = length(q.xz);
-    float dy = q.y - cl.yc;
+    float dy = (q.y - cl.yc) * cl.squash;
     float core = cl.rc * 0.59;
     float ball = length(vec2(rr, dy * 1.25)) / cl.rc;
     float torus = length(vec2(rr - core, dy) * vec2(1.0, 1.08)) / (cl.rc * 0.49);
@@ -316,7 +363,7 @@ float tnt_density_fast(vec3 q, TntBlast b, TntCloud cl, bool withNoise) {
         : 0.0;
     float cap = tnt_fall(0.55, 1.05, e + puff) * cl.mushroom;
     float span = smoothstep(-0.4, 0.5, q.y) * tnt_fall(cl.yc - cl.rc * 0.4, cl.yc + cl.rc * 0.1, q.y);
-    float stem = tnt_fall(cl.rs * 0.8, cl.rs * 1.4, rr + puff * cl.rs * 1.4) * span * 0.8 * cl.mushroom;
+    float stem = tnt_fall(cl.rs * 0.8, cl.rs * 1.4, rr + puff * cl.rs * 1.4) * span * 0.8 * cl.mushroom * cl.stem;
     float fireScale = mix(1.0, 1.5, b.thermobaric);
     float fireDur = mix(1.0, 1.5, b.thermobaric);
     float br = b.s * (0.5 + 0.7 * cl.grow) * fireScale;
@@ -332,11 +379,19 @@ vec4 tnt_march(vec3 dir, float max_dist, TntBlast b, float jitter) {
     float crown = cl.yc + cl.rc * 0.85 * fireScale;
     float radius = max(crown * 0.5, cl.rc * 1.2 * fireScale) + b.s * 0.6 * fireScale;
     vec3 centre = b.c + vec3(0.0, crown * 0.5, 0.0);
-    float drift = cl.mushroom * smoothstep(1.5, 10.0, b.t) * b.s * 0.45;
-    // The shear ranges from zero at the base to drift at the cap.
+    // Claude M32: the wind (integrated on the client, see ClientBlastManager.driftWithWind) pushes the cap.
+    // The shear ranges from zero at the base to the full drift at the cap.
     // Center the bounding sphere halfway along that displacement.
-    centre.xz += vec2(0.8, 0.6) * (0.5 * drift);
-    radius += 0.5 * drift;
+    vec2 drift = b.drift * cl.mushroom;
+    centre.xz += 0.5 * drift;
+    radius += 0.5 * length(drift);
+    float minY = -b.s * 0.6;
+    if (cl.stem < 0.02) {
+        // With the stem gone only the cap is left: bound just the cap, however far it has drifted.
+        centre = b.c + vec3(drift.x, cl.yc, drift.y);
+        radius = cl.rc * 1.8 * fireScale + b.s * 0.2;
+        minY = cl.yc - cl.rc * 1.5;
+    }
     float along = dot(centre, dir);
     float h = along * along - dot(centre, centre) + radius * radius;
     if (h <= 0.0) {
@@ -355,22 +410,27 @@ vec4 tnt_march(vec3 dir, float max_dist, TntBlast b, float jitter) {
     int count = int(clamp(ceil(float(maxSteps) * (t1 - t0) / (radius * 1.25)), 8.0, float(maxSteps)));
     int primaryOct = (detail >= 2) ? 4 : 3;
     float dt = (t1 - t0) / float(count);
-    float sigma = 1.5 / (1.0 + b.t * 0.3) * tnt_fall(TNT_LIFE * 0.45, TNT_LIFE, b.t);
+    float sigma = 1.5 / (1.0 + min(b.t, TNT_LIFE) * 0.3) * b.fade;
+    if (sigma <= 0.0001) {
+        return vec4(0.0);
+    }
     float day = tnt_daylight();
     vec3 soot = mix(vec3(0.17, 0.14, 0.11), vec3(0.36, 0.34, 0.31), smoothstep(1.0, 8.0, b.t));
+    // An old cloud is a dirty brown-grey sheet of dust and soot.
+    soot = mix(soot, vec3(0.43, 0.39, 0.35), b.late);
     // Claude M17: the top of an aging cap turns into lighter condensate; the stem and base stay dusty.
     vec3 condensate = vec3(0.66, 0.64, 0.61);
     float whiten = smoothstep(1.5, 7.0, b.t) * cl.mushroom;
     vec3 sunDir = normalize(SunDirAndDetail.xyz + vec3(0.0, 0.001, 0.0));
     vec3 sunTint = mix(vec3(1.0, 0.55, 0.30), vec3(1.0, 0.94, 0.84), smoothstep(-0.02, 0.25, sunDir.y));
-    vec3 sun = sunTint * (0.95 * day);
-    vec3 sky = (SkyColorAndPad.rgb * 0.22 + vec3(0.05, 0.045, 0.04)) * day + vec3(0.012);
+    // Claude M32: under a nuclear winter less sun reaches the cloud.
+    vec3 sun = sunTint * (0.95 * day) * WinterParams.y;
+    vec3 sky = ((SkyColorAndPad.rgb * 0.22 + vec3(0.05, 0.045, 0.04)) * day + vec3(0.012)) * mix(1.0, WinterParams.y, 0.6);
     float phase = tnt_phase(dot(dir, sunDir)) * smoothstep(-0.04, 0.15, SunDirAndDetail.y);
     vec3 embers = vec3(1.0, 0.36, 0.08) * exp(-b.t / 2.2) * mix(0.85, 0.58, day);
     vec3 lightDir = LightDirAndPad.xyz;
     float tap = max(cl.rc, b.s * 0.3);
     float maxY = cl.yc + cl.rc * 1.35 * fireScale;
-    float minY = -b.s * 0.6;
     float maxR2 = max(cl.rc * 1.45 * fireScale, b.s * 1.55 * fireScale);
     maxR2 *= maxR2;
     float trans = 1.0;
@@ -378,7 +438,7 @@ vec4 tnt_march(vec3 dir, float max_dist, TntBlast b, float jitter) {
     for (int i = 0; i < count; i++) {
         float tt = t0 + (float(i) + jitter) * dt;
         vec3 q = dir * tt - b.c;
-        q.xz -= vec2(0.8, 0.6) * drift * smoothstep(0.0, cl.yc + cl.rc, q.y);
+        q.xz -= drift * mix(smoothstep(0.0, cl.yc + cl.rc, q.y), 1.0, 1.0 - cl.stem);
         if (q.y < minY || q.y > maxY || dot(q.xz, q.xz) > maxR2) {
             continue;
         }
@@ -446,6 +506,9 @@ vec4 tnt_ring(vec3 dir, float max_dist, TntBlast b, float jitter, bool nearHalf)
     float radius = r0 + b.s * 2.0 * drift;
     float width = b.s * (0.13 + 0.1 * drift);
     float fade = smoothstep(0.0, 0.4, since) * tnt_fall(0.25, 1.0, since / (7.0 * slow)) * (1.0 - 0.6 * drift) * strength;
+    // Claude M32: the front stops moving once the server is done (and a lingering cloud keeps it frozen past
+    // the range), so "since" alone would hold the ring forever. The ring also evaporates on the blast's age.
+    fade *= tnt_fall(7.0 * slow, 10.0 * slow, b.age);
     if (fade < 0.01) {
         return vec4(0.0);
     }
@@ -1047,7 +1110,8 @@ void main() {
     }
     bool anyTsunami = tnt_tsunami_live(0) || tnt_tsunami_live(1);
     float hit = clamp(ImpactParams.x * ResolutionAndConfig.w, 0.0, 1.0);
-    if (!busy && !anyTsunami && hit <= 0.001) {
+    float winter = WinterParams.x;
+    if (!busy && !anyTsunami && hit <= 0.001 && winter <= 0.001) {
         fragColor = baseColor;
         return;
     }
@@ -1111,6 +1175,24 @@ void main() {
         colour = vec3(red, green, blue) + vec3(0.92, 0.96, 1.0) * (crest * 0.08);
     } else if (hit > 0.001 || dot(haze, haze) > 1e-12 || dot(cloudOffset, cloudOffset) > 1e-12) {
         colour = texture(InSampler, clamp(heated_uv, vec2(0.0), vec2(1.0))).rgb;
+    }
+
+    if (winter > 0.001) {
+        // Claude M32: nuclear winter. Soot hides the blue sky behind a low brown-grey ceiling (the sun only
+        // glows through it), the land loses its colour and light, and a thick haze eats the distance.
+        float wday = tnt_daylight();
+        vec3 ash = vec3(0.30, 0.285, 0.27) * (0.18 + 0.82 * wday);
+        float luma = dot(colour, vec3(0.2126, 0.7152, 0.0722));
+        if (!ground) {
+            vec3 sunDirW = normalize(SunDirAndDetail.xyz + vec3(0.0, 0.001, 0.0));
+            float sunGlow = pow(max(dot(dir, sunDirW), 0.0), 24.0) * wday;
+            colour = mix(colour, ash * (0.55 + 0.45 * luma), 0.88 * winter)
+                + vec3(0.9, 0.5, 0.25) * (sunGlow * 0.25 * winter);
+        } else {
+            vec3 grey = mix(colour, vec3(luma), 0.55 * winter) * (1.0 - 0.42 * winter);
+            float fogAmt = (1.0 - exp(-scene_dist / mix(900.0, 70.0, winter))) * winter;
+            colour = mix(grey, ash * 0.8, fogAmt * 0.85);
+        }
     }
 
     float flash = 0.0;

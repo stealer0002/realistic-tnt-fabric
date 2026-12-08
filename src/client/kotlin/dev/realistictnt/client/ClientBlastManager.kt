@@ -14,6 +14,7 @@ import dev.realistictnt.core.BlastMath
 import dev.realistictnt.core.ClientEffectMath
 import dev.realistictnt.core.CloudPushMath
 import dev.realistictnt.core.Int3
+import dev.realistictnt.core.NuclearWinterMath
 import dev.realistictnt.core.ParticlePuff
 import dev.realistictnt.core.PuffKind
 import dev.realistictnt.core.ShockSync
@@ -72,6 +73,9 @@ object ClientBlastManager {
 		var reportedFront: Double? = null,
 		var lastSyncNanos: Long = bornNanos,
 		var thermobaric: Boolean = false,
+		/** Claude M32: how far the wind has pushed the mushroom cap, in blocks (x, z). */
+		var driftX: Double = 0.0,
+		var driftZ: Double = 0.0,
 	) {
 		/**
 		 * The server stopped reporting this blast (evicted, or out of reach) while it still reports others.
@@ -166,6 +170,34 @@ object ClientBlastManager {
 			(travelDist + thickness * 0.9f) / max(speedBlocksPerSec, 1.0f) + 1.0f
 	}
 
+	/**
+	 * Claude M32: a mushroom cloud whose blast is over on the server. It keeps drawing (rising, spreading,
+	 * drifting with the wind and slowly thinning out) on this client's own clock until [lifeSecs].
+	 */
+	class LingeringCloud(
+		val id: Long,
+		val dimension: String,
+		val centerX: Double,
+		val originY: Double,
+		val centerZ: Double,
+		val size: Float,
+		val seed: Float,
+		val flags: Float,
+		val front: Float,
+		val startAge: Float,
+		var startNanos: Long,
+		val lifeSecs: Float,
+		var driftX: Double,
+		var driftZ: Double,
+	) {
+		fun ageSecs(nowNanos: Long): Float =
+			startAge + max(0L, nowNanos - startNanos).toFloat() / 1_000_000_000.0f
+
+		fun alive(nowNanos: Long): Boolean = ageSecs(nowNanos) < lifeSecs
+	}
+
+	private const val MAX_LINGERING: Int = 6
+
 	/** Without a sync report for this long a blast or wave is gone (out of range, or lost by the server). */
 	private const val STALE_NANOS: Long = 3_000_000_000L
 
@@ -186,8 +218,10 @@ object ClientBlastManager {
 	private const val MAX_CLIENT_PARTICLES_PER_TICK: Int = 96
 
 	private var particleTickCursor: Int = 0
-	private val slotOut = Array(BlastConstants.WAVE_SLOTS * 2) { FloatArray(4) }
+	/** Per slot: posAge, meta, then (Claude M32) one drift vec4 per slot after all the pairs. */
+	private val slotOut = Array(BlastConstants.WAVE_SLOTS * 3) { FloatArray(4) }
 	private val topSlotBlasts = arrayOfNulls<ClientBlast>(BlastConstants.WAVE_SLOTS)
+	private val topSlotLinger = arrayOfNulls<LingeringCloud>(BlastConstants.WAVE_SLOTS)
 	private val topSlotScores = FloatArray(BlastConstants.WAVE_SLOTS)
 
 	private data class MuffleState(
@@ -198,6 +232,7 @@ object ClientBlastManager {
 
 	private val debugEnabled: Boolean = System.getenv("REALISTIC_TNT_DEBUG") != null
 	private val blasts = CopyOnWriteArrayList<ClientBlast>()
+	private val lingering = CopyOnWriteArrayList<LingeringCloud>()
 	private val tsunamis = CopyOnWriteArrayList<ClientTsunami>()
 	private val blockStateCache = HashMap<String, BlockState?>()
 	private val cloudScars = CloudScarTracker()
@@ -234,6 +269,7 @@ object ClientBlastManager {
 	fun clear() {
 		impactPeak = 0f
 		blasts.clear()
+		lingering.clear()
 		tsunamis.clear()
 		cloudScars.clear()
 		activeCloudDimension = null
@@ -266,6 +302,9 @@ object ClientBlastManager {
 			for (b in blasts) {
 				b.clock.shift(delta)
 				b.lastSyncNanos += delta
+			}
+			for (c in lingering) {
+				c.startNanos += delta
 			}
 			cloudScars.shift(delta)
 			impactAt += delta
@@ -526,8 +565,10 @@ object ClientBlastManager {
 				b.ticks += 1
 			}
 			if (toRemove.isNotEmpty()) {
+				for (b in toRemove) handOffCloud(b, now)
 				blasts.removeAll(toRemove.toSet())
 			}
+			driftWithWind(level, dimension, now)
 
 			val activeCount = blasts.size
 			if (activeCount > 0) {
@@ -879,9 +920,72 @@ object ClientBlastManager {
 	}
 
 	fun hasActiveBlasts(dimension: String): Boolean {
-		if (blasts.isEmpty()) return false
+		if (blasts.isEmpty() && lingering.isEmpty()) return false
 		val now = currentNanos(Minecraft.getInstance().isPaused)
-		return blasts.any { b -> b.dimension == dimension && b.isStillActive(now) }
+		return blasts.any { b -> b.dimension == dimension && b.isStillActive(now) } ||
+			lingering.any { c -> c.dimension == dimension && c.alive(now) }
+	}
+
+	/**
+	 * Claude M32: when the server is done with a blast that made a mushroom, its cloud stays in the sky on
+	 * this client's clock instead of vanishing with the blast. Blasts dropped early (another dimension,
+	 * evicted, out of reach before they played out) do not linger.
+	 */
+	private fun handOffCloud(b: ClientBlast, nowNanos: Long) {
+		if (b.size <= 0.0f || lingering.any { it.id == b.id && it.dimension == b.dimension }) return
+		val life = NuclearWinterMath.cloudLifeSecs(b.size)
+		val ownLife = BlastMath.lifeSecs(b.size)
+		if (life <= ownLife + 1.0f) return
+		val age = b.ageSecs(nowNanos)
+		if (!age.isFinite() || age < ownLife * 0.5f || age >= life) return
+		while (lingering.size >= MAX_LINGERING) {
+			lingering.removeAt(0)
+		}
+		val flags = (if (b.ground != null) 1.0f else 0.0f) + (if (b.flashCovered) 2.0f else 0.0f) + (if (b.thermobaric) 4.0f else 0.0f)
+		lingering.add(
+			LingeringCloud(
+				id = b.id,
+				dimension = b.dimension,
+				centerX = b.center[0],
+				originY = b.originY(),
+				centerZ = b.center[2],
+				size = b.size,
+				seed = b.seed,
+				flags = flags,
+				// Past every ring the shader draws, so the lingering cloud never shows a shock front again.
+				front = maxOf(BlastMath.shockRange(b.size), b.size * 6.0f, 40.0f) + 1.0f,
+				startAge = age,
+				startNanos = nowNanos,
+				lifeSecs = life,
+				driftX = b.driftX,
+				driftZ = b.driftZ,
+			)
+		)
+	}
+
+	/** Claude M32: push every mushroom cap in this dimension along with the wind for one client tick. */
+	private fun driftWithWind(level: ClientLevel, dimension: String, nowNanos: Long) {
+		if (blasts.isEmpty() && lingering.isEmpty()) return
+		val wind = NuclearWinterMath.windAt(level.gameTime.toDouble(), level.getRainLevel(1.0f), level.getThunderLevel(1.0f))
+		val dt = 0.05
+		for (b in blasts) {
+			if (b.dimension != dimension) continue
+			val push = NuclearWinterMath.windExposure(b.ageSecs(nowNanos) / BlastMath.timeScale(b.size)) * dt
+			b.driftX += wind[0] * push
+			b.driftZ += wind[1] * push
+		}
+		val dead = ArrayList<LingeringCloud>()
+		for (c in lingering) {
+			if (!c.alive(nowNanos)) {
+				dead.add(c)
+				continue
+			}
+			if (c.dimension != dimension) continue
+			val push = NuclearWinterMath.windExposure(c.ageSecs(nowNanos) / BlastMath.timeScale(c.size)) * dt
+			c.driftX += wind[0] * push
+			c.driftZ += wind[1] * push
+		}
+		if (dead.isNotEmpty()) lingering.removeAll(dead.toSet())
 	}
 
 	/** Snapshot of a live client-side blast for cinematic camera tracking and shockwave timing. */
@@ -937,9 +1041,10 @@ object ClientBlastManager {
 			arr[2] = 0.0f
 			arr[3] = 0.0f
 		}
-		if (blasts.isEmpty()) return slotOut
+		if (blasts.isEmpty() && lingering.isEmpty()) return slotOut
 		for (k in 0 until BlastConstants.WAVE_SLOTS) {
 			topSlotBlasts[k] = null
+			topSlotLinger[k] = null
 			topSlotScores[k] = -1.0f
 		}
 		val now = currentNanos(Minecraft.getInstance().isPaused)
@@ -951,40 +1056,82 @@ object ClientBlastManager {
 			val front = b.visibleFront(now).toFloat()
 			val range = BlastMath.shockRange(b.size)
 			if (age >= life && front >= range) continue
-			val dx = b.center[0] - camX
+			val dx = b.center[0] + b.driftX - camX
 			val dy = b.originY() - camY
-			val dz = b.center[2] - camZ
+			val dz = b.center[2] + b.driftZ - camZ
 			val maxReach = max(range.toDouble(), b.size.toDouble() * 7.5) + 128.0
 			if (dx * dx + dy * dy + dz * dz > maxReach * maxReach) continue
 			val score = b.size * (1.0f - (age / life).coerceIn(0.0f, 0.99f))
-			for (k in 0 until BlastConstants.WAVE_SLOTS) {
-				if (score > topSlotScores[k]) {
-					for (j in BlastConstants.WAVE_SLOTS - 1 downTo k + 1) {
-						topSlotBlasts[j] = topSlotBlasts[j - 1]
-						topSlotScores[j] = topSlotScores[j - 1]
-					}
-					topSlotBlasts[k] = b
-					topSlotScores[k] = score
-					break
-				}
+			insertSlot(score, b, null)
+		}
+		for (c in lingering) {
+			if (c.dimension != dimension || !c.alive(now)) continue
+			val dx = c.centerX + c.driftX - camX
+			val dy = c.originY - camY
+			val dz = c.centerZ + c.driftZ - camZ
+			// The cap of an old cloud spreads to several times the blast size; keep it in view from afar.
+			val maxReach = c.size.toDouble() * 12.0 + 256.0
+			if (dx * dx + dy * dy + dz * dz > maxReach * maxReach) continue
+			// A live blast always wins a slot over the leftover cloud of an older one.
+			val score = c.size * 0.3f * (1.0f - (c.ageSecs(now) / c.lifeSecs).coerceIn(0.0f, 0.99f))
+			insertSlot(score, null, c)
+		}
+		val drifts = BlastConstants.WAVE_SLOTS * 2
+		for (slot in 0 until BlastConstants.WAVE_SLOTS) {
+			val p0 = slotOut[slot * 2]
+			val p1 = slotOut[slot * 2 + 1]
+			val p2 = slotOut[drifts + slot]
+			val b = topSlotBlasts[slot]
+			val c = topSlotLinger[slot]
+			if (b != null) {
+				val age = b.ageSecs(now)
+				val front = b.visibleFront(now).toFloat()
+				p0[0] = (b.center[0] - camX).toFloat()
+				p0[1] = (b.originY() - camY).toFloat()
+				p0[2] = (b.center[2] - camZ).toFloat()
+				p0[3] = age
+				p1[0] = b.size
+				p1[1] = b.seed
+				p1[2] = (if (b.ground != null) 1.0f else 0.0f) + (if (b.flashCovered) 2.0f else 0.0f) + (if (b.thermobaric) 4.0f else 0.0f)
+				p1[3] = 1.0f + front
+				p2[0] = b.driftX.toFloat()
+				p2[1] = 0.0f
+				p2[2] = b.driftZ.toFloat()
+				p2[3] = NuclearWinterMath.cloudLifeSecs(b.size)
+			} else if (c != null) {
+				p0[0] = (c.centerX - camX).toFloat()
+				p0[1] = (c.originY - camY).toFloat()
+				p0[2] = (c.centerZ - camZ).toFloat()
+				p0[3] = c.ageSecs(now)
+				p1[0] = c.size
+				p1[1] = c.seed
+				p1[2] = c.flags
+				p1[3] = 1.0f + c.front
+				p2[0] = c.driftX.toFloat()
+				p2[1] = 0.0f
+				p2[2] = c.driftZ.toFloat()
+				p2[3] = c.lifeSecs
+			} else {
+				break
 			}
 		}
-		for (slot in 0 until BlastConstants.WAVE_SLOTS) {
-			val b = topSlotBlasts[slot] ?: break
-			val age = b.ageSecs(now)
-			val front = b.visibleFront(now).toFloat()
-			val p0 = slotOut[slot * 2]
-			p0[0] = (b.center[0] - camX).toFloat()
-			p0[1] = (b.originY() - camY).toFloat()
-			p0[2] = (b.center[2] - camZ).toFloat()
-			p0[3] = age
-			val p1 = slotOut[slot * 2 + 1]
-			p1[0] = b.size
-			p1[1] = b.seed
-			p1[2] = (if (b.ground != null) 1.0f else 0.0f) + (if (b.flashCovered) 2.0f else 0.0f) + (if (b.thermobaric) 4.0f else 0.0f)
-			p1[3] = 1.0f + front
-		}
 		return slotOut
+	}
+
+	private fun insertSlot(score: Float, b: ClientBlast?, c: LingeringCloud?) {
+		for (k in 0 until BlastConstants.WAVE_SLOTS) {
+			if (score > topSlotScores[k]) {
+				for (j in BlastConstants.WAVE_SLOTS - 1 downTo k + 1) {
+					topSlotBlasts[j] = topSlotBlasts[j - 1]
+					topSlotLinger[j] = topSlotLinger[j - 1]
+					topSlotScores[j] = topSlotScores[j - 1]
+				}
+				topSlotBlasts[k] = b
+				topSlotLinger[k] = c
+				topSlotScores[k] = score
+				return
+			}
+		}
 	}
 
 	private fun liveCloudInputs(dimension: String, nowNanos: Long): List<CloudBlastInput> {

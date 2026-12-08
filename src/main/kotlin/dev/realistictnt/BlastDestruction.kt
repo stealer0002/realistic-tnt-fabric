@@ -639,6 +639,8 @@ object BlastDestruction {
 				}
 				if (colClearedLo <= colClearedHi) {
 					WorldOps.refreshColumnHeightmapsCleared(chunk, lx, lz, colClearedLo, colClearedHi)
+					// Houses on the crater's edge lose the ground under them.
+					if (r >= radius * 0.7) StructuralCollapse.noteClearedColumn(level, x, z, colClearedLo, colClearedHi)
 				}
 			}
 			if (changedHere > 0) WorldOps.finishChunkSectionBatch(level, chunk, wasEmpty)
@@ -942,7 +944,8 @@ object BlastDestruction {
 					blast.profile,
 				) ?: continue
 				val seed = BlastMath.mix(Int3(x, 13, z), blastId)
-				val push = basePush * (0.75 + 0.5 * BlastMath.unit(seed, 0uL))
+				val shade = blast.shadow?.let { it.factor(x, chunk.getHeight(Heightmap.Types.WORLD_SURFACE, lx, lz), z) } ?: 1.0
+				val push = basePush * (0.75 + 0.5 * BlastMath.unit(seed, 0uL)) * shade
 				val near = nearestDist(x.toDouble() + 0.5, z.toDouble() + 0.5)
 				if (push < BlastConstants.LIFT_PUSH) {
 					if (near <= 96.0 && dustPuffs < BlastConstants.LIFT_PUFFS &&
@@ -1022,6 +1025,7 @@ object BlastDestruction {
 					changedHere++
 				}
 				WorldOps.refreshColumnHeightmapsCleared(chunk, lx, lz, low, high)
+				StructuralCollapse.noteClearedColumn(level, x, z, low, high)
 
 				if (near > BlastConstants.SEEN_FLYING) continue
 
@@ -1851,7 +1855,8 @@ object BlastDestruction {
 							val d2 = dx * dx + dy * dy + dz * dz
 							if (d2 <= from2 || d2 > to2) continue
 							val pos = Int3(x, y, z)
-							val dist = sqrt(d2)
+							// Behind a hill or a building the front arrives weaker: treat the window as farther away.
+							val dist = sqrt(d2) / (blast.shadow?.factor(x, y, z) ?: 1.0)
 							if (!BlastMath.glassShatters(pos, blast.seed, dist, range, blast.shock.glassSureFraction)) continue
 							if (!glass && !fixture && facadeMaterial == null) {
 								if (gustReaction(level, state, pos, fx < BlastConstants.GLASS_FX_PER_TICK)) {
@@ -1891,6 +1896,9 @@ object BlastDestruction {
 									if (!WorldOps.setBlockLoadSafe(level, x, y, z, replacement)) null
 									else listOf(BlockPos(x, y, z) to state)
 								} ?: continue
+								if (outcome == FacadeMath.Damage.REMOVE) {
+									for ((editedPos, _) in edits) StructuralCollapse.noteRemoved(level, editedPos.x, editedPos.y, editedPos.z)
+								}
 								for ((editedPos, oldState) in edits) {
 									if (fx < BlastConstants.GLASS_FX_PER_TICK) {
 										level.levelEvent(LevelEvent.PARTICLES_DESTROY_BLOCK, editedPos, Block.getId(oldState))
@@ -2083,8 +2091,10 @@ object BlastDestruction {
 			) ?: continue
 			val covered = entity is LivingEntity && WorldOps.hasBlastCover(entity, blast.center)
 			val enclosed = !covered && blast.profile == BlastProfile.THERMOBARIC && entity is LivingEntity && isEnclosedSpace(level, entity)
-			val damage = ThermobaricProfile.applyDamageModifiers(shockDamage, covered, enclosed, blast.profile)
-			val push = if (covered) rawPush * 0.2 else rawPush
+			// Out in the open, a hill or a building between the entity and the blast still takes the edge off.
+			val shade = if (covered) 1.0 else blast.shadow?.factorAt(entity.x, entity.y, entity.z) ?: 1.0
+			val damage = ThermobaricProfile.applyDamageModifiers((shockDamage * shade).toFloat(), covered, enclosed, blast.profile)
+			val push = if (covered) rawPush * 0.2 else rawPush * shade
 			if (damage >= 0.5f) {
 				val cooldown = entity.invulnerableTime
 				entity.invulnerableTime = 0

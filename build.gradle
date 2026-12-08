@@ -12,6 +12,13 @@ base {
 }
 
 repositories {
+	maven {
+		name = "TerraformersMC"
+		url = "https://maven.terraformersmc.com/releases/"
+		content {
+			includeGroup "com.terraformersmc"
+		}
+	}
 }
 
 loom {
@@ -31,6 +38,11 @@ dependencies {
 
 	implementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_api_version}"
 	implementation "net.fabricmc:fabric-language-kotlin:${project.fabric_kotlin_version}"
+
+	// Optional: only the API interface is needed to compile; Mod Menu itself stays an optional mod.
+	compileOnly("com.terraformersmc:modmenu:${project.modmenu_version}") {
+		transitive = false
+	}
 
 	testImplementation "org.junit.jupiter:junit-jupiter:5.12.1"
 	testImplementation "org.jetbrains.kotlin:kotlin-test-junit5:${project.kotlin_version}"
