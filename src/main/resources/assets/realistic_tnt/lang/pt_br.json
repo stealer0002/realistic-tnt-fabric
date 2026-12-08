@@ -187,5 +187,6 @@
   "realistic_tnt.config.strike_ops_only": "Ataques: só ops",
   "realistic_tnt.config.strike_ops_only.tip": "No multiplayer só operadores podem lançar ataques pelo Caderno Tático. O dono do mundo sempre pode.",
   "realistic_tnt.config.strike_cooldown_secs": "Espera entre ataques (s)",
-  "realistic_tnt.config.strike_cooldown_secs.tip": "Segundos entre os ataques de um jogador. O dono do mundo não espera. O arquivo de config aceita até 3600."
+  "realistic_tnt.config.strike_cooldown_secs.tip": "Segundos entre os ataques de um jogador. O dono do mundo não espera. O arquivo de config aceita até 3600.",
+  "realistic_tnt.mutant": "%s Mutante"
 }

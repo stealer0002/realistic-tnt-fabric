@@ -187,5 +187,6 @@
   "realistic_tnt.config.strike_ops_only": "Strikes: ops only",
   "realistic_tnt.config.strike_ops_only.tip": "In multiplayer only operators can launch Tactical Notebook strikes. The world host always can.",
   "realistic_tnt.config.strike_cooldown_secs": "Strike cooldown (s)",
-  "realistic_tnt.config.strike_cooldown_secs.tip": "Seconds between one player's strikes. The world host is exempt. The config file accepts up to 3600."
+  "realistic_tnt.config.strike_cooldown_secs.tip": "Seconds between one player's strikes. The world host is exempt. The config file accepts up to 3600.",
+  "realistic_tnt.mutant": "Mutated %s"
 }

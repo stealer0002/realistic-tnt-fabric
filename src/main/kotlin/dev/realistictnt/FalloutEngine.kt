@@ -11,7 +11,14 @@ import net.minecraft.server.level.ServerLevel
 import net.minecraft.server.level.ServerPlayer
 import net.minecraft.world.effect.MobEffectInstance
 import net.minecraft.world.effect.MobEffects
-import net.minecraft.tags.EntityTypeTags
+import net.minecraft.core.particles.ParticleTypes
+import net.minecraft.network.chat.Component
+import net.minecraft.resources.Identifier
+import net.minecraft.sounds.SoundEvents
+import net.minecraft.sounds.SoundSource
+import net.minecraft.world.entity.Mob
+import net.minecraft.world.entity.ai.attributes.AttributeModifier
+import net.minecraft.world.entity.ai.attributes.Attributes
 import net.minecraft.world.entity.Entity
 import net.minecraft.world.entity.LivingEntity
 import net.minecraft.world.entity.player.Player
@@ -150,13 +157,13 @@ object FalloutEngine {
 	private const val MOB_MIN_RATE = 0.01
 
 	/**
-	 * Mobs soak up dose like players (same stages, same shelter factors) and get the same Radiation
-	 * Sickness, so herds in the plume sicken and die. Undead are already dead and do not care.
+	 * Every mob soaks up dose like players (same stages, same shelter factors) and gets the same Radiation
+	 * Sickness, so herds in the plume sicken and die. Undead included: nothing escapes. A mob that lives
+	 * through a heavy dose may mutate instead (see [mutate]).
 	 */
 	private fun exposeMobs(level: ServerLevel, field: FalloutField, now: Long) {
 		for (e in level.getAllEntities()) {
 			if (e !is LivingEntity || e is Player || !e.isAlive) continue
-			if (e.type.builtInRegistryHolder().`is`(EntityTypeTags.UNDEAD)) continue
 			val outdoor = field.rateAt(e.x, e.z, now)
 			val old = e.getAttached(ModAttachments.RADIATION_DOSE) ?: 0.0
 			if (outdoor < MOB_MIN_RATE && old <= 0.0) continue
@@ -164,8 +171,47 @@ object FalloutEngine {
 			val d = (old + FalloutMath.doseOver(rate, DOSE_TICKS) - FalloutMath.REPAIR_SV_PER_TICK * DOSE_TICKS).coerceAtLeast(0.0)
 			if (d <= 0.0) e.removeAttached(ModAttachments.RADIATION_DOSE) else e.setAttached(ModAttachments.RADIATION_DOSE, d)
 			val stage = FalloutMath.sicknessStage(d)
+			if (isMutant(e)) continue
+			if (stage in 2..4 && e.random.nextInt(MUTATION_ODDS) == 0) {
+				mutate(e)
+				continue
+			}
 			if (stage > 0) e.addEffect(MobEffectInstance(RadiationEffects.RADIATION_SICKNESS, 100, stage - 1, false, true, false))
 		}
+	}
+
+	/** One roll per second at 1 to 8 Sv: about one mob in four that lingers there for 5 minutes mutates. */
+	private const val MUTATION_ODDS = 1000
+
+	private val MUTANT_ID = Identifier.fromNamespaceAndPath(RealisticTnt.MOD_ID, "mutant")
+
+	private fun isMutant(e: LivingEntity): Boolean = e.getAttribute(Attributes.MAX_HEALTH)?.hasModifier(MUTANT_ID) == true
+
+	/**
+	 * Radiation mutant: grows up to 1.8x, double health, hits harder, moves faster, glows sickly green
+	 * in its name, never despawns, and has adapted, so the sickness no longer touches it.
+	 */
+	private fun mutate(e: LivingEntity) {
+		val r = e.random
+		fun boost(attr: net.minecraft.core.Holder<net.minecraft.world.entity.ai.attributes.Attribute>, amount: Double) {
+			val inst = e.getAttribute(attr) ?: return
+			if (!inst.hasModifier(MUTANT_ID)) {
+				inst.addPermanentModifier(AttributeModifier(MUTANT_ID, amount, AttributeModifier.Operation.ADD_MULTIPLIED_BASE))
+			}
+		}
+		boost(Attributes.MAX_HEALTH, 1.0)
+		boost(Attributes.SCALE, 0.3 + r.nextDouble() * 0.5)
+		boost(Attributes.ATTACK_DAMAGE, 0.5 + r.nextDouble() * 0.5)
+		boost(Attributes.MOVEMENT_SPEED, 0.1 + r.nextDouble() * 0.15)
+		e.removeEffect(RadiationEffects.RADIATION_SICKNESS)
+		e.health = e.maxHealth
+		e.customName = Component.translatable("realistic_tnt.mutant", e.type.description).withStyle { it.withColor(0x9BE12B) }
+		if (e is Mob) e.setPersistenceRequired()
+		val level = e.level() as ServerLevel
+		val w = e.bbWidth.toDouble()
+		val h = e.bbHeight.toDouble()
+		level.sendParticles(ParticleTypes.HAPPY_VILLAGER, e.x, e.y + h / 2, e.z, 40, w, h / 2, w, 0.1)
+		level.playSound(null, e.x, e.y, e.z, SoundEvents.ZOMBIE_VILLAGER_CURE, SoundSource.HOSTILE, 1.0f, 0.5f)
 	}
 
 	fun dose(player: ServerPlayer): Double = player.getAttached(ModAttachments.RADIATION_DOSE) ?: 0.0
