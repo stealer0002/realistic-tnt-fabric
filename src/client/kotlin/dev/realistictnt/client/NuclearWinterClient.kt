@@ -6,6 +6,7 @@ import dev.realistictnt.core.V3
 import net.minecraft.core.BlockPos
 import net.minecraft.client.Minecraft
 import net.minecraft.core.particles.ParticleTypes
+import dev.realistictnt.ModContent
 import dev.realistictnt.RealisticTnt
 import net.minecraft.client.resources.sounds.AbstractTickableSoundInstance
 import net.minecraft.client.resources.sounds.SimpleSoundInstance
@@ -14,6 +15,7 @@ import net.minecraft.resources.Identifier
 import net.minecraft.sounds.SoundEvent
 import net.minecraft.sounds.SoundSource
 import kotlin.math.abs
+import kotlin.math.sqrt
 
 /**
  * Claude M32: client side of the nuclear winter. Keeps the intensity the server reports for each
@@ -64,11 +66,11 @@ object NuclearWinterClient {
 			if (!level.canSeeSky(BlockPos.containing(x, y, z))) continue
 			val roll = rand.nextFloat()
 			val kind = when {
-				roll < 0.45f -> ParticleTypes.SNOWFLAKE
-				roll < 0.80f -> ParticleTypes.WHITE_ASH
+				roll < 0.55f -> ModContent.SOOTY_SNOW_PARTICLE
+				roll < 0.90f -> ModContent.FALLOUT_ASH_PARTICLE
 				else -> ParticleTypes.ASH
 			}
-			level.addParticle(kind, x, y, z, wind[0] * gust, -0.05 - 0.05 * shown, wind[1] * gust)
+			level.addAlwaysVisibleParticle(kind, true, x, y, z, wind[0] * gust, -0.05 - 0.05 * shown, wind[1] * gust)
 		}
 	}
 
@@ -83,10 +85,10 @@ object NuclearWinterClient {
 		}
 		if (!loud) return
 		val level = client.level ?: return
-		if (level.random.nextInt(1800) == 0) {
+		if (level.random.nextInt(1300) == 0) { // about once a minute (40 to 90 s apart)
 			client.soundManager.play(
 				SimpleSoundInstance(
-					RUMBLE_ID, SoundSource.AMBIENT, 0.35f + 0.4f * shown, 0.5f + level.random.nextFloat() * 0.2f,
+					RUMBLE_ID, SoundSource.AMBIENT, 0.25f + 0.3f * shown, 0.55f + level.random.nextFloat() * 0.1f,
 					SoundInstance.createUnseededRandom(), false, 0, SoundInstance.Attenuation.NONE, 0.0, 0.0, 0.0, true,
 				)
 			)
@@ -116,9 +118,9 @@ object NuclearWinterClient {
 				return
 			}
 			val outside = player.level().canSeeSky(BlockPos.containing(player.x, player.eyeY, player.z))
-			val target = (0.15f + 0.75f * shown) * (if (outside) 1.0f else 0.3f)
+			val target = 0.9f * sqrt(shown) * (if (outside) 1.0f else 0.3f)
 			volume += (target - volume) * 0.05f
-			pitch = 0.75f + 0.15f * shown
+			pitch = 0.8f
 		}
 	}
 
