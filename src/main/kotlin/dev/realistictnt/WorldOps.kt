@@ -168,6 +168,9 @@ object WorldOps {
 				lightEngine.updateSectionStatus(SectionPos.of(chunk.pos, chunk.getSectionYFromSectionIndex(i)), nowEmpty)
 			}
 		}
+		// Raw section writes skip LevelChunk.setBlockState's sky-source update; without this the relight still
+		// starts sky light at the old surface and a fresh crater stays pitch black.
+		chunk.initializeLightSources()
 		chunk.markUnsaved()
 		ChunkRelightQueue.markDirty(level, chunk.pos.pack())
 	}
