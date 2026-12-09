@@ -2067,6 +2067,8 @@ object BlastDestruction {
 		for (entity in entities) {
 			val id = entity.id
 			if (id in blast.hit || id in followedTnt) continue
+			// Like vanilla explosions: spectators are never hit or thrown.
+			if (entity.isSpectator) continue
 			val at = doubleArrayOf(entity.x, entity.y, entity.z)
 			val dist = BlastMath.distance(at, blast.center)
 			if (dist > front) continue
@@ -2120,9 +2122,11 @@ object BlastDestruction {
 				val hp = (entity as? LivingEntity)?.health
 				WorldOps.debug { "shockwave $kind at ${"%.1f".format(dist)}m: dmg=${"%.1f".format(damage)} cd=$cooldown hurt=$hurt hp=$hp" }
 			}
+			// Like vanilla explosions: a creative player flying is not knocked back.
+			val flyingCreative = entity is net.minecraft.world.entity.player.Player && entity.isCreative && entity.abilities.flying
 			val v = BlastMath.throwVec(blast.center, at, push)
-			entity.push(v[0], v[1], v[2])
-			if (blast.profile == BlastProfile.THERMOBARIC && push > 0.0) {
+			if (!flyingCreative) entity.push(v[0], v[1], v[2])
+			if (!flyingCreative && blast.profile == BlastProfile.THERMOBARIC && push > 0.0) {
 				enqueueSuction(blast, id, push)
 			}
 			if (entity is ServerPlayer) {
