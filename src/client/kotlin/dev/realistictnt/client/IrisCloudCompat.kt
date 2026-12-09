@@ -281,18 +281,6 @@ internal object IrisCloudCompat {
 		return (resolved.snapshot ?: lastSnapshot).also { lastSnapshot = it }
 	}
 
-	/** Cheap last-result access for the QA harness; call snapshot from the render path first. */
-	@JvmStatic
-	fun qaSnapshot(): Map<String, Any?> = mapOf(
-		"shaderPackInUse" to active(),
-		"detectedPack" to lastSnapshot.packName,
-		"profile" to lastSnapshot.profileName,
-		"activeLayerY" to lastSnapshot.layer,
-		"effectiveOptions" to lastSnapshot.options,
-		"nativeCloudPatch" to lastSnapshot.nativePatched,
-		"patchedCloudRules" to lastSnapshot.patchedRules,
-	)
-
 	private fun currentPackHandle(): Any? = try {
 		(currentPack?.invoke(null) as? Optional<*>)?.orElse(null)
 	} catch (e: ReflectiveOperationException) {

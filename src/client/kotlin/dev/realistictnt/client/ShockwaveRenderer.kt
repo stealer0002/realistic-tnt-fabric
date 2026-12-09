@@ -231,7 +231,6 @@ object ShockwaveRenderer {
 			RealisticTnt.LOGGER.info("Realistic TNT shockwave post-processing shader active")
 		}
 
-		val t0 = System.nanoTime()
 		try {
 			renderInternal(gameRenderer, levelState, effectiveProj, dimension, compiled)
 		} catch (t: Throwable) {
@@ -239,8 +238,6 @@ object ShockwaveRenderer {
 				failedLogged = true
 				RealisticTnt.LOGGER.warn("Shockwave post-processing error; falling back to Layer 1 effects", t)
 			}
-		} finally {
-			ClientPerfProfiler.recordShockwaveNs(System.nanoTime() - t0)
 		}
 	}
 
@@ -424,12 +421,10 @@ object ShockwaveRenderer {
 			scratchWidth = w
 			scratchHeight = h
 			scratchFormat = format
-			ClientPerfProfiler.recordShockwaveAlloc()
 		}
 		if (uboRing == null) {
 			val usage = GpuBuffer.USAGE_UNIFORM or GpuBuffer.USAGE_MAP_WRITE
 			uboRing = MappableRingBuffer({ "realistic_tnt:shockwave_ubo" }, usage, UBO_SIZE)
-			ClientPerfProfiler.recordShockwaveAlloc()
 		}
 	}
 

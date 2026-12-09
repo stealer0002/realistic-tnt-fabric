@@ -193,7 +193,6 @@ object RealisticTntClient : ClientModInitializer {
 		ClientTickEvents.END_CLIENT_TICK.register { client ->
 			ClientBlastManager.onClientTick(client)
 			NuclearWinterClient.onClientTick(client)
-			AutoShot.onClientTick(client)
 			CargoPlaneEffects.onClientTick(client)
 			ExploredMap.onClientTick(client)
 			FalloutClient.onClientTick(client)
