@@ -90,9 +90,6 @@ object BlastEngine {
 		if (source is OrdnanceYieldSource) {
 			return min(source.effectiveYield(), BlastConstants.MAX_YIELD)
 		}
-		if (source is MoabEntity) {
-			return min(source.effectiveYield(), BlastConstants.MAX_YIELD)
-		}
 		val worth = if (source is PrimedTnt) {
 			source.getAttached(ModAttachments.WORTH)
 		} else {

@@ -594,8 +594,6 @@ object OrdnanceRegistry {
 
 	fun byBlockId(blockId: String): OrdnanceEntry? = ALL.firstOrNull { it.blockId == blockId }
 
-	fun isKnown(id: String): Boolean = byId(id) != null
-
 	fun resolveOrDefault(id: String): OrdnanceEntry = byId(id) ?: MOAB
 
 	fun recipeById(id: String): AssemblyRecipe? = ASSEMBLY_RECIPES.firstOrNull { it.id == id }
