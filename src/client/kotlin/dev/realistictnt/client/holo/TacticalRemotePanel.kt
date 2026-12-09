@@ -279,28 +279,21 @@ class TacticalRemotePanel(
 		ui.text(RX + 8, 120 + below, "Target", HoloColors.TEXT)
 		ui.text(RX + 52, 120 + below, targetLabel(), HoloColors.AMBER)
 		ui.button(RX + RW - 6 - 48, 117 + below, 48, 14, "MAP", HoloColors.BTN_ORANGE, id = "map") { mapMode = true }
-		stepRow(
-			ui, 134 + below, "Cooldown",
-			info = null,
-			value = String.format(Locale.ROOT, "%.1f s", state.cooldownTicks / 20.0f),
-		) { dir ->
-			applyState(state.copy(cooldownTicks = (state.cooldownTicks + dir * 10).coerceIn(0, 200)))
-		}
 
 		// Reset is two-step: the first click arms it, a second click within CONFIRM_TICKS resets.
 		val label = if (resetArmed) "Confirm reset?" else "Reset defaults"
 		ui.button(
-			RX, 160 + below, 100, 16, label,
+			RX, 142 + below, 100, 16, label,
 			if (resetArmed) HoloColors.BTN_CONFIRM else HoloColors.BTN,
 			id = "reset",
 			textColor = if (resetArmed) HoloColors.AMBER else HoloColors.TEXT,
 		) { onResetClick() }
 
 		val player = Minecraft.getInstance().player
-		launchButton(ui, RX + 108, 158 + below, RW - 108, dangerText(preview(), player?.x ?: 0.0, player?.z ?: 0.0) != null)
+		launchButton(ui, RX + 108, 140 + below, RW - 108, dangerText(preview(), player?.x ?: 0.0, player?.z ?: 0.0) != null)
 		val danger = preview().dangerRadius
 		if (danger > 0.0) {
-			ui.text(RX + 8, 184 + below, "Danger radius ${distLabel(danger)} (estimate)", HoloColors.DIM)
+			ui.text(RX + 8, 166 + below, "Danger radius ${distLabel(danger)} (estimate)", HoloColors.DIM)
 		}
 
 		ui.text(RX + RW / 2, 272, "LMB select / + · RMB - · K close", HoloColors.DIM, HoloUi.Align.CENTER)

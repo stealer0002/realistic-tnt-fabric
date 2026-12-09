@@ -420,9 +420,6 @@ class TacticalRemoteItem(properties: Properties) : Item(properties) {
 				level.playSound(null, target.x, target.y, target.z, ModSoundEvents.MOAB_SIREN, SoundSource.HOSTILE, 1.0f, 1.0f)
 			}
 
-			if (state.cooldownTicks > 0) {
-				player.cooldowns.addCooldown(stack, state.cooldownTicks)
-			}
 			level.playSound(
 				null,
 				player.x,
