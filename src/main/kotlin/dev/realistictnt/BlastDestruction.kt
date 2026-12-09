@@ -1254,6 +1254,7 @@ object BlastDestruction {
 								chunk.removeBlockEntity(mutablePos.set(x, y, z))
 							}
 							sec.setBlockState(lx, ly, lz, air, false)
+							if (old.lightEmission > 0) level.chunkSource.lightEngine.checkBlock(BlockPos(x, y, z))
 							dugBlocks++
 						}
 					}
