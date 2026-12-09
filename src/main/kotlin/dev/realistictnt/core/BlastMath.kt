@@ -479,11 +479,6 @@ object BlastMath {
 		return found to total
 	}
 
-	fun tntMass(cell: Int3, look: (Int3) -> String): Long {
-		val (cluster, worth) = tntCluster(cell, BlastConstants.MAX_FOLD, look)
-		return massOf(cluster, worth, cell, 1L)
-	}
-
 	fun massOf(cluster: List<Int3>, worth: Long, cell: Int3, lit: Long): Long =
 		if (cluster.contains(cell)) worth else saturatingAdd(worth, lit)
 

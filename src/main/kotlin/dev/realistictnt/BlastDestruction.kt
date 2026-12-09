@@ -20,7 +20,6 @@ import dev.realistictnt.core.Int3
 import dev.realistictnt.core.RimBaselineTracker
 import dev.realistictnt.core.SuctionTarget
 import dev.realistictnt.core.ThermobaricProfile
-import dev.realistictnt.core.Tuning
 import net.minecraft.core.BlockPos
 import net.minecraft.core.SectionPos
 import net.minecraft.core.registries.BuiltInRegistries
@@ -351,186 +350,6 @@ object BlastDestruction {
 		Blocks.GRAVEL.defaultBlockState(),
 		Blocks.COBBLESTONE.defaultBlockState(),
 	)
-
-	private fun scorchRingColumn(
-		level: ServerLevel,
-		center: DoubleArray,
-		blastId: ULong,
-		radius: Double,
-		x: Int,
-		z: Int,
-	): Int {
-		val r = BlastMath.columnDistance(center, x, z)
-		val chance = (1.0 - (r - radius) / (radius * 0.8)).coerceIn(0.0, 1.0)
-		if (BlastMath.unit(BlastMath.mix(Int3(x, 9, z), blastId), 0uL) >= chance) return 0
-		recordBaselineIfAbsent(level, x, z)
-		val top = WorldOps.surfaceHeight(level, Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z) ?: return 0
-		val air = Blocks.AIR.defaultBlockState()
-		val coarseDirt = Blocks.COARSE_DIRT.defaultBlockState()
-		var changed = 0
-		for (y in top..top + 1) {
-			val st = WorldOps.blockState(level, x, y, z) ?: continue
-			if (!WorldOps.isIndestructible(st) && (st.`is`(BlockTags.REPLACEABLE) || st.`is`(BlockTags.FLOWERS))) {
-				if (WorldOps.setBlockNoNotify(level, x, y, z, air)) changed++
-			}
-		}
-		val groundState = WorldOps.blockState(level, x, top - 1, z) ?: return changed
-		if (!WorldOps.isIndestructible(groundState) && groundState.`is`(BlockTags.DIRT)) {
-			if (WorldOps.setBlockNoNotify(level, x, top - 1, z, coarseDirt)) changed++
-		}
-		return changed
-	}
-
-	private fun rimColumn(
-		level: ServerLevel,
-		center: DoubleArray,
-		blastId: ULong,
-		radius: Double,
-		x: Int,
-		z: Int,
-	): Int {
-		val maxRim = BlastMath.maxSingleRimHeight(radius)
-		if (maxRim <= 0) return 0
-		val dx = x.toDouble() + 0.5 - center[0]
-		val dz = z.toDouble() + 0.5 - center[2]
-		val seed = BlastMath.mix(Int3(x, 21, z), blastId)
-		val raw = BlastMath.rimColumnRaw(dx, dz, radius, blastId)
-		if (raw < 0.10) return 0
-		val frac = raw - floor(raw)
-		val height = floor(raw).toInt() + if (BlastMath.unit(seed, 3uL) < frac) 1 else 0
-		if (height <= 0) return 0
-
-		val base = WorldOps.surfaceHeight(level, Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z) ?: return 0
-		var ground: Int? = null
-		var surfaceName = ""
-		for (y in (base - 1) downTo (base - BlastConstants.RIM_DEPTH)) {
-			val st = WorldOps.blockState(level, x, y, z) ?: break
-			val name = WorldOps.blockName(st)
-			if (!BlastMath.standsOnGround(name)) {
-				ground = y
-				surfaceName = name
-				break
-			}
-		}
-		if (ground == null || BlastMath.isFluidOrIce(surfaceName)) return 0
-
-		val baselineY = resolveRimBaseline(level, x, z, ground, surfaceName)
-		val deposit = BlastMath.cappedRimDeposit(ground, baselineY, height, maxRim)
-		if (deposit <= 0) return 0
-
-		val rCap = BlastMath.unit(seed, 2uL)
-		val cap = RIM_PALETTE[if (rCap < 0.60) 0 else if (rCap < 0.85) 1 else 2]
-		val rFill = BlastMath.unit(seed, 1uL)
-		val fill = RIM_PALETTE[if (rFill < 0.40) 1 else if (rFill < 0.70) 0 else if (rFill < 0.90) 2 else 3]
-
-		var piled = 0
-		for (dy in 1..deposit) {
-			val y = ground + dy
-			val existing = WorldOps.blockState(level, x, y, z) ?: continue
-			val canOverwrite = !WorldOps.isIndestructible(existing) && (
-				existing.`is`(BlockTags.AIR) ||
-					existing.`is`(BlockTags.LOGS) ||
-					existing.`is`(BlockTags.LEAVES) ||
-					existing.`is`(BlockTags.REPLACEABLE)
-				)
-			if (canOverwrite) {
-				val target = if (dy == deposit) cap else fill
-				if (WorldOps.setBlockNoNotify(level, x, y, z, target)) piled++
-			}
-		}
-		return piled
-	}
-
-	private data class TornColumn(
-		val top: Int,
-		val low: Int,
-		val high: Int,
-		val push: Double,
-		val seed: ULong,
-		val covers: List<Cover>,
-		val states: List<BlockState?>,
-		val names: List<String>,
-	)
-
-	private fun liftClearColumn(
-		level: ServerLevel,
-		center: DoubleArray,
-		blastId: ULong,
-		yieldTnt: Float,
-		size: Float,
-		tuning: Tuning,
-		x: Int,
-		z: Int,
-		buried: Boolean = false,
-		depth: Int = BlastConstants.LIFT_DEPTH,
-		profile: BlastProfile = BlastProfile.STANDARD,
-	): Int {
-		val r = BlastMath.columnDistance(center, x, z)
-		val (_, basePush) = BlastMath.shockEffect(r, yieldTnt, size, tuning, profile) ?: return 0
-		val seed = BlastMath.mix(Int3(x, 13, z), blastId)
-		val push = basePush * (0.75 + 0.5 * BlastMath.unit(seed, 0uL))
-		if (push < BlastConstants.LIFT_PUSH) return 0
-
-		val chunk = level.chunkSource.getChunkNow(x shr 4, z shr 4) ?: return 0
-		val lx = x and 15
-		val lz = z and 15
-		val top = chunk.getHeight(Heightmap.Types.WORLD_SURFACE, lx, lz) + 1
-		val bottom = top - depth
-		val minY = chunk.minY
-		val maxY = chunk.maxY
-		val highestSec = chunk.highestFilledSectionIndex
-		val highestFilledY = if (highestSec < 0) minY - 1 else (chunk.getSectionYFromSectionIndex(highestSec) shl 4) + 15
-		val sections = chunk.sections
-
-		var tornLow = 0
-		var tornHigh = Int.MIN_VALUE
-		for (y in (top - 1) downTo bottom) {
-			if (y !in minY..maxY) break
-			if (y > highestFilledY) continue
-			val st = sections[chunk.getSectionIndex(y)].getBlockState(lx, y and 15, lz)
-			if (WorldOps.isIndestructible(st)) break
-			val cover = WorldOps.coverOf(st)
-			when (cover.kind) {
-				CoverKind.AIR -> {}
-				CoverKind.FLUID, CoverKind.HARD -> break
-				CoverKind.BREAKS -> {
-					if (cover.breakTier == BlastConstants.SOIL && !buried) break
-					if (push >= tuning.breaksAt[cover.breakTier]) {
-						if (tornHigh == Int.MIN_VALUE) tornHigh = y
-						tornLow = y
-						if (cover.breakTier == BlastConstants.SOIL) break
-					} else {
-						break
-					}
-				}
-			}
-		}
-		if (tornHigh == Int.MIN_VALUE) return 0
-		recordColumnBaseline(level, chunk, x, z)
-		val air = Blocks.AIR.defaultBlockState()
-		for (y in tornLow..tornHigh) {
-			WorldOps.setBlockNoNotify(level, x, y, z, air)
-		}
-		return tornHigh - tornLow + 1
-	}
-
-	private fun igniteColumn(
-		level: ServerLevel,
-		center: DoubleArray,
-		blastId: ULong,
-		reach: Double,
-		x: Int,
-		z: Int,
-	): Pair<Int, Int> {
-		if (BlastMath.columnDistance(center, x, z) > reach) return 0 to 0
-		if (BlastMath.unit(BlastMath.mix(Int3(x, 41, z), blastId), 0uL) >= ScorchMath.fireChance(BlastMath.columnDistance(center, x, z), reach)) {
-			return 0 to 0
-		}
-		val top = WorldOps.surfaceHeight(level, Heightmap.Types.WORLD_SURFACE, x, z) ?: return 1 to 0
-		val st = WorldOps.blockState(level, x, top, z) ?: return 1 to 0
-		val lit = if (st.isAir && WorldOps.setBlockLoadSafe(level, x, top, z, Blocks.FIRE.defaultBlockState())) 1 else 0
-		return 1 to lit
-	}
 
 	/**
 	 * Live crater ring. Claude M18: columns are grouped per chunk and written straight into the chunk
@@ -1251,7 +1070,7 @@ object BlastDestruction {
 							val old = sec.getBlockState(lx, ly, lz)
 							if (old.isAir || WorldOps.isIndestructible(old)) continue
 							if (old.hasBlockEntity()) {
-								chunk.removeBlockEntity(mutablePos.set(x, y, z))
+								WorldOps.removeBlockEntity(level, chunk, mutablePos.set(x, y, z))
 							}
 							sec.setBlockState(lx, ly, lz, air, false)
 							if (old.lightEmission > 0) level.chunkSource.lightEngine.checkBlock(BlockPos(x, y, z))
@@ -1273,7 +1092,7 @@ object BlastDestruction {
 					val belowState = sec.getBlockState(lx, ly, lz)
 					if (!WorldOps.isIndestructible(belowState) && belowState.`is`(BlockTags.BASE_STONE_OVERWORLD)) {
 						if (belowState.hasBlockEntity()) {
-							chunk.removeBlockEntity(mutablePos.set(x, low - 1, z))
+							WorldOps.removeBlockEntity(level, chunk, mutablePos.set(x, low - 1, z))
 						}
 						sec.setBlockState(lx, ly, lz, core, false)
 						bakedBlocks++
@@ -1290,7 +1109,7 @@ object BlastDestruction {
 					val turned = WorldOps.heatResult(st) ?: continue
 					if (turned != st) {
 						if (st.hasBlockEntity()) {
-							chunk.removeBlockEntity(mutablePos.set(x, y, z))
+							WorldOps.removeBlockEntity(level, chunk, mutablePos.set(x, y, z))
 						}
 						sec.setBlockState(lx, ly, lz, turned, false)
 						bakedBlocks++
@@ -2068,6 +1887,8 @@ object BlastDestruction {
 		for (entity in entities) {
 			val id = entity.id
 			if (id in blast.hit || id in followedTnt) continue
+			// Like vanilla explosions: spectators are never hit or thrown.
+			if (entity.isSpectator) continue
 			val at = doubleArrayOf(entity.x, entity.y, entity.z)
 			val dist = BlastMath.distance(at, blast.center)
 			if (dist > front) continue
@@ -2121,9 +1942,11 @@ object BlastDestruction {
 				val hp = (entity as? LivingEntity)?.health
 				WorldOps.debug { "shockwave $kind at ${"%.1f".format(dist)}m: dmg=${"%.1f".format(damage)} cd=$cooldown hurt=$hurt hp=$hp" }
 			}
+			// Like vanilla explosions: a creative player flying is not knocked back.
+			val flyingCreative = entity is net.minecraft.world.entity.player.Player && entity.isCreative && entity.abilities.flying
 			val v = BlastMath.throwVec(blast.center, at, push)
-			entity.push(v[0], v[1], v[2])
-			if (blast.profile == BlastProfile.THERMOBARIC && push > 0.0) {
+			if (!flyingCreative) entity.push(v[0], v[1], v[2])
+			if (!flyingCreative && blast.profile == BlastProfile.THERMOBARIC && push > 0.0) {
 				enqueueSuction(blast, id, push)
 			}
 			if (entity is ServerPlayer) {
