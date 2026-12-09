@@ -109,6 +109,9 @@ object RealisticTntClient : ClientModInitializer {
 		ClientPlayNetworking.registerGlobalReceiver(ShockImpactPayload.TYPE) { payload, context ->
 			context.client().execute { ClientBlastManager.onShockImpact(payload.strength) }
 		}
+		ClientPlayNetworking.registerGlobalReceiver(dev.realistictnt.StrikeLaunchedPayload.TYPE) { payload, context ->
+			context.client().execute { dev.realistictnt.client.holo.StrikeLog.onLaunched(payload.x, payload.z) }
+		}
 		ClientPlayNetworking.registerGlobalReceiver(BlastSpawnPayload.TYPE) { payload, context ->
 			context.client().execute {
 				ClientBlastManager.onBlastSpawn(context.client(), payload)

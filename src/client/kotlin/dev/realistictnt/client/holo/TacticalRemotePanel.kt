@@ -651,7 +651,7 @@ class TacticalRemotePanel(
 		val t = target ?: return
 		applyState(state)
 		val entry = selectedEntry()
-		StrikeLog.add(targetKey, StrikeLog.Entry(t.first, t.second, entry.code, BlastMath.formatYield(state.effectiveYield())))
+		StrikeLog.expect(targetKey, StrikeLog.Entry(t.first, t.second, entry.code, BlastMath.formatYield(state.effectiveYield())))
 		ClientPlayNetworking.send(FireTacticalStrikePayload(offHand, dimension, t.first + 0.5, t.second + 0.5))
 		HoloPanelController.close()
 	}
