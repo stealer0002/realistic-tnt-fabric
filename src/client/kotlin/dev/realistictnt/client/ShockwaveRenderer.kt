@@ -81,7 +81,9 @@ object ShockwaveRenderer {
 	fun needsOpaqueDepth(): Boolean {
 		val level = Minecraft.getInstance().level ?: return false
 		val dim = level.dimension().identifier().toString()
-		return !depthCaptureFailed && compiledReady &&
+		// With a shaderpack the active pass is Iris' gbuffer pass; splitting it would draw the rest of the world into
+		// the vanilla target. Iris keeps its own pre-translucent depth (resolveIrisOpaqueView), so skip the copy.
+		return !depthCaptureFailed && compiledReady && !IrisCloudCompat.active() &&
 			(ClientBlastManager.hasActiveBlasts(dim) || (BlastConfig.get().tsunamiShader && ClientBlastManager.hasActiveTsunamis(dim)))
 	}
 
@@ -287,9 +289,11 @@ object ShockwaveRenderer {
 		val sunZ: Float
 		if (isOverworld) {
 			val a = skyState.sunAngle.toDouble()
+			// Shaderpacks tilt the sun path (sunPathRotation, Iris: Y(-90)·Z(rot)·X(angle)); match it so the cloud is lit from the pack's sun.
+			val tilt = Math.toRadians(IrisCloudCompat.sunPathRotation().toDouble())
 			sunX = (-sin(a)).toFloat()
-			sunY = cos(a).toFloat()
-			sunZ = 0.0f
+			sunY = (cos(tilt) * cos(a)).toFloat()
+			sunZ = (-sin(tilt) * cos(a)).toFloat()
 		} else {
 			sunX = 0.0f
 			sunY = 0.35f

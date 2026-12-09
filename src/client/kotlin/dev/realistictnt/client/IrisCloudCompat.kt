@@ -149,6 +149,19 @@ internal object IrisCloudCompat {
 		false
 	}
 
+	private val getSunPathRotation: Method? by lazy {
+		try { api?.javaClass?.getMethod("getSunPathRotation") }
+		catch (e: ReflectiveOperationException) { warnOnce("Iris getSunPathRotation lookup failed", e); null }
+	}
+
+	/** Active pack's sunPathRotation in degrees, 0 with no pack (vanilla sun path). */
+	fun sunPathRotation(): Float = try {
+		if (!active()) 0f else (getSunPathRotation?.invoke(api) as? Float) ?: 0f
+	} catch (e: ReflectiveOperationException) {
+		warnOnce("Iris sunPathRotation lookup failed", e)
+		0f
+	}
+
 	/** Iris pre-translucency depth texture from the active rendering pipeline, or null if unavailable. */
 	fun opaqueDepthTexture(): com.mojang.renderpearl.api.textures.GpuTexture? = try {
 		if (!active()) null
