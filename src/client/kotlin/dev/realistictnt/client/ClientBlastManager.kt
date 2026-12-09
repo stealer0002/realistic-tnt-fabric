@@ -840,6 +840,9 @@ object ClientBlastManager {
 		val now = currentNanos(client.isPaused)
 		val pos = camera.position()
 		val camAt = doubleArrayOf(pos.x, pos.y, pos.z)
+		// Vanilla's accessibility "Distortion Effects" slider: 0 turns the shake off for motion-sensitive players.
+		val scale = client.options.screenEffectScale().get().toFloat()
+		if (scale <= 0.0f) return null
 
 		var pitch = 0.0f
 		var yaw = 0.0f
@@ -851,7 +854,7 @@ object ClientBlastManager {
 			if (b.dimension != dimension) continue
 			val age = b.ageSecs(now)
 			val dist = BlastMath.distance(camAt, b.shockCenter()).toFloat()
-			val k = ClientEffectMath.shakeStrength(b.size, dist, age, b.visibleFront(now).toFloat())
+			val k = scale * ClientEffectMath.shakeStrength(b.size, dist, age, b.visibleFront(now).toFloat())
 			if (k < 0.002f) continue
 			any = true
 			val phase = b.seed * 40.0f
