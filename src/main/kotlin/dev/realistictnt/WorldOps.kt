@@ -143,6 +143,8 @@ object WorldOps {
 		val secIdx = chunk.getSectionIndex(y)
 		chunk.sections[secIdx].setBlockState(lx, ly, lz, state, false)
 		level.chunkSource.blockChanged(mutablePos)
+		// The batch relight only adds light: a destroyed torch or glowstone needs its own check or its glow stays.
+		if (old.lightEmission > state.lightEmission) level.chunkSource.lightEngine.checkBlock(mutablePos.immutable())
 	}
 
 	fun writeSectionBlock(
@@ -168,6 +170,11 @@ object WorldOps {
 				lightEngine.updateSectionStatus(SectionPos.of(chunk.pos, chunk.getSectionYFromSectionIndex(i)), nowEmpty)
 			}
 		}
+		// Raw section writes skip LevelChunk.setBlockState's sky-source update; without this the relight still
+		// starts sky light at the old surface and a fresh crater stays pitch black.
+		chunk.initializeLightSources()
+		// If the chunk unloads before the queued relight runs, this makes the next load relight it from scratch.
+		chunk.setLightCorrect(false)
 		chunk.markUnsaved()
 		ChunkRelightQueue.markDirty(level, chunk.pos.pack())
 	}
