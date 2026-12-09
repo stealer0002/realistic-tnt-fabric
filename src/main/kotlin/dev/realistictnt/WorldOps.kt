@@ -123,6 +123,12 @@ object WorldOps {
 		}
 	}
 
+	/** Removes the block entity at [pos], spilling a chest's (or any container's) items like a vanilla explosion. */
+	fun removeBlockEntity(level: ServerLevel, chunk: LevelChunk, pos: BlockPos) {
+		(chunk.getBlockEntity(pos) as? net.minecraft.world.Container)?.let { net.minecraft.world.Containers.dropContents(level, pos, it) }
+		chunk.removeBlockEntity(pos)
+	}
+
 	fun writeSectionBlockRaw(
 		level: ServerLevel,
 		chunk: LevelChunk,
@@ -138,7 +144,7 @@ object WorldOps {
 		val lz = z and 15
 		mutablePos.set(x, y, z)
 		if (old.hasBlockEntity() && !state.`is`(old.block)) {
-			chunk.removeBlockEntity(mutablePos)
+			removeBlockEntity(level, chunk, mutablePos)
 		}
 		val secIdx = chunk.getSectionIndex(y)
 		chunk.sections[secIdx].setBlockState(lx, ly, lz, state, false)
@@ -262,7 +268,7 @@ object WorldOps {
 		val current = chunk.getBlockState(pos)
 		if (current == state) return false
 		if (current.hasBlockEntity() && !state.`is`(current.block)) {
-			chunk.removeBlockEntity(pos)
+			removeBlockEntity(level, chunk, pos)
 		}
 		return level.setBlock(pos, state, flags)
 	}
@@ -288,7 +294,7 @@ object WorldOps {
 		if (!level.isInWorldBounds(pos)) return false
 		val current = chunk.getBlockState(pos)
 		if (current.hasBlockEntity() && !state.`is`(current.block)) {
-			chunk.removeBlockEntity(pos)
+			removeBlockEntity(level, chunk, pos)
 		}
 		return level.setBlock(pos, state, Block.UPDATE_ALL)
 	}

@@ -1070,7 +1070,7 @@ object BlastDestruction {
 							val old = sec.getBlockState(lx, ly, lz)
 							if (old.isAir || WorldOps.isIndestructible(old)) continue
 							if (old.hasBlockEntity()) {
-								chunk.removeBlockEntity(mutablePos.set(x, y, z))
+								WorldOps.removeBlockEntity(level, chunk, mutablePos.set(x, y, z))
 							}
 							sec.setBlockState(lx, ly, lz, air, false)
 							dugBlocks++
@@ -1091,7 +1091,7 @@ object BlastDestruction {
 					val belowState = sec.getBlockState(lx, ly, lz)
 					if (!WorldOps.isIndestructible(belowState) && belowState.`is`(BlockTags.BASE_STONE_OVERWORLD)) {
 						if (belowState.hasBlockEntity()) {
-							chunk.removeBlockEntity(mutablePos.set(x, low - 1, z))
+							WorldOps.removeBlockEntity(level, chunk, mutablePos.set(x, low - 1, z))
 						}
 						sec.setBlockState(lx, ly, lz, core, false)
 						bakedBlocks++
@@ -1108,7 +1108,7 @@ object BlastDestruction {
 					val turned = WorldOps.heatResult(st) ?: continue
 					if (turned != st) {
 						if (st.hasBlockEntity()) {
-							chunk.removeBlockEntity(mutablePos.set(x, y, z))
+							WorldOps.removeBlockEntity(level, chunk, mutablePos.set(x, y, z))
 						}
 						sec.setBlockState(lx, ly, lz, turned, false)
 						bakedBlocks++
