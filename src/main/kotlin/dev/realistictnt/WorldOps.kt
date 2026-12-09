@@ -143,6 +143,8 @@ object WorldOps {
 		val secIdx = chunk.getSectionIndex(y)
 		chunk.sections[secIdx].setBlockState(lx, ly, lz, state, false)
 		level.chunkSource.blockChanged(mutablePos)
+		// The batch relight only adds light: a destroyed torch or glowstone needs its own check or its glow stays.
+		if (old.lightEmission > state.lightEmission) level.chunkSource.lightEngine.checkBlock(mutablePos.immutable())
 	}
 
 	fun writeSectionBlock(
