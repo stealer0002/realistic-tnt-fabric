@@ -354,7 +354,10 @@ object BlastEngine {
 		}
 
 		if (blasts.size >= BlastConstants.MAX_BLASTS) {
-			UnderwaterBlastEffects.onBlastRemoved(blasts.removeAt(0).id)
+			// Drop the oldest small blast first: a TNT field lit by a nuke's shock must not evict the nuke mid-sweep.
+			val evicted = blasts.removeAt(blasts.indexOfFirst { !it.big }.coerceAtLeast(0))
+			WaveReactions.forget(evicted.id)
+			UnderwaterBlastEffects.onBlastRemoved(evicted.id)
 		}
 		val deferredUid = if (big && tuning.deferredChunks) {
 			DeferredBlastData.get(level).recordNew(
