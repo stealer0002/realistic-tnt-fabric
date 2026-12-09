@@ -21,10 +21,6 @@ object AnthemPlayer {
 	private var playing: SoundInstance? = null
 	private var playingSoundId: String? = null
 
-	/** The anthem instance currently playing, or null. Read by the QA harness. */
-	val current: SoundInstance?
-		get() = playing
-
 	/**
 	 * Makes the anthem [soundId] (for example "realistic_tnt:anthem.us") the one playing. Does nothing if
 	 * it already plays. Stops any other anthem first. Plays nothing when the ANTHEM config is off or

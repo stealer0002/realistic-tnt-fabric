@@ -109,6 +109,9 @@ object RealisticTntClient : ClientModInitializer {
 		ClientPlayNetworking.registerGlobalReceiver(ShockImpactPayload.TYPE) { payload, context ->
 			context.client().execute { ClientBlastManager.onShockImpact(payload.strength) }
 		}
+		ClientPlayNetworking.registerGlobalReceiver(dev.realistictnt.StrikeLaunchedPayload.TYPE) { payload, context ->
+			context.client().execute { dev.realistictnt.client.holo.StrikeLog.onLaunched(payload.x, payload.z) }
+		}
 		ClientPlayNetworking.registerGlobalReceiver(BlastSpawnPayload.TYPE) { payload, context ->
 			context.client().execute {
 				ClientBlastManager.onBlastSpawn(context.client(), payload)
@@ -190,7 +193,6 @@ object RealisticTntClient : ClientModInitializer {
 		ClientTickEvents.END_CLIENT_TICK.register { client ->
 			ClientBlastManager.onClientTick(client)
 			NuclearWinterClient.onClientTick(client)
-			AutoShot.onClientTick(client)
 			CargoPlaneEffects.onClientTick(client)
 			ExploredMap.onClientTick(client)
 			FalloutClient.onClientTick(client)

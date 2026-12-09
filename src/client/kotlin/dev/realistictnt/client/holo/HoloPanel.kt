@@ -239,15 +239,21 @@ class HoloUi(
 
 	fun fill(x: Int, y: Int, w: Int, h: Int, color: Int, z: Float = Z_FILL) {
 		if (w <= 0 || h <= 0) return
+		val c = tint(color)
 		pose.pushPose()
 		pose.translate(0f, 0f, z)
-		submit.submitTextBackground(
-			pose,
-			x.toFloat(), y.toFloat(), (x + w).toFloat(), (y + h).toFloat(),
-			tint(color),
-			Font.DisplayMode.NORMAL,
-			LightCoordsUtil.FULL_BRIGHT,
-		)
+		// A translucent entity quad, not vanilla's text background: Iris shaderpacks draw the text background
+		// before their sky/deferred passes without depth, so it vanished wherever sky was behind the panel.
+		submit.submitCustomGeometry(pose, RenderTypes.entityTranslucent(WHITE)) { p, vc ->
+			val x0 = x.toFloat()
+			val y0 = y.toFloat()
+			val x1 = (x + w).toFloat()
+			val y1 = (y + h).toFloat()
+			imageVertex(vc, p, x0, y0, 0f, 0f, c)
+			imageVertex(vc, p, x0, y1, 0f, 1f, c)
+			imageVertex(vc, p, x1, y1, 1f, 1f, c)
+			imageVertex(vc, p, x1, y0, 1f, 0f, c)
+		}
 		pose.popPose()
 	}
 
@@ -398,6 +404,7 @@ class HoloUi(
 	}
 
 	companion object {
+		private val WHITE: Identifier = Identifier.fromNamespaceAndPath("realistic_tnt", "textures/misc/holo_white.png")
 		const val Z_ROW = 0.1f
 		const val Z_FILL = 0.2f
 		const val Z_HOVER = 0.3f

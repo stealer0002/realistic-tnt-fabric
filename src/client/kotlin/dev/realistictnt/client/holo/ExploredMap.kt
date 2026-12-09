@@ -1,7 +1,6 @@
 package dev.realistictnt.client.holo
 
 import dev.realistictnt.RealisticTnt
-import dev.realistictnt.client.ClientPerfProfiler
 import dev.realistictnt.core.ExploredMapCache
 import net.minecraft.client.Minecraft
 import net.minecraft.client.multiplayer.ClientLevel
@@ -71,35 +70,25 @@ object ExploredMap {
 	}
 
 	fun onChunkUnload(level: ClientLevel, chunk: LevelChunk) {
-		val t0 = System.nanoTime()
-		try {
-			val k = ExploredMapCache.key(chunk.pos.x, chunk.pos.z)
-			pendingSet.remove(k)
-			sample(level, chunk)
-		} finally {
-			ClientPerfProfiler.recordExploredMapNs(System.nanoTime() - t0)
-		}
+		val k = ExploredMapCache.key(chunk.pos.x, chunk.pos.z)
+		pendingSet.remove(k)
+		sample(level, chunk)
 	}
 
 	/** Re-samples the loaded chunks within [radius] chunks of the player, so recent changes show. */
 	fun refreshAround(level: ClientLevel, chunkX: Int, chunkZ: Int, radius: Int) {
 		if (level !== Minecraft.getInstance().level) return
-		val t0 = System.nanoTime()
-		try {
-			if (radius <= 0) {
-				val chunk = level.chunkSource.getChunk(chunkX, chunkZ, ChunkStatus.FULL, false)
-				if (chunk != null) sample(level, chunk)
-				return
-			}
-			for (dx in -radius..radius) {
-				for (dz in -radius..radius) {
-					enqueueChunk(level, chunkX + dx, chunkZ + dz)
-				}
-			}
-			drainQueue(level, MAX_CHUNKS_PER_TICK)
-		} finally {
-			ClientPerfProfiler.recordExploredMapNs(System.nanoTime() - t0)
+		if (radius <= 0) {
+			val chunk = level.chunkSource.getChunk(chunkX, chunkZ, ChunkStatus.FULL, false)
+			if (chunk != null) sample(level, chunk)
+			return
 		}
+		for (dx in -radius..radius) {
+			for (dz in -radius..radius) {
+				enqueueChunk(level, chunkX + dx, chunkZ + dz)
+			}
+		}
+		drainQueue(level, MAX_CHUNKS_PER_TICK)
 	}
 
 	/** Drains up to [MAX_CHUNKS_PER_TICK] queued chunk-map samples so mass chunk loads never stall frames. */
@@ -110,12 +99,7 @@ object ExploredMap {
 			clearPending()
 			return
 		}
-		val t0 = System.nanoTime()
-		try {
-			drainQueue(level, MAX_CHUNKS_PER_TICK)
-		} finally {
-			ClientPerfProfiler.recordExploredMapNs(System.nanoTime() - t0)
-		}
+		drainQueue(level, MAX_CHUNKS_PER_TICK)
 	}
 
 	private fun enqueueChunk(level: ClientLevel, chunkX: Int, chunkZ: Int) {

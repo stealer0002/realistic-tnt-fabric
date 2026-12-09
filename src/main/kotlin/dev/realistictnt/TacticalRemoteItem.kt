@@ -360,6 +360,9 @@ class TacticalRemoteItem(properties: Properties) : Item(properties) {
 			if (flying.isEmpty()) return false
 			StrikeRules.noteStrike(player)
 			StrikeRules.takeBombs(player, entry.blockId, bombs)
+			if (ServerPlayNetworking.canSend(player, StrikeLaunchedPayload.TYPE)) {
+				ServerPlayNetworking.send(player, StrikeLaunchedPayload(bx, bz))
+			}
 			// Keep the bomb's path and the blast area ticking until the blast is over (HOLD_CHUNKS sized).
 			var diveStartX = pathX
 			var diveStartZ = pathZ
@@ -417,9 +420,6 @@ class TacticalRemoteItem(properties: Properties) : Item(properties) {
 				level.playSound(null, target.x, target.y, target.z, ModSoundEvents.MOAB_SIREN, SoundSource.HOSTILE, 1.0f, 1.0f)
 			}
 
-			if (state.cooldownTicks > 0) {
-				player.cooldowns.addCooldown(stack, state.cooldownTicks)
-			}
 			level.playSound(
 				null,
 				player.x,
