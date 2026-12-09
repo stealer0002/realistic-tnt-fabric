@@ -178,6 +178,10 @@ class TacticalRemoteItem(properties: Properties) : Item(properties) {
 			}
 			if (!StrikeRules.tryStrike(player)) return false
 			val state = readState(stack).sanitized()
+			// Bomb check first: no point loading (or generating) a far target chunk for a strike that cannot fly.
+			val entry = state.selectedEntry()
+			val bombs = if (entry.deliveryType == DeliveryType.DIVE) StrikeFormation.sanitize(state.formation) else 1
+			if (!StrikeRules.hasBombs(player, entry.blockId, entry.displayName, bombs)) return false
 			val level = player.level()
 			if (!StrikeTargeting.coordsValid(targetX, targetZ) || !level.worldBorder.isWithinBounds(targetX, targetZ)) {
 				player.sendOverlayMessage(
@@ -192,9 +196,6 @@ class TacticalRemoteItem(properties: Properties) : Item(properties) {
 			level.getChunk(bx shr 4, bz shr 4)
 			val target = Vec3(bx + 0.5, level.getHeight(Heightmap.Types.MOTION_BLOCKING, bx, bz).toDouble(), bz + 0.5)
 
-			val entry = state.selectedEntry()
-			val bombs = if (entry.deliveryType == DeliveryType.DIVE) StrikeFormation.sanitize(state.formation) else 1
-			if (!StrikeRules.hasBombs(player, entry.blockId, entry.displayName, bombs)) return false
 			// Where the aircraft starts, so its path to the target can be held loaded.
 			var pathX = target.x
 			var pathZ = target.z
