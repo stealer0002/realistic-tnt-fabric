@@ -15,10 +15,7 @@ object BlastConstants {
 	const val SHOCK_DAMAGE_EXPONENT: Double = 2.16
 	const val SHOCK_DAMAGE_CAP: Float = 1000.0f
 	const val SHOCK_PUSH: Double = 1.3
-	const val CARVE_PER_TICK: Double = 6000.0
 
-	/** Claude M18: milliseconds per tick all live big blasts together aim to spend on their ring passes. */
-	const val BLAST_TICK_BUDGET_MS: Double = 12.0
 	const val DEFAULT_TICK_BUDGET_MS: Int = 15
 	const val MIN_TICK_BUDGET_MS: Int = 2
 	const val MAX_TICK_BUDGET_MS: Int = 100
@@ -102,9 +99,6 @@ object BlastConstants {
 	const val DEFAULT_TNT_DETAIL: Int = 1
 	const val DEFAULT_DEFERRED_CHUNKS: Boolean = true
 	const val MAX_DEFERRED_BLASTS: Int = 256
-	const val DEFERRED_CHUNKS_PER_TICK: Int = 16
-	const val DEFERRED_TICK_BUDGET_NS: Long = 15_000_000L
-	const val DEFERRED_SCAN_INTERVAL_TICKS: Long = 10L
 
 	const val FLASH_HEARD: Float = 3.0f
 	const val GROUND_HEARD: Float = 4.0f
@@ -142,7 +136,6 @@ object BlastConstants {
 	const val COMMAND_REACH: Double = 128.0
 	const val COMMAND_MAX_YIELD: Long = MAX_YIELD_LONG
 
-	const val DETONATOR_ID: String = "realistic_tnt:detonator"
 	const val MAX_LINKS: Int = 64
 	const val DETONATOR_FUSE_TICKS: Int = 100
 	const val LINKS_KEY: String = "realistic_tnt_links"
