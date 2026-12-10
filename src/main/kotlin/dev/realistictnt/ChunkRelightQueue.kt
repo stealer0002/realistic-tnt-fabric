@@ -52,6 +52,9 @@ object ChunkRelightQueue {
 			it.remove()
 			val chunk = level.chunkSource.getChunkNow(ChunkPos.getX(chunkKey), ChunkPos.getZ(chunkKey)) ?: continue
 			val pos = chunk.pos
+			// Mark on this thread so lightChunk's setLightCorrect on the light thread finds the chunk already unsaved
+			// and doesn't touch ChunkMap's unsaved set off-thread (C2ME: "Async chunk modification").
+			chunk.markUnsaved()
 			lightEngine.lightChunk(chunk, false).thenRun {
 				level.server.execute {
 					if (!level.server.isRunning || level.chunkSource.getChunkNow(pos.x, pos.z) == null) return@execute

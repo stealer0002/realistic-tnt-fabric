@@ -161,6 +161,7 @@ object ShockwaveRenderer {
 
 	private val invViewRot = Matrix4f()
 	private val invProj = Matrix4f()
+	private val FALLBACK_SKY = org.joml.Vector3f(0.47f, 0.65f, 1.0f)
 
 	@JvmStatic
 	fun onShadersReloaded() {
@@ -298,7 +299,8 @@ object ShockwaveRenderer {
 		val lightX = if (sunY >= 0.0f) sunX else -sunX
 		val lightY = if (sunY >= 0.0f) sunY else -sunY
 		val lightZ = if (sunY >= 0.0f) sunZ else -sunZ
-		val skyColor = skyState.skyColor
+		// Iris shaderpacks (Complementary, Bliss) can leave skyColor unset on the frame we render.
+		val skyColor: org.joml.Vector3fc = (skyState.skyColor as org.joml.Vector3fc?) ?: FALLBACK_SKY
 		val slots = ClientBlastManager.activeSlots(dimension, camPos.x, camPos.y, camPos.z)
 		val activeWaves = if (tuning.tsunamiShader) {
 			ClientBlastManager.activeTsunamis(dimension, maxSlots = 2)
