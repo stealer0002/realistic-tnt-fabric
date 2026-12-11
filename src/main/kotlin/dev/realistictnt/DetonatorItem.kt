@@ -31,6 +31,7 @@ import net.minecraft.world.item.component.CustomData
 import net.minecraft.world.item.component.TooltipDisplay
 import net.minecraft.world.item.context.UseOnContext
 import net.minecraft.world.level.Level
+import net.minecraft.world.level.gamerules.GameRules
 import java.util.function.Consumer
 import kotlin.math.min
 
@@ -158,6 +159,12 @@ class DetonatorItem(properties: Properties) : Item(properties) {
 			level.playSound(null, player.x, player.y, player.z, SoundEvents.UI_BUTTON_CLICK.value(), SoundSource.PLAYERS, 0.5f, 0.8f)
 			return InteractionResult.CONSUME
 		}
+		// Lighting here skips TntBlock.prime, where vanilla checks the rule, so the detonator checks it itself.
+		if (!level.gameRules.get(GameRules.TNT_EXPLODES)) {
+			sp.sendOverlayMessage(Component.literal("Detonator: TNT is disabled on this world (tntExplodes)"))
+			level.playSound(null, player.x, player.y, player.z, SoundEvents.UI_BUTTON_CLICK.value(), SoundSource.PLAYERS, 0.5f, 0.6f)
+			return InteractionResult.FAIL
+		}
 
 		val targets = links.entries()
 		links.clear()
@@ -175,7 +182,7 @@ class DetonatorItem(properties: Properties) : Item(properties) {
 				unloaded++
 				continue
 			}
-			if (!targetLevel.isInWorldBounds(BlockPos(pos.x, pos.y, pos.z))) {
+			if (!targetLevel.isInWorldBounds(BlockPos(pos.x, pos.y, pos.z)) || !targetLevel.worldBorder.isWithinBounds(BlockPos(pos.x, pos.y, pos.z))) {
 				missing++
 				continue
 			}
