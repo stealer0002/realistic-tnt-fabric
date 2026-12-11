@@ -6,7 +6,8 @@ class RateGate<K>(private val intervalTicks: Long) {
 
 	fun tryPass(key: K, now: Long): Boolean {
 		val prev = last[key]
-		if (prev != null && now - prev < intervalTicks) return false
+		// now < prev: the clock restarted (a new integrated server after quit to title), so let it through.
+		if (prev != null && now >= prev && now - prev < intervalTicks) return false
 		last[key] = now
 		return true
 	}
@@ -14,6 +15,7 @@ class RateGate<K>(private val intervalTicks: Long) {
 	/** Ticks until [key] may pass again, 0 when it may pass now. */
 	fun waitLeft(key: K, now: Long): Long {
 		val prev = last[key] ?: return 0
+		if (now < prev) return 0
 		return (intervalTicks - (now - prev)).coerceAtLeast(0)
 	}
 

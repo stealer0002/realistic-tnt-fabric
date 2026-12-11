@@ -5,6 +5,7 @@ import dev.realistictnt.core.BlastPerfProfiler
 import dev.realistictnt.core.GlobalBlastBudget
 import net.fabricmc.api.ModInitializer
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback
+import net.fabricmc.fabric.api.entity.event.v1.ServerEntityLevelChangeEvents
 import net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerChunkEvents
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerEntityEvents
@@ -125,6 +126,11 @@ object RealisticTnt : ModInitializer {
 		}
 		ServerPlayConnectionEvents.JOIN.register { handler, _, _ ->
 			NuclearWinter.sendTo(handler.player)
+		}
+		// The winter is only synced to players in its dimension: resend on arrival, or a winter that cleared
+		// while the player was in the Nether keeps its dark sky until they relog.
+		ServerEntityLevelChangeEvents.AFTER_PLAYER_CHANGE_LEVEL.register { player, _, _ ->
+			NuclearWinter.sendTo(player)
 		}
 		ServerPlayConnectionEvents.DISCONNECT.register { handler, _ ->
 			CinematicSessions.onDisconnect(handler.player)
