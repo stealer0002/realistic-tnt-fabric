@@ -518,14 +518,19 @@ vec4 tnt_march_joint(vec3 dir, float max_dist, vec3 eye, bvec3 members, float ji
     float dt = (t1 - t0) / float(count);
     float trans = 1.0;
     vec3 colour = vec3(0.0);
+    TntBlast bs[3];
+    TntCloud cs[3];
+    for (int k = 0; k < 3; k++) {
+        bs[k] = tnt_blast(k, eye);
+        cs[k] = tnt_cloud(bs[k]);
+    }
     for (int i = 0; i < count; i++) {
         float tt = t0 + (float(i) + jitter) * dt;
         vec3 c = vec3(0.0);
         float ext = 0.0;
         for (int k = 0; k < 3; k++) {
             if (!members[k]) continue;
-            TntBlast b = tnt_blast(k, eye);
-            vec4 p = tnt_cloud_point(dir, tt, b, tnt_cloud(b), primaryOct);
+            vec4 p = tnt_cloud_point(dir, tt, bs[k], cs[k], primaryOct);
             c += p.rgb * p.a;
             ext += p.a;
         }
@@ -1362,6 +1367,12 @@ void main() {
         }
     }
     int jointLeft = int(joint.x) + int(joint.y) + int(joint.z);
+    vec3 backRgb = vec3(0.0);
+    float backSum = 0.0;
+    float backKeep = 1.0;
+    vec3 frontRgb = vec3(0.0);
+    float frontSum = 0.0;
+    float frontKeep = 1.0;
 
     for (int i = 0; i < 3; i++) {
         int k = (i == 0) ? s0 : ((i == 1) ? s1 : s2);
@@ -1391,21 +1402,31 @@ void main() {
             vec3 beforeBlast = colour;
             float vapor = tnt_vapor(dir, blastLimit, b);
             colour = mix(colour, vec3(0.92, 0.96, 1.0), vapor);
-            if (b.grounded > 0.5) {
-                vec4 dust = tnt_dust(dir, blastLimit, b, jitter);
-                colour = colour * (1.0 - dust.a) + dust.rgb;
-            }
+            vec4 dust = (b.grounded > 0.5) ? tnt_dust(dir, blastLimit, b, jitter) : vec4(0.0);
             vec4 ring_far = tnt_ring(dir, blastLimit, b, jitter, false);
-            colour = colour * (1.0 - ring_far.a) + ring_far.rgb;
-            vec4 cloud = vec4(0.0);
-            if (!joint[k]) {
-                cloud = tnt_march(dir, blastLimit, b, jitter);
-            } else if (--jointLeft == 0) {
-                cloud = tnt_march_joint(dir, blastLimit, eye, joint, jitter);
-            }
-            colour = colour * (1.0 - cloud.a) + cloud.rgb;
             vec4 ring_near = tnt_ring(dir, blastLimit, b, jitter, true);
-            colour = colour * (1.0 - ring_near.a) + ring_near.rgb;
+            if (!joint[k]) {
+                colour = colour * (1.0 - dust.a) + dust.rgb;
+                colour = colour * (1.0 - ring_far.a) + ring_far.rgb;
+                vec4 cloud = tnt_march(dir, blastLimit, b, jitter);
+                colour = colour * (1.0 - cloud.a) + cloud.rgb;
+                colour = colour * (1.0 - ring_near.a) + ring_near.rgb;
+            } else {
+                // Blasts that overlap on this ray share their dust and rings too, blended without an order
+                // (average colour, combined coverage), so nothing flips where the two are equally far.
+                backRgb += dust.rgb + ring_far.rgb;
+                backSum += dust.a + ring_far.a;
+                backKeep *= (1.0 - dust.a) * (1.0 - ring_far.a);
+                frontRgb += ring_near.rgb;
+                frontSum += ring_near.a;
+                frontKeep *= 1.0 - ring_near.a;
+                if (--jointLeft == 0) {
+                    colour = colour * backKeep + backRgb * ((1.0 - backKeep) / max(backSum, 1.0e-4));
+                    vec4 cloud = tnt_march_joint(dir, blastLimit, eye, joint, jitter);
+                    colour = colour * (1.0 - cloud.a) + cloud.rgb;
+                    colour = colour * frontKeep + frontRgb * ((1.0 - frontKeep) / max(frontSum, 1.0e-4));
+                }
+            }
 
             float along = dot(fire, dir);
             if (along > 0.0) {
