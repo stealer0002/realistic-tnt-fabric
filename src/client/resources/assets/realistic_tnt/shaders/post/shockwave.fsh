@@ -1104,6 +1104,12 @@ vec2 packCloudOffset(vec3 dir, vec3 eye, TntBlast b) {
     return clamp(0.5 + 0.5 * projected.xy / projected.w - texCoord, vec2(-0.14), vec2(0.14));
 }
 
+float tnt_order_key(int k, vec3 eye, vec2 hdir) {
+    if (!tnt_live(k)) return -1.0e9;
+    TntBlast b = tnt_blast(k, eye);
+    return dot(b.c.xz + 0.5 * b.drift, hdir);
+}
+
 void main() {
     vec4 baseColor = texture(InSampler, texCoord);
     bool busy = false;
@@ -1249,7 +1255,22 @@ void main() {
     }
     float blastLimit = (tsunami.a > 0.5) ? min(blastDist, tsunamiT) : blastDist;
 
-    for (int k = 0; k < 3; k++) {
+    // Each blast is composited "over" the ones before it, so draw them back to front for this pixel: the
+    // key is how far along the view ray (horizontally) the blast's column sits. In slot order a cloud behind
+    // could paint over the smoke of a nearer one.
+    vec2 hdir = dir.xz / max(length(dir.xz), 1.0e-4);
+    float key0 = tnt_order_key(0, eye, hdir);
+    float key1 = tnt_order_key(1, eye, hdir);
+    float key2 = tnt_order_key(2, eye, hdir);
+    int s0 = 0;
+    int s1 = 1;
+    int s2 = 2;
+    if (key1 > key0) { int t = s0; s0 = s1; s1 = t; float f = key0; key0 = key1; key1 = f; }
+    if (key2 > key1) { int t = s1; s1 = s2; s2 = t; float f = key1; key1 = key2; key2 = f; }
+    if (key1 > key0) { int t = s0; s0 = s1; s1 = t; }
+
+    for (int i = 0; i < 3; i++) {
+        int k = (i == 0) ? s0 : ((i == 1) ? s1 : s2);
         if (tnt_live(k)) {
             TntBlast b = tnt_blast(k, eye);
             TntCloud cl = tnt_cloud(b);

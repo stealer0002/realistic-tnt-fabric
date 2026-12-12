@@ -61,6 +61,13 @@ object CloudPushMath {
 		return pushPeak(s) * radialEnv * outward
 	}
 
+	/**
+	 * Horizontal push gained in one step of [dtSecs] while a front moving at [speed] passes [dist]: what one
+	 * blast's shock adds to the wind drift of another blast's cloud. Never negative.
+	 */
+	fun pushStep(s: Double, front: Double, speed: Double, dtSecs: Double, dist: Double): Double =
+		max(0.0, push(s, front, dist) - push(s, max(0.0, front - speed * dtSecs), dist))
+
 	private fun smoothstep(e0: Double, e1: Double, x: Double): Double {
 		if (e1 <= e0) return if (x < e0) 0.0 else 1.0
 		val t = ((x - e0) / (e1 - e0)).coerceIn(0.0, 1.0)
