@@ -51,7 +51,8 @@ layout(std140) uniform ShockwaveUniforms {
     vec4 Blast1Drift;
     vec4 Blast2Drift;
     vec4 WinterParams;        // Claude M32: x = nuclear winter intensity (0..1), y = sunlight let through the soot, z = dry-lightning sky flash (0..1)
-    vec4 DroneParams;         // enabled, white-hot, signal, noise strength
+    vec4 DroneParams;         // enabled, palette, signal, noise strength
+    vec4 DroneImage;          // brightness and contrast
 };
 
 layout(location = 0) in vec2 texCoord;
@@ -1195,7 +1196,8 @@ vec4 droneFeed(vec4 scene) {
     vec2 pixel = floor(gl_FragCoord.xy);
     float frame = CloudDrift.w;
     float loss = 1.0 - DroneParams.z;
-    float strength = DroneParams.w;
+    int mode = int(DroneParams.y);
+    float strength = mode == 6 ? 0.0 : DroneParams.w;
     vec3 rgb = scene.rgb;
     if (loss > 0.0 && strength > 0.0) {
         vec2 tile = floor(pixel / vec2(32.0, 12.0));
@@ -1208,12 +1210,20 @@ vec4 droneFeed(vec4 scene) {
     }
     float luma = dot(rgb, vec3(0.2126, 0.7152, 0.0722));
     // Stylized white-hot palette from warm and emissive pixels, never reveals obscured geometry.
-    if (DroneParams.y > 0.5) {
+    if (mode == 1 || mode == 2) {
         float heat = max(rgb.r - rgb.b, 0.0) + 0.55 * luma;
         rgb = vec3(smoothstep(0.06, 0.82, heat));
-    } else {
+    } else if (mode == 3) {
+        vec2 p = pixel / ResolutionAndConfig.xy - 0.5;
+        rgb = vec3(0.25, 1.0, 0.38) * sqrt(luma) * (1.45 - dot(p, p));
+    } else if (mode == 4) {
+        rgb = mix(vec3(luma) * vec3(1.13, 0.97, 0.74), rgb, 0.32) * 0.88 + 0.07;
+    } else if (mode == 0) {
         rgb = mix(vec3(luma), rgb, 0.12);
     }
+    if (mode == 2) rgb = 1.0 - rgb;
+    rgb = ((rgb - 0.5) * DroneImage.y + 0.5) * DroneImage.x;
+    if (mode == 5 && loss <= 0.0) strength = 0.0;
     float grain = droneNoise(pixel + vec2(frame, frame * 13.0)) - 0.5;
     rgb += strength * (grain * (0.085 + loss * 0.74) - mod(pixel.y, 2.0) * 0.045);
     return vec4(clamp(rgb, 0.0, 1.0), scene.a);

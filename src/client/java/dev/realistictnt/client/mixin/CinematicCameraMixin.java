@@ -36,6 +36,7 @@ public abstract class CinematicCameraMixin {
 
 	@Inject(method = "calculateFov", at = @At("RETURN"), cancellable = true)
 	private void realisticTnt$cinematicFov(float partialTick, CallbackInfoReturnable<Float> cir) {
-		if (CinematicClient.isActive()) cir.setReturnValue(CinematicClient.currentFov());
+		if (DroneClient.isActive()) cir.setReturnValue(DroneClient.fov());
+		else if (CinematicClient.isActive()) cir.setReturnValue(CinematicClient.currentFov());
 	}
 }

@@ -44,6 +44,42 @@ data class Tuning(
 	val drones: Boolean = true,
 	val droneBattery: Int = 180,
 	val droneRange: Int = 96,
+	val droneSpeed: Int = 100,
+	val droneAccel: Int = 50,
+	val droneInertia: Int = 25,
+	val droneWind: Int = 100,
+	val droneRain: Int = 2,
+	val droneRecharge: Int = 10,
+	val droneFov: Int = 75,
+	val droneSensitivity: Int = 100,
+	val droneDamping: Int = 0,
+	val droneBrightness: Int = 100,
+	val droneContrast: Int = 100,
+	val dronePalette: Int = 0,
+	val droneScale: Int = 100,
+	val droneMargin: Int = 0,
+	val droneOpacity: Int = 85,
+	val droneInk: Int = 0,
+	val droneHorizon: Boolean = true,
+	val droneTelemetry: Boolean = true,
+	val droneLeds: Boolean = true,
+	val droneParticles: Boolean = true,
+	val droneAnimation: Boolean = true,
+	val droneDetail: Boolean = true,
+	val droneDraw: Int = 128,
+	val droneEffects: Boolean = true,
+	val droneMotors: Int = 55,
+	val droneAlerts: Int = 70,
+	val droneStatic: Int = 25,
+	val droneEcho: Boolean = true,
+	val droneWeather: Boolean = true,
+	val droneHints: Boolean = true,
+	val droneLimit: Int = 8,
+	val droneAccess: Int = 0,
+	val droneSharing: Boolean = true,
+	val droneTotal: Int = 64,
+	val droneDamage: Boolean = true,
+	val droneRaces: Boolean = true,
 	val droneNoise: Float = 0.5f,
 	val kamikazeDrone: Boolean = false,
 	val dronePayloadTier: Int = 2,
@@ -181,6 +217,42 @@ object BlastConfig {
 			"Drones" to listOf(
 				Setting("KAMIKAZE_DRONE", d.kamikazeDrone, "enable kamikaze drones"),
 				Setting("DRONE_PAYLOAD_TIER", d.dronePayloadTier, "TNT multiplier: ${DroneMath.payloadTiers.joinToString()}"),
+				Setting("DRONE_SPEED", d.droneSpeed, "Speed % (30-150)"),
+				Setting("DRONE_ACCEL", d.droneAccel, "Acceleration % (5-100)"),
+				Setting("DRONE_INERTIA", d.droneInertia, "Inertia % (0-95)"),
+				Setting("DRONE_WIND", d.droneWind, "Wind % (0-200)"),
+				Setting("DRONE_RAIN", d.droneRain, "Rain drain × (1-5)"),
+				Setting("DRONE_RECHARGE", d.droneRecharge, "Charge s / s (1-60)"),
+				Setting("DRONE_FOV", d.droneFov, "FOV (40-110)"),
+				Setting("DRONE_SENSITIVITY", d.droneSensitivity, "Sensitivity % (25-200)"),
+				Setting("DRONE_DAMPING", d.droneDamping, "Stabilization % (0-90)"),
+				Setting("DRONE_BRIGHTNESS", d.droneBrightness, "Brightness % (50-160)"),
+				Setting("DRONE_CONTRAST", d.droneContrast, "Contrast % (50-160)"),
+				Setting("DRONE_PALETTE", d.dronePalette, "Video (0-6)"),
+				Setting("DRONE_SCALE", d.droneScale, "Scale % (70-140)"),
+				Setting("DRONE_MARGIN", d.droneMargin, "Inset (0-20)"),
+				Setting("DRONE_OPACITY", d.droneOpacity, "Panel opacity % (0-100)"),
+				Setting("DRONE_INK", d.droneInk, "Colour (0-3)"),
+				Setting("DRONE_HORIZON", d.droneHorizon, "Horizon"),
+				Setting("DRONE_TELEMETRY", d.droneTelemetry, "Telemetry"),
+				Setting("DRONE_LEDS", d.droneLeds, "LEDs"),
+				Setting("DRONE_PARTICLES", d.droneParticles, "Rotor particles"),
+				Setting("DRONE_ANIMATION", d.droneAnimation, "Body tilt"),
+				Setting("DRONE_DETAIL", d.droneDetail, "Model detail"),
+				Setting("DRONE_DRAW", d.droneDraw, "Draw distance (16-256)"),
+				Setting("DRONE_EFFECTS", d.droneEffects, "Video effects"),
+				Setting("DRONE_MOTORS", d.droneMotors, "Motors % (0-100)"),
+				Setting("DRONE_ALERTS", d.droneAlerts, "Alerts % (0-100)"),
+				Setting("DRONE_STATIC", d.droneStatic, "Static % (0-100)"),
+				Setting("DRONE_ECHO", d.droneEcho, "Cave echo"),
+				Setting("DRONE_WEATHER", d.droneWeather, "Rain sounds"),
+				Setting("DRONE_HINTS", d.droneHints, "Key hints"),
+				Setting("DRONE_LIMIT", d.droneLimit, "Active per player (1-64)"),
+				Setting("DRONE_ACCESS", d.droneAccess, "Pilots (0-2)"),
+				Setting("DRONE_SHARING", d.droneSharing, "Share marks"),
+				Setting("DRONE_TOTAL", d.droneTotal, "Loaded per world (1-512)"),
+				Setting("DRONE_DAMAGE", d.droneDamage, "Collision wear"),
+				Setting("DRONE_RACES", d.droneRaces, "Racing"),
 				Setting("DRONES", d.drones, "enable drone placement and flight"),
 				Setting("DRONE_BATTERY_SECONDS", d.droneBattery, "dry flight time, 5 to 1800 seconds"),
 				Setting("DRONE_RANGE", d.droneRange, "radio range, 8 to 256 blocks"),
@@ -296,6 +368,42 @@ object BlastConfig {
 		"COLLAPSE" -> value.toBooleanStrictOrNull()?.let { config.copy(collapse = it) }
 		"KAMIKAZE_DRONE" -> value.toBooleanStrictOrNull()?.let { config.copy(kamikazeDrone = it) }
 		"DRONE_PAYLOAD_TIER" -> value.toIntOrNull()?.takeIf { it in DroneMath.payloadTiers }?.let { config.copy(dronePayloadTier = it) }
+		"DRONE_SPEED" -> value.toIntOrNull()?.takeIf { it in 30..150 }?.let { config.copy(droneSpeed = it) }
+		"DRONE_ACCEL" -> value.toIntOrNull()?.takeIf { it in 5..100 }?.let { config.copy(droneAccel = it) }
+		"DRONE_INERTIA" -> value.toIntOrNull()?.takeIf { it in 0..95 }?.let { config.copy(droneInertia = it) }
+		"DRONE_WIND" -> value.toIntOrNull()?.takeIf { it in 0..200 }?.let { config.copy(droneWind = it) }
+		"DRONE_RAIN" -> value.toIntOrNull()?.takeIf { it in 1..5 }?.let { config.copy(droneRain = it) }
+		"DRONE_RECHARGE" -> value.toIntOrNull()?.takeIf { it in 1..60 }?.let { config.copy(droneRecharge = it) }
+		"DRONE_FOV" -> value.toIntOrNull()?.takeIf { it in 40..110 }?.let { config.copy(droneFov = it) }
+		"DRONE_SENSITIVITY" -> value.toIntOrNull()?.takeIf { it in 25..200 }?.let { config.copy(droneSensitivity = it) }
+		"DRONE_DAMPING" -> value.toIntOrNull()?.takeIf { it in 0..90 }?.let { config.copy(droneDamping = it) }
+		"DRONE_BRIGHTNESS" -> value.toIntOrNull()?.takeIf { it in 50..160 }?.let { config.copy(droneBrightness = it) }
+		"DRONE_CONTRAST" -> value.toIntOrNull()?.takeIf { it in 50..160 }?.let { config.copy(droneContrast = it) }
+		"DRONE_PALETTE" -> value.toIntOrNull()?.takeIf { it in 0..6 }?.let { config.copy(dronePalette = it) }
+		"DRONE_SCALE" -> value.toIntOrNull()?.takeIf { it in 70..140 }?.let { config.copy(droneScale = it) }
+		"DRONE_MARGIN" -> value.toIntOrNull()?.takeIf { it in 0..20 }?.let { config.copy(droneMargin = it) }
+		"DRONE_OPACITY" -> value.toIntOrNull()?.takeIf { it in 0..100 }?.let { config.copy(droneOpacity = it) }
+		"DRONE_INK" -> value.toIntOrNull()?.takeIf { it in 0..3 }?.let { config.copy(droneInk = it) }
+		"DRONE_HORIZON" -> value.toBooleanStrictOrNull()?.let { config.copy(droneHorizon = it) }
+		"DRONE_TELEMETRY" -> value.toBooleanStrictOrNull()?.let { config.copy(droneTelemetry = it) }
+		"DRONE_LEDS" -> value.toBooleanStrictOrNull()?.let { config.copy(droneLeds = it) }
+		"DRONE_PARTICLES" -> value.toBooleanStrictOrNull()?.let { config.copy(droneParticles = it) }
+		"DRONE_ANIMATION" -> value.toBooleanStrictOrNull()?.let { config.copy(droneAnimation = it) }
+		"DRONE_DETAIL" -> value.toBooleanStrictOrNull()?.let { config.copy(droneDetail = it) }
+		"DRONE_DRAW" -> value.toIntOrNull()?.takeIf { it in 16..256 }?.let { config.copy(droneDraw = it) }
+		"DRONE_EFFECTS" -> value.toBooleanStrictOrNull()?.let { config.copy(droneEffects = it) }
+		"DRONE_MOTORS" -> value.toIntOrNull()?.takeIf { it in 0..100 }?.let { config.copy(droneMotors = it) }
+		"DRONE_ALERTS" -> value.toIntOrNull()?.takeIf { it in 0..100 }?.let { config.copy(droneAlerts = it) }
+		"DRONE_STATIC" -> value.toIntOrNull()?.takeIf { it in 0..100 }?.let { config.copy(droneStatic = it) }
+		"DRONE_ECHO" -> value.toBooleanStrictOrNull()?.let { config.copy(droneEcho = it) }
+		"DRONE_WEATHER" -> value.toBooleanStrictOrNull()?.let { config.copy(droneWeather = it) }
+		"DRONE_HINTS" -> value.toBooleanStrictOrNull()?.let { config.copy(droneHints = it) }
+		"DRONE_LIMIT" -> value.toIntOrNull()?.takeIf { it in 1..64 }?.let { config.copy(droneLimit = it) }
+		"DRONE_ACCESS" -> value.toIntOrNull()?.takeIf { it in 0..2 }?.let { config.copy(droneAccess = it) }
+		"DRONE_SHARING" -> value.toBooleanStrictOrNull()?.let { config.copy(droneSharing = it) }
+		"DRONE_TOTAL" -> value.toIntOrNull()?.takeIf { it in 1..512 }?.let { config.copy(droneTotal = it) }
+		"DRONE_DAMAGE" -> value.toBooleanStrictOrNull()?.let { config.copy(droneDamage = it) }
+		"DRONE_RACES" -> value.toBooleanStrictOrNull()?.let { config.copy(droneRaces = it) }
 		"DRONES" -> value.toBooleanStrictOrNull()?.let { config.copy(drones = it) }
 		"DRONE_BATTERY_SECONDS" -> value.toIntOrNull()?.takeIf { it in 5..1800 }?.let { config.copy(droneBattery = it) }
 		"DRONE_RANGE" -> value.toIntOrNull()?.takeIf { it in 8..256 }?.let { config.copy(droneRange = it) }

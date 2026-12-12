@@ -48,10 +48,10 @@ object ShockwaveRenderer {
 		)
 		.build()
 
-	// 4x mat4 (256 B) + 40x vec4 (640 B) = 896 bytes. The vec4 count, the write order in renderInternal
+	// 4x mat4 (256 B) + 41x vec4 (656 B) = 912 bytes. The vec4 count, the write order in renderInternal
 	// and the ShockwaveUniforms block in shockwave.fsh must change together (a mismatch fails silently:
 	// the pipeline just falls back to the Layer 1 effects).
-	private const val UBO_VEC4S: Int = 40
+	private const val UBO_VEC4S: Int = 41
 	private val UBO_SIZE: Int = Std140SizeCalculator().apply {
 		repeat(4) { putMat4f() }
 		repeat(UBO_VEC4S) { putVec4() }
@@ -208,7 +208,7 @@ object ShockwaveRenderer {
 		val hasTsunamis = tuning.tsunamiShader && ClientBlastManager.hasActiveTsunamis(dimension)
 		// Claude M32: a nuclear winter keeps the pass on to darken the sky, even with nothing exploding.
 		val hasWinter = isOverworldSky && NuclearWinterClient.isVisible(dimension)
-		if (!DroneClient.isActive() && !hasBlasts && !hasTsunamis && !hasWinter && ClientBlastManager.impactIntensity() * tuning.tntDistortion <= 0.001f) return
+		if ((!DroneClient.isActive() || !tuning.droneEffects) && !hasBlasts && !hasTsunamis && !hasWinter && ClientBlastManager.impactIntensity() * tuning.tntDistortion <= 0.001f) return
 
 		val compiled: CompiledRenderPipeline = try {
 			RenderSystem.getCompiledPipelineNullable(PIPELINE)
@@ -400,8 +400,9 @@ object ShockwaveRenderer {
 			// WinterParams (vec4 #39): x = nuclear winter intensity, y = sunlight let through, z = dry lightning flash.
 			val winter = if (isOverworld && NuclearWinterClient.isVisible(dimension)) NuclearWinterClient.intensity(dimension) else 0.0f
 			builder.putVec4(winter, NuclearWinterMath.sunlight(winter), if (isOverworld) NuclearWinterClient.skyFlash() else 0.0f, 0.0f)
-			builder.putVec4(if (DroneClient.isActive()) 1f else 0f, if (DroneClient.whiteHot) 1f else 0f,
+			builder.putVec4(if (DroneClient.isActive() && tuning.droneEffects) 1f else 0f, DroneClient.palette.toFloat(),
 				DroneClient.signal, tuning.droneNoise)
+			builder.putVec4(tuning.droneBrightness / 100f, tuning.droneContrast / 100f, 0f, 0f)
 			builder.get()
 		}
 

@@ -6,6 +6,7 @@ import dev.realistictnt.client.FalloutMapClient
 import dev.realistictnt.core.FalloutMath
 import dev.realistictnt.PreloadTacticalTargetPayload
 import dev.realistictnt.client.DroneClient
+import dev.realistictnt.client.DroneLog
 import dev.realistictnt.SaveTacticalRemotePayload
 import dev.realistictnt.TacticalRemoteItem
 import dev.realistictnt.core.BlastMath
@@ -153,6 +154,7 @@ class TacticalRemotePanel(
 	private fun mapped(x: Int, z: Int): Boolean =
 		ExploredMap.cache.get(x shr 4, z shr 4) != null || LodMapClient.colorAt(x, z, dev.realistictnt.core.LodMath.stepFor(mapView.blocksPerTexel)) != 0
 	private var hoverOnMap = false
+	private var gallery = false
 
 	/** Damage rings, predicted plume and earlier strikes on the map. */
 	private var showOverlay = true
@@ -165,7 +167,7 @@ class TacticalRemotePanel(
 			pointerY = hit.y
 		}
 		hoverOnMap = hit != null && mapMode && mapView.contains(MAP_X, MAP_Y, hit.x, hit.y)
-		if (!mapMode) return
+		if (!mapMode || gallery) return
 		val click = mapView.pointer(hit, leftDown) ?: return
 		val (wx, wz) = mapView.worldAt(MAP_X, MAP_Y, click.first, click.second)
 		// A click right next to an earlier strike re-targets that exact spot.
@@ -176,8 +178,9 @@ class TacticalRemotePanel(
 		val pin = DroneClient.pin?.takeIf {
 			kotlin.math.abs(it.first + 0.5 - wx) <= snapBlocks && kotlin.math.abs(it.second + 0.5 - wz) <= snapBlocks
 		}
-		val bx = pin?.first ?: snap?.x ?: kotlin.math.floor(wx).toInt()
-		val bz = pin?.second ?: snap?.z ?: kotlin.math.floor(wz).toInt()
+		val record = DroneLog.nearest(wx, wz, snapBlocks)
+		val bx = record?.x ?: pin?.first ?: snap?.x ?: kotlin.math.floor(wx).toInt()
+		val bz = record?.z ?: pin?.second ?: snap?.z ?: kotlin.math.floor(wz).toInt()
 		val player = Minecraft.getInstance().player
 		if (!mapped(bx, bz)) {
 			player?.sendOverlayMessage(Component.literal("Terrain not mapped yet: wait a moment for the map to load"))
@@ -305,6 +308,20 @@ class TacticalRemotePanel(
 
 	/** Right column in map mode: the map with its overlays, the view buttons, the way back to the settings, LAUNCH. */
 	private fun mapColumn(ui: HoloUi) {
+		if (DroneLog.photos.isNotEmpty()) {
+			val title = Component.translatable("realistic_tnt.drone.photos").string
+			ui.button(RX + 144, MAP_Y + StrikeMapView.SIZE_PX + 4, 38, 16, if (gallery) "←" else title, HoloColors.BTN, id = "drone gallery") {
+				gallery = !gallery
+			}
+			if (gallery) {
+				for ((index, photo) in DroneLog.photos.withIndex()) {
+					val top = MAP_Y + index * 92
+					ui.image(RX + 48, top, 144, 81, photo.texture)
+					ui.text(RX + 48, top + 82, "${index + 1} · X ${photo.x}   Z ${photo.z}", HoloColors.CYAN)
+				}
+				return
+			}
+		}
 		val player = Minecraft.getInstance().player
 		val px = player?.x ?: 0.0
 		val pz = player?.z ?: 0.0
@@ -337,7 +354,7 @@ class TacticalRemotePanel(
 		) { showOverlay = !showOverlay }
 		val span = StrikeMapView.TEX * mapView.blocksPerTexel
 		val scale = if (span < 1000) "$span m" else String.format(Locale.ROOT, "%.1f km", span / 1000.0)
-		ui.text(RX + 163, y + 4, scale, HoloColors.DIM, HoloUi.Align.CENTER)
+		if (DroneLog.photos.isEmpty()) ui.text(RX + 163, y + 4, scale, HoloColors.DIM, HoloUi.Align.CENTER)
 		ui.button(RX + RW - 56, y, 56, 16, "SETTINGS", HoloColors.BTN, id = "settings") { mapMode = false }
 
 		val danger = dangerText(preview, px, pz)
@@ -387,6 +404,11 @@ class TacticalRemotePanel(
 		val (wx, wz) = mapView.worldAt(MAP_X, MAP_Y, pointerX, pointerY)
 		val bx = kotlin.math.floor(wx).toInt()
 		val bz = kotlin.math.floor(wz).toInt()
+		val radius = 4.0 * StrikeMapView.TEX * mapView.blocksPerTexel / StrikeMapView.SIZE_PX
+		DroneLog.nearest(wx, wz, radius)?.let {
+			ui.text(MAP_X + StrikeMapView.SIZE_PX / 2, MAP_Y + StrikeMapView.SIZE_PX - 32,
+				it.label.take(30), it.color, HoloUi.Align.CENTER)
+		}
 		val parts = ArrayList<String>()
 		parts += "$bx, $bz"
 		parts += distLabel(kotlin.math.hypot(wx - px, wz - pz))

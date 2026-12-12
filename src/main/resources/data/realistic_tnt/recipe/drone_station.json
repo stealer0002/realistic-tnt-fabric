@@ -1,0 +1,20 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "equipment",
+  "pattern": [
+    "CIC",
+    "RBR",
+    "SSS"
+  ],
+  "key": {
+    "C": "minecraft:copper_ingot",
+    "R": "minecraft:redstone",
+    "I": "minecraft:iron_ingot",
+    "B": "minecraft:barrel",
+    "S": "minecraft:smooth_stone"
+  },
+  "result": {
+    "id": "realistic_tnt:drone_station",
+    "count": 1
+  }
+}

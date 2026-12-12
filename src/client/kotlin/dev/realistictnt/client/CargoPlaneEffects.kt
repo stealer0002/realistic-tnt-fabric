@@ -60,6 +60,7 @@ object CargoPlaneEffects {
 		for (entity in level.entitiesForRendering()) {
 			if (entity.isRemoved) continue
 			when (entity) {
+				is dev.realistictnt.DroneEntity -> DroneEffects.tick(client, level, entity)
 				is CargoPlaneEntity -> {
 					aliveDrones.add(entity.uuid)
 					val pitch = OrdnanceRegistry.resolveOrDefault(entity.ordnanceId()).sounds.enginePitch

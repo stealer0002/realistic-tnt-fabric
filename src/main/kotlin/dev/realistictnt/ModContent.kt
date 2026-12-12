@@ -1,5 +1,6 @@
 package dev.realistictnt
 
+import dev.realistictnt.core.DroneKind
 import net.fabricmc.fabric.api.creativetab.v1.FabricCreativeModeTab
 import net.fabricmc.fabric.api.particle.v1.FabricParticleTypes
 import net.fabricmc.fabric.api.registry.FlammableBlockRegistry
@@ -49,8 +50,11 @@ object ModContent {
 		DetonatorItem(Item.Properties().setId(key).stacksTo(1))
 	}
 
-	val DRONE = registerItem("drone") { key -> DroneItem(Item.Properties().setId(key).stacksTo(1)) }
-	val KAMIKAZE_DRONE = registerItem("kamikaze_drone") { key -> DroneItem(Item.Properties().setId(key).stacksTo(1), true) }
+	val DRONE_ITEMS = DroneKind.entries.associateWith { kind ->
+		registerItem(kind.id) { key -> DroneItem(Item.Properties().setId(key).stacksTo(1), kind) }
+	}
+	val DRONE = DRONE_ITEMS.getValue(DroneKind.SCOUT)
+	val KAMIKAZE_DRONE = DRONE_ITEMS.getValue(DroneKind.FPV)
 	val DRONE_CONTROLLER = registerItem("drone_controller") { key -> Item(Item.Properties().setId(key).stacksTo(1)) }
 	val DRONE_ENTITY = registerEntityType("drone") { key ->
 		EntityType.Builder.of(::DroneEntity, MobCategory.MISC)
@@ -116,6 +120,14 @@ object ModContent {
 	val MK16: Mk16Block = registerBlock("mk16") { key ->
 		Mk16Block(ordnanceBlockProperties(key, strength = 2.0f))
 	}
+
+	val DRONE_BATTERY = registerItem("drone_battery") { key -> ChargedItem(Item.Properties().setId(key).stacksTo(1)) }
+	val DRONE_STATION = registerBlock("drone_station") { key ->
+		DroneStation(BlockBehaviour.Properties.of().setId(key).strength(2f).noOcclusion().sound(SoundType.METAL)
+			.lightLevel { if (it.getValue(DroneStation.METER) > 0) 8 else 3 })
+	}
+	val STATION_DRAWER: net.minecraft.world.level.block.entity.BlockEntityType<StationDrawer> = Registry.register(BuiltInRegistries.BLOCK_ENTITY_TYPE, id("drone_station"),
+		net.fabricmc.fabric.api.`object`.builder.v1.block.entity.FabricBlockEntityTypeBuilder.create(::StationDrawer, DRONE_STATION).build())
 
 	val BOMB_ASSEMBLY_TABLE: BombAssemblyBlock = registerBlock("bomb_assembly_table") { key ->
 		BombAssemblyBlock(
@@ -319,9 +331,10 @@ object ModContent {
 				output.accept(Items.TNT)
 				output.accept(DETONATOR)
 				output.accept(TACTICAL_REMOTE)
-				output.accept(DRONE)
-				output.accept(KAMIKAZE_DRONE)
+				for (item in DRONE_ITEMS.values) output.accept(item)
 				output.accept(DRONE_CONTROLLER)
+				output.accept(DRONE_BATTERY)
+				output.accept(DRONE_STATION)
 				output.accept(GEIGER_COUNTER)
 				output.accept(DOSIMETER)
 				output.accept(POTASSIUM_IODIDE)

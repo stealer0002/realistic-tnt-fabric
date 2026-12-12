@@ -9,6 +9,37 @@ import kotlin.test.assertTrue
 
 class DroneMathTest {
 	@Test
+	fun circuitRequiresOrderAndReturnToOriginalGold() {
+		val race = DroneCircuit()
+		assertEquals(0, race.cross(2, 3, 10))
+		race.cross(1, 1, 12)
+		race.cross(3, 5, 17)
+		assertEquals(1, race.stage)
+		race.cross(2, 3, 22)
+		race.cross(3, 5, 24)
+		assertEquals(0, race.cross(1, 2, 40))
+		assertEquals(40, race.cross(1, 1, 52))
+		assertEquals(1, race.stage)
+		race.reset()
+		assertEquals(0, race.stage)
+	}
+
+	@Test
+	fun variantsScaleThrustAndPreserveWind() {
+		for (kind in DroneKind.entries) {
+			assertSame(kind, DroneKind.fromId(kind.id))
+			val sample = doubleArrayOf(2.0, -1.0)
+			DroneMath.velocity(DroneMath.FORWARD, 0f, sample, kind.speed)
+			assertEquals(.1, sample[0], 1e-9)
+			assertEquals(.4 * kind.speed - .05, sample[1], 1e-9)
+		}
+		assertSame(DroneKind.SCOUT, DroneKind.fromId("legacy"))
+		assertEquals(120, DroneMath.recharge(110, 120, 10))
+		assertEquals(40, DroneMath.recharge(0, 120, 2))
+		assertEquals(16, DroneMath.remaining(20, true, 4))
+	}
+
+	@Test
 	fun batteryCountsServerTicksAndSaturates() {
 		var dry = 20
 		var wet = 20

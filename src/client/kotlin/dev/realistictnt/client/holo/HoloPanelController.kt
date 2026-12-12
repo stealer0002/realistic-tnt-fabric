@@ -1,6 +1,8 @@
 package dev.realistictnt.client.holo
 
 import dev.realistictnt.TacticalRemoteItem
+import dev.realistictnt.ModContent
+import dev.realistictnt.DroneStation
 import net.minecraft.client.Minecraft
 import net.minecraft.client.multiplayer.ClientLevel
 import net.minecraft.client.player.LocalPlayer
@@ -68,7 +70,27 @@ object HoloPanelController {
 		open(client, TacticalRemotePanel(offHand, origin, facing, TacticalRemoteItem.readState(stack)))
 	}
 
-	/** Right-click on a Bomb Assembly Table, sent by the server with the table position. */
+	fun openStation(client: Minecraft, pos: BlockPos) {
+		val (center, facing) = frontOf(client.player ?: return, alongLook = true)
+		// Keep the bottom of the upright panel clear of the station and surrounding floor.
+		val origin = Vec3(center.x, max(center.y, pos.y + 3.0 / 16 + 96 * HoloLayout.PX_BLOCKS), center.z)
+		open(client, object : HoloPanel(Component.translatable("block.realistic_tnt.drone_station").string, origin, facing) {
+			override val heightPx = 190
+			override val widthPx = 300
+			override fun stillValid(level: ClientLevel) = level.getBlockState(pos).`is`(ModContent.DRONE_STATION)
+			override fun build(ui: HoloUi) {
+				val state = client.level?.getBlockState(pos) ?: return
+				if (!state.`is`(ModContent.DRONE_STATION)) return
+				ui.frame(title)
+				val meter = state.getValue(DroneStation.METER)
+				ui.text(14, 35, Component.translatable("realistic_tnt.drone.slot").string, HoloColors.CYAN)
+				for (i in 0..3) ui.fill(14 + 65 * i, 52, 59, 12, if (meter > i + 1) HoloColors.GREEN else HoloColors.EDGE)
+				for (i in 0..5) ui.text(14, 78 + 17 * i,
+					ui.ellipsize(Component.translatable("realistic_tnt.drone.help$i").string, 274), HoloColors.TEXT)
+			}
+		})
+	}
+
 	fun openAssembly(client: Minecraft, tablePos: BlockPos) {
 		val player = client.player ?: return
 		// Same placement as the remote: at eye height in front of the player, so the whole frame

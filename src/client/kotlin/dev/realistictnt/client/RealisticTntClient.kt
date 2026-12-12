@@ -90,6 +90,13 @@ object RealisticTntClient : ClientModInitializer {
 		}
 
 		DroneClient.init(TACTICAL_CATEGORY)
+		net.fabricmc.fabric.api.event.player.UseBlockCallback.EVENT.register { player, level, hand, hit ->
+			if (level.isClientSide && player.getItemInHand(hand).`is`(ModContent.DRONE_CONTROLLER) &&
+				level.getBlockState(hit.blockPos).`is`(ModContent.DRONE_STATION)) {
+				HoloPanelController.openStation(net.minecraft.client.Minecraft.getInstance(), hit.blockPos)
+			}
+			net.minecraft.world.InteractionResult.PASS
+		}
 		EntityRendererRegistry.register(ModContent.DRONE_ENTITY, ::DroneRenderer)
 		ModelLayerRegistry.registerModelLayer(DroneRenderer.LAYER) { DroneRenderer.layer() }
 
@@ -215,7 +222,7 @@ object RealisticTntClient : ClientModInitializer {
 		ClientChunkEvents.CHUNK_LOAD.register { level, chunk -> ExploredMap.onChunkLoad(level, chunk) }
 		ClientChunkEvents.CHUNK_UNLOAD.register { level, chunk -> ExploredMap.onChunkUnload(level, chunk) }
 		ClientLifecycleEvents.CLIENT_STOPPING.register { _ -> ExploredMap.save() }
-		ClientPlayConnectionEvents.DISCONNECT.register { _, _ ->
+		ClientPlayConnectionEvents.DISCONNECT.register { _, client ->
 			ExploredMap.disconnect()
 			TacticalRemotePanel.clearTargets()
 			dev.realistictnt.client.holo.StrikeLog.clear()
@@ -223,7 +230,8 @@ object RealisticTntClient : ClientModInitializer {
 			HoloPanelController.close()
 			ClientBlastManager.clear()
 			NuclearWinterClient.clear()
-			DroneClient.reset()
+			// The disconnect event may run on Netty. Photo previews own GPU textures.
+			client.execute { DroneClient.reset() }
 			CinematicClient.end(false)
 			FalloutClient.clear()
 		}

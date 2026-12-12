@@ -1,0 +1,22 @@
+{
+  "variants": {
+    "honey_level=0": {
+      "model": "realistic_tnt:block/drone_station_0"
+    },
+    "honey_level=1": {
+      "model": "realistic_tnt:block/drone_station_1"
+    },
+    "honey_level=2": {
+      "model": "realistic_tnt:block/drone_station_2"
+    },
+    "honey_level=3": {
+      "model": "realistic_tnt:block/drone_station_3"
+    },
+    "honey_level=4": {
+      "model": "realistic_tnt:block/drone_station_4"
+    },
+    "honey_level=5": {
+      "model": "realistic_tnt:block/drone_station_5"
+    }
+  }
+}

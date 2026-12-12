@@ -4,6 +4,7 @@ import com.mojang.blaze3d.platform.NativeImage
 import dev.realistictnt.RealisticTnt
 import dev.realistictnt.DroneEntity
 import dev.realistictnt.client.DroneClient
+import dev.realistictnt.client.DroneLog
 import dev.realistictnt.client.FalloutMapClient
 import dev.realistictnt.core.FalloutMath
 import dev.realistictnt.core.ExploredMapCache
@@ -122,6 +123,16 @@ class StrikeMapView(var centerX: Double, var centerZ: Double) {
 			ui.fill(px - 1, py - 1, 3, 3, HoloColors.CYAN, HoloUi.Z_TEXT + 0.05f)
 		}
 		drawPlume(ui, x0, y0)
+		DroneLog.points { x, z ->
+			pixelOf(x0, y0, x + .5, z + .5)?.let { (px, py) ->
+				ui.fill(px, py, 1, 1, HoloColors.CYAN, HoloUi.Z_TEXT)
+			}
+		}
+		for (mark in DroneLog.marks) {
+			pixelOf(x0, y0, mark.x + .5, mark.z + .5)?.let { (px, py) ->
+				ui.frameRect(px - 2, py - 2, 5, 5, 1, mark.color, HoloUi.Z_TEXT)
+			}
+		}
 		Minecraft.getInstance().level?.entitiesForRendering()?.forEach { entity ->
 			if (entity is DroneEntity) pixelOf(x0, y0, entity.x, entity.z)?.let { (px, py) ->
 				ui.frameRect(px - 3, py - 3, 7, 7, 1, HoloColors.GREEN, HoloUi.Z_TEXT)
