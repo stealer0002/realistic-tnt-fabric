@@ -27,3 +27,8 @@ Also: a blast's shock now pushes the clouds of the other blasts outward (`CloudP
 ## Automated part
 `CloudPushMathTest.shockPassingANeighbourShovesItsCloudByTheFullPush` checks the push math. The GLSL sort is
 not compiled by CI: this in-game run is the check.
+
+## Merge check (added with the joint march)
+- Where the two mushrooms touch, the smoke must blend into one mass (no hard edge where one cloud is pasted over the
+  other). Look at the seam from the side and from below.
+- FPS with both clouds on screen should stay close to one cloud alone (only overlapping pixels march both).

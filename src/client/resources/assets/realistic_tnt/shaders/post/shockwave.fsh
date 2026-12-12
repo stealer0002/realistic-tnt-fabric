@@ -377,11 +377,11 @@ float tnt_density_fast(vec3 q, TntBlast b, TntCloud cl, bool withNoise) {
     return max(max(cap, stem), max(low, fireball));
 }
 
-vec4 tnt_march(vec3 dir, float max_dist, TntBlast b, float jitter) {
-    TntCloud cl = tnt_cloud(b);
+// Ray interval [t0, t1] through the cloud's bounding sphere; false when the ray misses it.
+bool tnt_cloud_span(vec3 dir, float max_dist, TntBlast b, TntCloud cl, out float t0, out float t1, out float radius) {
     float fireScale = mix(1.0, 1.5, b.thermobaric);
     float crown = cl.yc + cl.rc * 0.85 * fireScale;
-    float radius = max(crown * 0.5, cl.rc * 1.2 * fireScale) + b.s * 0.6 * fireScale;
+    radius = max(crown * 0.5, cl.rc * 1.2 * fireScale) + b.s * 0.6 * fireScale;
     vec3 centre = b.c + vec3(0.0, crown * 0.5, 0.0);
     // Claude M32: the wind (integrated on the client, see ClientBlastManager.driftWithWind) pushes the cap.
     // The shear ranges from zero at the base to the full drift at the cap.
@@ -389,35 +389,42 @@ vec4 tnt_march(vec3 dir, float max_dist, TntBlast b, float jitter) {
     vec2 drift = b.drift * cl.mushroom;
     centre.xz += 0.5 * drift;
     radius += 0.5 * length(drift);
-    float minY = -b.s * 0.6;
     if (cl.stem < 0.02) {
         // With the stem gone only the cap is left: bound just the cap, however far it has drifted.
         centre = b.c + vec3(drift.x, cl.yc, drift.y);
         radius = cl.rc * 1.8 * fireScale + b.s * 0.2;
-        minY = cl.yc - cl.rc * 1.5;
     }
+    t0 = 0.0;
+    t1 = 0.0;
     float along = dot(centre, dir);
     float h = along * along - dot(centre, centre) + radius * radius;
     if (h <= 0.0) {
-        return vec4(0.0);
+        return false;
     }
     float reach = sqrt(h);
-    float t0 = max(along - reach, 0.0);
-    float t1 = min(along + reach, max_dist);
-    if (t1 <= t0) {
+    t0 = max(along - reach, 0.0);
+    t1 = min(along + reach, max_dist);
+    return t1 > t0 && b.fade > 0.0001;
+}
+
+// One sample of a blast's cloud at distance tt along the ray: rgb = lit colour, a = extinction per block.
+vec4 tnt_cloud_point(vec3 dir, float tt, TntBlast b, TntCloud cl, int octaves) {
+    float fireScale = mix(1.0, 1.5, b.thermobaric);
+    vec2 drift = b.drift * cl.mushroom;
+    float minY = (cl.stem < 0.02) ? cl.yc - cl.rc * 1.5 : -b.s * 0.6;
+    float maxY = cl.yc + cl.rc * 1.35 * fireScale;
+    float maxR2 = max(cl.rc * 1.45 * fireScale, b.s * 1.55 * fireScale);
+    maxR2 *= maxR2;
+    vec3 q = dir * tt - b.c;
+    q.xz -= drift * mix(smoothstep(0.0, cl.yc + cl.rc, q.y), 1.0, 1.0 - cl.stem);
+    if (q.y < minY || q.y > maxY || dot(q.xz, q.xz) > maxR2) {
         return vec4(0.0);
     }
-    int detail = int(round(SunDirAndDetail.w));
-    int maxSteps = 16 + 8 * detail;
-    // Short chords (silhouette or terrain occlusion) need fewer samples
-    // to maintain the same spatial resolution as rays across the cloud.
-    int count = int(clamp(ceil(float(maxSteps) * (t1 - t0) / (radius * 1.25)), 8.0, float(maxSteps)));
-    int primaryOct = (detail >= 2) ? 4 : 3;
-    float dt = (t1 - t0) / float(count);
+    vec3 shape = tnt_shape(q, b, cl, octaves);
+    if (shape.x <= 0.01) {
+        return vec4(0.0);
+    }
     float sigma = 1.5 / (1.0 + min(b.t, TNT_LIFE) * 0.3) * b.fade;
-    if (sigma <= 0.0001) {
-        return vec4(0.0);
-    }
     float day = tnt_daylight();
     vec3 soot = mix(vec3(0.17, 0.14, 0.11), vec3(0.36, 0.34, 0.31), smoothstep(1.0, 8.0, b.t));
     // An old cloud is a dirty brown-grey sheet of dust and soot.
@@ -434,35 +441,97 @@ vec4 tnt_march(vec3 dir, float max_dist, TntBlast b, float jitter) {
     vec3 embers = vec3(1.0, 0.36, 0.08) * exp(-b.t / 2.2) * mix(0.85, 0.58, day);
     vec3 lightDir = LightDirAndPad.xyz;
     float tap = max(cl.rc, b.s * 0.3);
-    float maxY = cl.yc + cl.rc * 1.35 * fireScale;
-    float maxR2 = max(cl.rc * 1.45 * fireScale, b.s * 1.55 * fireScale);
-    maxR2 *= maxR2;
+    float od = tnt_density_fast(q + lightDir * (tap * 0.12), b, cl, true) * 0.12
+        + tnt_density_fast(q + lightDir * (tap * 0.35), b, cl, false) * 0.23
+        + tnt_density_fast(q + lightDir * (tap * 0.85), b, cl, false) * 0.5;
+    float lit = exp(-od * 3.2);
+    float powder = 1.0 - exp(-shape.x * 2.0);
+    float under = tnt_fall(-0.4, 0.22, (q.y - cl.yc) / cl.rc);
+    float below = under / (1.0 + dot(q.xz, q.xz) / (cl.rc * cl.rc));
+    float topness = smoothstep(cl.yc - cl.rc * 0.2, cl.yc + cl.rc * 0.6, q.y);
+    vec3 albedo = mix(soot, condensate, whiten * topness);
+    vec3 c = albedo * (sky + sun * lit * (0.7 + 0.6 * powder)) * (0.75 + 0.5 * shape.z)
+        + sunTint * (phase * lit * 0.55 * day) * (1.0 - 0.6 * shape.x)
+        + embers * below + tnt_fire(shape.y) * 2.2;
+    c = mix(c, SkyColorAndPad.rgb, (1.0 - exp(-tt / 1150.0)) * 0.72);
+    return vec4(c, shape.x * sigma);
+}
+
+int tnt_march_steps(float span, float radius) {
+    int maxSteps = 16 + 8 * int(round(SunDirAndDetail.w));
+    // Short chords (silhouette or terrain occlusion) need fewer samples
+    // to maintain the same spatial resolution as rays across the cloud.
+    return int(clamp(ceil(float(maxSteps) * span / (radius * 1.25)), 8.0, float(maxSteps)));
+}
+
+vec4 tnt_march(vec3 dir, float max_dist, TntBlast b, float jitter) {
+    TntCloud cl = tnt_cloud(b);
+    float t0;
+    float t1;
+    float radius;
+    if (!tnt_cloud_span(dir, max_dist, b, cl, t0, t1, radius)) {
+        return vec4(0.0);
+    }
+    int count = tnt_march_steps(t1 - t0, radius);
+    int primaryOct = (int(round(SunDirAndDetail.w)) >= 2) ? 4 : 3;
+    float dt = (t1 - t0) / float(count);
     float trans = 1.0;
     vec3 colour = vec3(0.0);
     for (int i = 0; i < count; i++) {
         float tt = t0 + (float(i) + jitter) * dt;
-        vec3 q = dir * tt - b.c;
-        q.xz -= drift * mix(smoothstep(0.0, cl.yc + cl.rc, q.y), 1.0, 1.0 - cl.stem);
-        if (q.y < minY || q.y > maxY || dot(q.xz, q.xz) > maxR2) {
-            continue;
+        vec4 p = tnt_cloud_point(dir, tt, b, cl, primaryOct);
+        if (p.a > 0.0) {
+            float a = 1.0 - exp(-p.a * dt);
+            colour += trans * a * p.rgb;
+            trans *= (1.0 - a);
+            if (trans < 0.03) {
+                break;
+            }
         }
-        vec3 shape = tnt_shape(q, b, cl, primaryOct);
-        if (shape.x > 0.01) {
-            float a = 1.0 - exp(-shape.x * sigma * dt);
-            float od = tnt_density_fast(q + lightDir * (tap * 0.12), b, cl, true) * 0.12
-                + tnt_density_fast(q + lightDir * (tap * 0.35), b, cl, false) * 0.23
-                + tnt_density_fast(q + lightDir * (tap * 0.85), b, cl, false) * 0.5;
-            float lit = exp(-od * 3.2);
-            float powder = 1.0 - exp(-shape.x * 2.0);
-            float under = tnt_fall(-0.4, 0.22, (q.y - cl.yc) / cl.rc);
-            float below = under / (1.0 + dot(q.xz, q.xz) / (cl.rc * cl.rc));
-            float topness = smoothstep(cl.yc - cl.rc * 0.2, cl.yc + cl.rc * 0.6, q.y);
-            vec3 albedo = mix(soot, condensate, whiten * topness);
-            vec3 c = albedo * (sky + sun * lit * (0.7 + 0.6 * powder)) * (0.75 + 0.5 * shape.z)
-                + sunTint * (phase * lit * 0.55 * day) * (1.0 - 0.6 * shape.x)
-                + embers * below + tnt_fire(shape.y) * 2.2;
-            c = mix(c, SkyColorAndPad.rgb, (1.0 - exp(-tt / 1150.0)) * 0.72);
-            colour += trans * a * c;
+    }
+    return vec4(colour, 1.0 - trans);
+}
+
+// Clouds whose spans overlap on this ray are marched together: their densities add up at each sample, so
+// where two mushrooms meet they merge into one mass instead of one being pasted over the other.
+vec4 tnt_march_joint(vec3 dir, float max_dist, vec3 eye, bvec3 members, float jitter) {
+    float t0 = 1.0e9;
+    float t1 = 0.0;
+    float radius = 0.0;
+    for (int k = 0; k < 3; k++) {
+        if (!members[k]) continue;
+        TntBlast b = tnt_blast(k, eye);
+        float a0;
+        float a1;
+        float r;
+        if (tnt_cloud_span(dir, max_dist, b, tnt_cloud(b), a0, a1, r)) {
+            t0 = min(t0, a0);
+            t1 = max(t1, a1);
+            radius = max(radius, r);
+        }
+    }
+    if (t1 <= t0) {
+        return vec4(0.0);
+    }
+    int count = tnt_march_steps(t1 - t0, radius);
+    int primaryOct = (int(round(SunDirAndDetail.w)) >= 2) ? 4 : 3;
+    float dt = (t1 - t0) / float(count);
+    float trans = 1.0;
+    vec3 colour = vec3(0.0);
+    for (int i = 0; i < count; i++) {
+        float tt = t0 + (float(i) + jitter) * dt;
+        vec3 c = vec3(0.0);
+        float ext = 0.0;
+        for (int k = 0; k < 3; k++) {
+            if (!members[k]) continue;
+            TntBlast b = tnt_blast(k, eye);
+            vec4 p = tnt_cloud_point(dir, tt, b, tnt_cloud(b), primaryOct);
+            c += p.rgb * p.a;
+            ext += p.a;
+        }
+        if (ext > 0.0) {
+            float a = 1.0 - exp(-ext * dt);
+            colour += trans * a * (c / ext);
             trans *= (1.0 - a);
             if (trans < 0.03) {
                 break;
@@ -1269,6 +1338,31 @@ void main() {
     if (key2 > key1) { int t = s1; s1 = s2; s2 = t; float f = key1; key1 = key2; key2 = f; }
     if (key1 > key0) { int t = s0; s0 = s1; s1 = t; }
 
+    // Which clouds overlap another one on this ray: those are marched together, once, at the nearest of them.
+    vec2 span[3];
+    bool hit3[3];
+    for (int k = 0; k < 3; k++) {
+        hit3[k] = false;
+        span[k] = vec2(0.0);
+        if (tnt_live(k)) {
+            TntBlast b = tnt_blast(k, eye);
+            float a0;
+            float a1;
+            float r;
+            hit3[k] = tnt_cloud_span(dir, blastLimit, b, tnt_cloud(b), a0, a1, r);
+            span[k] = vec2(a0, a1);
+        }
+    }
+    bvec3 joint = bvec3(false);
+    for (int k = 0; k < 3; k++) {
+        for (int j = 0; j < 3; j++) {
+            if (j != k && hit3[k] && hit3[j] && span[k].x < span[j].y && span[j].x < span[k].y) {
+                joint[k] = true;
+            }
+        }
+    }
+    int jointLeft = int(joint.x) + int(joint.y) + int(joint.z);
+
     for (int i = 0; i < 3; i++) {
         int k = (i == 0) ? s0 : ((i == 1) ? s1 : s2);
         if (tnt_live(k)) {
@@ -1303,7 +1397,12 @@ void main() {
             }
             vec4 ring_far = tnt_ring(dir, blastLimit, b, jitter, false);
             colour = colour * (1.0 - ring_far.a) + ring_far.rgb;
-            vec4 cloud = tnt_march(dir, blastLimit, b, jitter);
+            vec4 cloud = vec4(0.0);
+            if (!joint[k]) {
+                cloud = tnt_march(dir, blastLimit, b, jitter);
+            } else if (--jointLeft == 0) {
+                cloud = tnt_march_joint(dir, blastLimit, eye, joint, jitter);
+            }
             colour = colour * (1.0 - cloud.a) + cloud.rgb;
             vec4 ring_near = tnt_ring(dir, blastLimit, b, jitter, true);
             colour = colour * (1.0 - ring_near.a) + ring_near.rgb;
