@@ -118,7 +118,7 @@ On the RDS-37, Mk 16, Castle Bravo, MOAB, SC 500 and Trocano items the nose colo
 
 ## ☢️ Nuclear winter & fallout
 
-After a big blast the fallout drifts downwind as a radioactive plume, with black rain and ash, and chunks it crosses stay hot: carry a Geiger counter, and watch the mobs that survive a heavy dose mutate. If enough burns, the soot closes the sky for days: a near-black ceiling with a rust horizon, sooty snow, dry lightning behind the clouds, and a cold that kills anyone caught outside. See [docs/README-0.1.4.1.md](docs/README-0.1.4.1.md) for everything new in 0.1.4.1.
+After a big blast the fallout drifts downwind as a radioactive plume, with black rain and ash, and chunks it crosses stay hot: carry a Geiger counter, and watch the mobs that survive a heavy dose mutate. If enough burns, the soot closes the sky for days: a near-black ceiling with a rust horizon, sooty snow, dry lightning behind the clouds, and a cold that kills anyone caught outside. See [docs/README-0.1.4.1.md](docs/README-0.1.4.1.md) for everything new in 0.1.4.1. Fixes in 0.1.4.2 (shaderpacks, C2ME, black craters and more): [docs/README-0.1.4.2.md](docs/README-0.1.4.2.md).
 
 ---
 
