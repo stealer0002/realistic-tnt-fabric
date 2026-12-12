@@ -13,7 +13,6 @@ object DroneMath {
 	const val RELEASE = 64
 	const val ATTACK = 65
 	const val SHARE = 66
-	const val DELIVER = 67
 	val payloadTiers = listOf(2, 10, 100, 1000, 10000, 100000, 1000000)
 
 	fun remaining(ticks: Int, rain: Boolean, multiplier: Int = 2) =
@@ -43,4 +42,26 @@ object DroneMath {
 	}
 
 	fun vertical(input: Int) = axis(input, UP, DOWN) * 0.25
+
+	/** Peak motor acceleration in blocks/tick², about one second from hover to full speed. */
+	const val THRUST = 0.035
+
+	/**
+	 * One physics tick: chase [target] (wind plus stick input) with [response] (0..1 per tick), but never change
+	 * velocity faster than the motors allow. Writes the new velocity into [v].
+	 */
+	fun steer(v: DoubleArray, target: DoubleArray, response: Double, thrust: Double) {
+		val dx = (target[0] - v[0]) * response
+		val dy = (target[1] - v[1]) * response
+		val dz = (target[2] - v[2]) * response
+		val step = kotlin.math.sqrt(dx * dx + dy * dy + dz * dz)
+		val scale = if (step > thrust) thrust / step else 1.0
+		v[0] += dx * scale
+		v[1] += dy * scale
+		v[2] += dz * scale
+	}
+
+	/** Velocity left on an axis after a hit: what the world let through, plus a small bounce off what it stopped. */
+	fun rebound(wanted: Double, moved: Double, restitution: Double) =
+		if (kotlin.math.abs(wanted - moved) < 1e-4) wanted else moved - (wanted - moved) * restitution
 }

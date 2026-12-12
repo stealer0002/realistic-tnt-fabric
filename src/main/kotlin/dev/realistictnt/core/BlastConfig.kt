@@ -79,7 +79,6 @@ data class Tuning(
 	val droneSharing: Boolean = true,
 	val droneTotal: Int = 64,
 	val droneDamage: Boolean = true,
-	val droneRaces: Boolean = true,
 	val droneNoise: Float = 0.5f,
 	val kamikazeDrone: Boolean = false,
 	val dronePayloadTier: Int = 2,
@@ -252,7 +251,6 @@ object BlastConfig {
 				Setting("DRONE_SHARING", d.droneSharing, "Share marks"),
 				Setting("DRONE_TOTAL", d.droneTotal, "Loaded per world (1-512)"),
 				Setting("DRONE_DAMAGE", d.droneDamage, "Collision wear"),
-				Setting("DRONE_RACES", d.droneRaces, "Racing"),
 				Setting("DRONES", d.drones, "enable drone placement and flight"),
 				Setting("DRONE_BATTERY_SECONDS", d.droneBattery, "dry flight time, 5 to 1800 seconds"),
 				Setting("DRONE_RANGE", d.droneRange, "radio range, 8 to 256 blocks"),
@@ -403,7 +401,6 @@ object BlastConfig {
 		"DRONE_SHARING" -> value.toBooleanStrictOrNull()?.let { config.copy(droneSharing = it) }
 		"DRONE_TOTAL" -> value.toIntOrNull()?.takeIf { it in 1..512 }?.let { config.copy(droneTotal = it) }
 		"DRONE_DAMAGE" -> value.toBooleanStrictOrNull()?.let { config.copy(droneDamage = it) }
-		"DRONE_RACES" -> value.toBooleanStrictOrNull()?.let { config.copy(droneRaces = it) }
 		"DRONES" -> value.toBooleanStrictOrNull()?.let { config.copy(drones = it) }
 		"DRONE_BATTERY_SECONDS" -> value.toIntOrNull()?.takeIf { it in 5..1800 }?.let { config.copy(droneBattery = it) }
 		"DRONE_RANGE" -> value.toIntOrNull()?.takeIf { it in 8..256 }?.let { config.copy(droneRange = it) }

@@ -18,21 +18,12 @@ The thermal palettes use visible colours. Night vision brightens the rendered sc
 
 ## Choose a model
 
-Craft the survey and utility models on a crafting table. Read the matching JSON under [recipes](../src/main/resources/data/realistic_tnt/recipe) for exact ingredients. The [editable Blockbench model](art/drone.bbmodel) includes separate pivots and switchable accessory groups. In game, the renderer applies model scale and dynamic paint and light colours.
+Craft the cinema and kamikaze models on a crafting table. Read the matching JSON under [recipes](../src/main/resources/data/realistic_tnt/recipe) for exact ingredients. The [editable Blockbench model](art/drone.bbmodel) includes separate pivots and switchable accessory groups. In game, the renderer applies model scale and dynamic paint and light colours.
 
 | Item in the realistic_tnt namespace | Purpose |
 | --- | --- |
 | `drone` | Standard scout and camera |
-| `mini_drone` | Smaller clearances and 85% thrust |
-| `cartographer_drone` | XYZ readout and four route samples per second instead of one |
-| `environment_drone` | Radiation, ash intensity and Minecraft's biome temperature index. Samples the map every five seconds |
 | `cinema_drone` | Stabilized video and clean startup view |
-| `industrial_drone` | Reads the first solid or fluid block up to eight blocks below and its redstone signal |
-| `cargo_drone` | One stack. Right-click to load, use an empty hand to unload. Service items take priority |
-| `rescue_drone` | Carries a stack and shows the nearest visible, tracked teammate |
-| `racing_drone` | Fly within three blocks above gold, emerald, diamond and the original gold block. Players within 128 blocks see the lap time |
-
-Loaded carriers reserve control for the owner or an operator. A saved parcel keeps its components. Picking up the aircraft returns the parcel separately.
 
 ## Maintenance
 
@@ -44,4 +35,4 @@ Land on a `drone_station` or place the item directly on the pad. The drawer sepa
 
 In Mod Menu open Realistic TNT → Drones. The arrows switch between general settings, flight, camera, HUD, visuals, sound, server settings and presets. Arcade, Realistic, Cinematic and Performance apply a group of changes. Custom keeps current values for manual adjustment. Save to apply. On a dedicated server edit `config/realistic_tnt.conf` and restart for gameplay settings.
 
-`DRONE_ACCESS` selects everyone (0), teammates (1) or owner (2). The owner and operators always have access. `DRONE_LIMIT` and `DRONE_TOTAL` count loaded aircraft per owner and per dimension. No flight forces unloaded chunks. Use `DRONE_SHARING`, `DRONE_RACES` and `DRONE_DAMAGE` to control team marks, timed circuits and collision wear.
+`DRONE_ACCESS` selects everyone (0), teammates (1) or owner (2). The owner and operators always have access. `DRONE_LIMIT` and `DRONE_TOTAL` count loaded aircraft per owner and per dimension. No flight forces unloaded chunks. Use `DRONE_SHARING` and `DRONE_DAMAGE` to control team marks and collision wear.

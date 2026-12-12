@@ -101,7 +101,6 @@ class RealisticTntConfigScreen(private val parent: Screen?) :
 					Slider("drone_total", 1.0, 512.0, 1.0, { it.droneTotal.toDouble() },
 						{ t, v -> t.copy(droneTotal = v.roundToInt()) }),
 					Toggle("drone_damage", { it.droneDamage }, { t, v -> t.copy(droneDamage = v) }),
-					Toggle("drone_races", { it.droneRaces }, { t, v -> t.copy(droneRaces = v) }),
 				)),
 				Section("realistic_tnt.config.presets", emptyList()),
 		)

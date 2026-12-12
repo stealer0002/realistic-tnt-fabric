@@ -19,7 +19,6 @@ Give each tester a controller. Give the pilot the drone and notebook.
 - [Station item, panel clipping, power and battery drawer](drone-station.md)
 - [Variants, camera, sound and telemetry](drone-models.md)
 - [Photo cleanup, flight log and shared marks](drone-log.md)
-- [Cargo, rescue and timed laps](drone-delivery.md)
 - [Placement, recipes and creative tab](drone-placement.md)
 - [Mouse, controls, collisions and body](drone-controls.md)
 - [HUD, wind, thermal and shaderpacks](drone-video.md)
