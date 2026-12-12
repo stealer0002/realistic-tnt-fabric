@@ -40,6 +40,7 @@ import net.minecraft.world.phys.Vec3
 import net.minecraft.sounds.SoundSource
 import net.minecraft.world.level.block.state.BlockState
 import java.util.concurrent.CopyOnWriteArrayList
+import kotlin.math.sqrt
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.floor
@@ -964,6 +965,7 @@ object ClientBlastManager {
 			b.driftX += wind[0] * push
 			b.driftZ += wind[1] * push
 		}
+		shockOtherClouds(dimension, nowNanos, dt)
 		val dead = ArrayList<LingeringCloud>()
 		for (c in lingering) {
 			if (!c.alive(nowNanos)) {
@@ -976,6 +978,33 @@ object ClientBlastManager {
 			c.driftZ += wind[1] * push
 		}
 		if (dead.isNotEmpty()) lingering.removeAll(dead.toSet())
+	}
+
+	/** A blast's shock wave shoves the clouds of the other blasts around it outward, on top of the wind. */
+	private fun shockOtherClouds(dimension: String, nowNanos: Long, dt: Double) {
+		for (src in blasts) {
+			if (src.dimension != dimension || src.shockDone(nowNanos)) continue
+			val o = src.shockCenter()
+			val s = src.size.toDouble()
+			val front = src.visibleFront(nowNanos)
+			val speed = BlastMath.shockSpeed(src.size).toDouble()
+			fun shove(x: Double, z: Double, apply: (Double, Double) -> Unit) {
+				val dx = x - o[0]
+				val dz = z - o[2]
+				val d = sqrt(dx * dx + dz * dz)
+				if (d < 1.0) return
+				val step = CloudPushMath.pushStep(s, front, speed, dt, d)
+				if (step > 0.0) apply(dx / d * step, dz / d * step)
+			}
+			for (b in blasts) {
+				if (b === src || b.dimension != dimension) continue
+				shove(b.center[0] + b.driftX, b.center[2] + b.driftZ) { px, pz -> b.driftX += px; b.driftZ += pz }
+			}
+			for (c in lingering) {
+				if (c.dimension != dimension) continue
+				shove(c.centerX + c.driftX, c.centerZ + c.driftZ) { px, pz -> c.driftX += px; c.driftZ += pz }
+			}
+		}
 	}
 
 	/** Snapshot of a live client-side blast for cinematic camera tracking and shockwave timing. */

@@ -78,4 +78,25 @@ class CloudPushMathTest {
 		assertEquals(400.0, sIvy, 1e-3)
 		assertTrue(CloudPushMath.reach(sIvy).isFinite() && clearedDeckRadius(sIvy) > 1000.0)
 	}
+
+	@Test
+	fun shockPassingANeighbourShovesItsCloudByTheFullPush() {
+		// QA: two blasts side by side (MOAB next to Trocano). The bigger one's shock must carry the other's
+		// cloud outward, and summed over the passage the shove equals the static push at the final front.
+		val s = size(1.0e5f)
+		val dist = s * 2.0
+		val speed = BlastMath.shockSpeed(s.toFloat()).toDouble()
+		val dt = 0.05
+		var front = 0.0
+		var total = 0.0
+		while (front < CloudPushMath.reach(s) * 1.5) {
+			front += speed * dt
+			val step = CloudPushMath.pushStep(s, front, speed, dt, dist)
+			assertTrue(step >= 0.0)
+			total += step
+		}
+		assertTrue(total > 1.0, "neighbour barely moved: $total")
+		assertEquals(CloudPushMath.push(s, front, dist), total, 1e-6)
+		assertEquals(0.0, CloudPushMath.pushStep(s, front, speed, dt, CloudPushMath.reach(s) * 2.0))
+	}
 }
