@@ -44,6 +44,9 @@ dependencies {
 		transitive = false
 	}
 
+	// Optional station boost. The energy provider supplies the API at runtime.
+	compileOnly("teamreborn:energy:5.0.0") { transitive = false }
+
 	testImplementation "org.junit.jupiter:junit-jupiter:5.12.1"
 	testImplementation "org.jetbrains.kotlin:kotlin-test-junit5:${project.kotlin_version}"
 	testRuntimeOnly "org.junit.platform:junit-platform-launcher"

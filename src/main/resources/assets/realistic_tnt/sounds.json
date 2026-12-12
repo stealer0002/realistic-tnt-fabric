@@ -1,4 +1,9 @@
 {
+  "drone.motor": { "sounds": ["realistic_tnt:drone/motor"] },
+  "drone.start": { "sounds": ["realistic_tnt:drone/start"] },
+  "drone.warning": { "sounds": ["realistic_tnt:drone/warning"] },
+  "drone.noise": { "sounds": ["realistic_tnt:drone/noise"] },
+  "drone.rain": { "sounds": ["realistic_tnt:drone/rain"] },
   "blast.flash_small": {
     "sounds": [
       {

@@ -1,6 +1,7 @@
 package dev.realistictnt.client.mixin;
 
 import dev.realistictnt.client.CinematicClient;
+import dev.realistictnt.client.DroneClient;
 import net.minecraft.client.Camera;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
@@ -24,7 +25,8 @@ public abstract class CinematicCameraMixin {
 
 	@Inject(method = "alignWithEntity", at = @At("HEAD"), cancellable = true)
 	private void realisticTnt$cinematicPose(float partialTick, CallbackInfo ci) {
-		double[] pose = CinematicClient.frame(partialTick);
+		double[] pose = DroneClient.frame(partialTick);
+		if (pose == null) pose = CinematicClient.frame(partialTick);
 		if (pose == null) return;
 		this.detached = true;
 		this.setPosition(pose[0], pose[1], pose[2]);
@@ -34,6 +36,7 @@ public abstract class CinematicCameraMixin {
 
 	@Inject(method = "calculateFov", at = @At("RETURN"), cancellable = true)
 	private void realisticTnt$cinematicFov(float partialTick, CallbackInfoReturnable<Float> cir) {
-		if (CinematicClient.isActive()) cir.setReturnValue(CinematicClient.currentFov());
+		if (DroneClient.isActive()) cir.setReturnValue(DroneClient.fov());
+		else if (CinematicClient.isActive()) cir.setReturnValue(CinematicClient.currentFov());
 	}
 }

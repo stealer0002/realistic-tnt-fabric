@@ -1,6 +1,7 @@
 package dev.realistictnt.client.mixin;
 
 import dev.realistictnt.client.CinematicClient;
+import dev.realistictnt.client.DroneClient;
 import dev.realistictnt.client.ShockwaveRenderer;
 import net.minecraft.client.renderer.GameRenderer;
 import net.minecraft.client.renderer.state.GameRenderState;
@@ -55,7 +56,7 @@ public class GameRendererMixin {
 		com.mojang.renderpearl.api.textures.GpuTextureView target,
 		CallbackInfo ci
 	) {
-		if (dev.realistictnt.client.CinematicClient.isActive()) ci.cancel();
+		if (CinematicClient.isActive() || DroneClient.isActive()) ci.cancel();
 	}
 
 	@Inject(method = "close", at = @At("HEAD"))

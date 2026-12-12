@@ -2,6 +2,7 @@ package dev.realistictnt.client.config
 
 import dev.realistictnt.RealisticTnt
 import dev.realistictnt.core.BlastConfig
+import dev.realistictnt.core.DroneMath.payloadTiers
 import dev.realistictnt.core.Tuning
 import net.fabricmc.loader.api.FabricLoader
 import net.minecraft.client.Minecraft
@@ -23,9 +24,119 @@ class RealisticTntConfigScreen(private val parent: Screen?) :
 
 	private var draft: Tuning = BlastConfig.get()
 	private var page = 0
+	private var dronePage = 0
+	private val drones get() = sections[page].titleKey == "realistic_tnt.config.section.drones"
+
+	private val dronePages by lazy {
+		listOf(
+				Section("realistic_tnt.config.page.flight", listOf(
+					Slider("drone_speed", 30.0, 150.0, 5.0, { it.droneSpeed.toDouble() },
+						{ t, v -> t.copy(droneSpeed = v.roundToInt()) }),
+					Slider("drone_accel", 5.0, 100.0, 5.0, { it.droneAccel.toDouble() },
+						{ t, v -> t.copy(droneAccel = v.roundToInt()) }),
+					Slider("drone_inertia", 0.0, 95.0, 5.0, { it.droneInertia.toDouble() },
+						{ t, v -> t.copy(droneInertia = v.roundToInt()) }),
+					Slider("drone_wind", 0.0, 200.0, 10.0, { it.droneWind.toDouble() },
+						{ t, v -> t.copy(droneWind = v.roundToInt()) }),
+					Slider("drone_rain", 1.0, 5.0, 1.0, { it.droneRain.toDouble() },
+						{ t, v -> t.copy(droneRain = v.roundToInt()) }),
+					Slider("drone_recharge", 1.0, 60.0, 1.0, { it.droneRecharge.toDouble() },
+						{ t, v -> t.copy(droneRecharge = v.roundToInt()) }),
+				)),
+				Section("realistic_tnt.config.page.camera", listOf(
+					Slider("drone_fov", 40.0, 110.0, 1.0, { it.droneFov.toDouble() },
+						{ t, v -> t.copy(droneFov = v.roundToInt()) }),
+					Slider("drone_sensitivity", 25.0, 200.0, 5.0, { it.droneSensitivity.toDouble() },
+						{ t, v -> t.copy(droneSensitivity = v.roundToInt()) }),
+					Slider("drone_damping", 0.0, 90.0, 5.0, { it.droneDamping.toDouble() },
+						{ t, v -> t.copy(droneDamping = v.roundToInt()) }),
+					Slider("drone_brightness", 50.0, 160.0, 5.0, { it.droneBrightness.toDouble() },
+						{ t, v -> t.copy(droneBrightness = v.roundToInt()) }),
+					Slider("drone_contrast", 50.0, 160.0, 5.0, { it.droneContrast.toDouble() },
+						{ t, v -> t.copy(droneContrast = v.roundToInt()) }),
+					Slider("drone_palette", 0.0, 6.0, 1.0, { it.dronePalette.toDouble() },
+						{ t, v -> t.copy(dronePalette = v.roundToInt()) },
+						{ Component.translatable("realistic_tnt.config.drone_palette.${it.roundToInt()}").string }),
+				)),
+				Section("realistic_tnt.config.page.hud", listOf(
+					Slider("drone_scale", 70.0, 140.0, 5.0, { it.droneScale.toDouble() },
+						{ t, v -> t.copy(droneScale = v.roundToInt()) }),
+					Slider("drone_margin", 0.0, 20.0, 1.0, { it.droneMargin.toDouble() },
+						{ t, v -> t.copy(droneMargin = v.roundToInt()) }),
+					Slider("drone_opacity", 0.0, 100.0, 5.0, { it.droneOpacity.toDouble() },
+						{ t, v -> t.copy(droneOpacity = v.roundToInt()) }),
+					Slider("drone_ink", 0.0, 3.0, 1.0, { it.droneInk.toDouble() },
+						{ t, v -> t.copy(droneInk = v.roundToInt()) },
+						{ Component.translatable("realistic_tnt.config.drone_ink.${it.roundToInt()}").string }),
+					Toggle("drone_horizon", { it.droneHorizon }, { t, v -> t.copy(droneHorizon = v) }),
+					Toggle("drone_telemetry", { it.droneTelemetry }, { t, v -> t.copy(droneTelemetry = v) }),
+				)),
+				Section("realistic_tnt.config.page.visuals", listOf(
+					Toggle("drone_leds", { it.droneLeds }, { t, v -> t.copy(droneLeds = v) }),
+					Toggle("drone_particles", { it.droneParticles }, { t, v -> t.copy(droneParticles = v) }),
+					Toggle("drone_animation", { it.droneAnimation }, { t, v -> t.copy(droneAnimation = v) }),
+					Toggle("drone_detail", { it.droneDetail }, { t, v -> t.copy(droneDetail = v) }),
+					Slider("drone_draw", 16.0, 256.0, 8.0, { it.droneDraw.toDouble() },
+						{ t, v -> t.copy(droneDraw = v.roundToInt()) }),
+					Toggle("drone_effects", { it.droneEffects }, { t, v -> t.copy(droneEffects = v) }),
+				)),
+				Section("realistic_tnt.config.page.sound", listOf(
+					Slider("drone_motors", 0.0, 100.0, 5.0, { it.droneMotors.toDouble() },
+						{ t, v -> t.copy(droneMotors = v.roundToInt()) }),
+					Slider("drone_alerts", 0.0, 100.0, 5.0, { it.droneAlerts.toDouble() },
+						{ t, v -> t.copy(droneAlerts = v.roundToInt()) }),
+					Slider("drone_static", 0.0, 100.0, 5.0, { it.droneStatic.toDouble() },
+						{ t, v -> t.copy(droneStatic = v.roundToInt()) }),
+					Toggle("drone_echo", { it.droneEcho }, { t, v -> t.copy(droneEcho = v) }),
+					Toggle("drone_weather", { it.droneWeather }, { t, v -> t.copy(droneWeather = v) }),
+					Toggle("drone_hints", { it.droneHints }, { t, v -> t.copy(droneHints = v) }),
+				)),
+				Section("realistic_tnt.config.page.server", listOf(
+					Slider("drone_limit", 1.0, 64.0, 1.0, { it.droneLimit.toDouble() },
+						{ t, v -> t.copy(droneLimit = v.roundToInt()) }),
+					Slider("drone_access", 0.0, 2.0, 1.0, { it.droneAccess.toDouble() },
+						{ t, v -> t.copy(droneAccess = v.roundToInt()) },
+						{ Component.translatable("realistic_tnt.config.drone_access.${it.roundToInt()}").string }),
+					Toggle("drone_sharing", { it.droneSharing }, { t, v -> t.copy(droneSharing = v) }),
+					Slider("drone_total", 1.0, 512.0, 1.0, { it.droneTotal.toDouble() },
+						{ t, v -> t.copy(droneTotal = v.roundToInt()) }),
+					Toggle("drone_damage", { it.droneDamage }, { t, v -> t.copy(droneDamage = v) }),
+					Toggle("drone_races", { it.droneRaces }, { t, v -> t.copy(droneRaces = v) }),
+				)),
+				Section("realistic_tnt.config.presets", emptyList()),
+		)
+	}
+
+	private fun preset(i: Int) {
+		val base = draft.copy(droneEffects = true, droneDetail = true, droneParticles = true,
+			droneAnimation = true, dronePalette = 0, droneNoise = 0.5f, droneSpeed = 100,
+			droneDamping = 0, droneRain = 2, droneWind = 100, droneAccel = 50, droneInertia = 25)
+		draft = when (i) {
+			0 -> base.copy(droneAccel = 100, droneInertia = 0, droneWind = 30, dronePalette = 5)
+			1 -> base.copy(droneAccel = 25, droneInertia = 65, droneWind = 125, droneRain = 3)
+			2 -> base.copy(droneDamping = 80, dronePalette = 6, droneNoise = 0f, droneSpeed = 65)
+			3 -> base.copy(droneEffects = false, droneDetail = false, droneParticles = false, droneAnimation = false)
+			else -> draft
+		}
+		dronePage = 1
+		rebuildWidgets()
+	}
 
 	override fun init() {
-		val section = sections[page]
+		val section = if (drones && dronePage > 0) dronePages[dronePage - 1] else sections[page]
+		if (drones) {
+			fun step(dir: Int) {
+				dronePage = Math.floorMod(dronePage + dir, dronePages.size + 1)
+				rebuildWidgets()
+			}
+			addRenderableWidget(Button.builder(Component.literal("<")) { step(-1) }.bounds(width / 2 - 136, 6, 32, 20).build())
+			addRenderableWidget(Button.builder(Component.literal(">")) { step(1) }.bounds(width / 2 + 104, 6, 32, 20).build())
+			if (dronePage == dronePages.size) for (i in 0..4) {
+				val label = Component.translatable("realistic_tnt.config.preset$i")
+				addRenderableWidget(Button.builder(label) { preset(i) }
+					.bounds(width / 2 - 155 + i % 2 * 158, 64 + i / 2 * 24, 152, 20).build())
+			}
+		}
 
 		// Section tabs along the top.
 		val tabW = minOf(84, (width - 20) / sections.size - 4)
@@ -33,6 +144,7 @@ class RealisticTntConfigScreen(private val parent: Screen?) :
 		sections.forEachIndexed { i, s ->
 			val tab = Button.builder(Component.translatable(s.titleKey)) {
 				page = i
+				dronePage = 0
 				rebuildWidgets()
 			}.bounds(tabsX + i * (tabW + 4), 32, tabW, 20).build()
 			tab.active = i != page
@@ -40,7 +152,7 @@ class RealisticTntConfigScreen(private val parent: Screen?) :
 		}
 
 		// Two columns of options.
-		val colW = 160
+		val colW = minOf(160, width / 2 - 8)
 		val left = width / 2 - colW - 5
 		section.entries.forEachIndexed { i, entry ->
 			val x = if (i % 2 == 0) left else width / 2 + 5
@@ -72,7 +184,11 @@ class RealisticTntConfigScreen(private val parent: Screen?) :
 
 	override fun extractRenderState(graphics: GuiGraphicsExtractor, mouseX: Int, mouseY: Int, delta: Float) {
 		super.extractRenderState(graphics, mouseX, mouseY, delta)
-		centered(graphics, title, 14, 0xFFFFFFFF.toInt())
+		val heading = if (!drones) title else {
+			val label = if (dronePage == 0) sections[page] else dronePages[dronePage - 1]
+			Component.translatable(label.titleKey).append("  ${dronePage + 1}/${dronePages.size + 1}")
+		}
+		centered(graphics, heading, 13, 0xFFFFFFFF.toInt())
 		centered(graphics, Component.translatable("realistic_tnt.config.note"), height - 44, 0xFFA0A0A0.toInt())
 	}
 
@@ -213,6 +329,19 @@ class RealisticTntConfigScreen(private val parent: Screen?) :
 					Toggle("anthem", { it.anthem }, { t, v -> t.copy(anthem = v) }),
 					Toggle("strike_ops_only", { it.strikeOpsOnly }, { t, v -> t.copy(strikeOpsOnly = v) }),
 					Slider("strike_cooldown_secs", 0.0, 600.0, 5.0, { it.strikeCooldownSecs.toDouble() }, { t, v -> t.copy(strikeCooldownSecs = v.roundToInt()) }),
+				)
+			),
+			Section(
+				"realistic_tnt.config.section.drones", listOf(
+					Toggle("drones", { it.drones }, { t, v -> t.copy(drones = v) }),
+					Slider("drone_battery", 5.0, 1800.0, 1.0, { it.droneBattery.toDouble() }, { t, v -> t.copy(droneBattery = v.roundToInt()) }),
+					Slider("drone_range", 8.0, 256.0, 1.0, { it.droneRange.toDouble() }, { t, v -> t.copy(droneRange = v.roundToInt()) }),
+					Slider("drone_noise", 0.0, 1.0, 0.05, { it.droneNoise.toDouble() }, { t, v -> t.copy(droneNoise = v.toFloat()) }),
+					Toggle("kamikaze_drone", { it.kamikazeDrone }, { t, v -> t.copy(kamikazeDrone = v) }),
+					Slider("drone_payload", 0.0, payloadTiers.lastIndex.toDouble(), 1.0,
+						{ payloadTiers.indexOf(it.dronePayloadTier).toDouble() },
+						{ t, v -> t.copy(dronePayloadTier = payloadTiers[v.roundToInt()]) },
+						{ "×${payloadTiers[it.roundToInt()]}" }),
 				)
 			),
 			Section(

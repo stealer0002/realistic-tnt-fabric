@@ -89,6 +89,17 @@ object RealisticTntClient : ClientModInitializer {
 			FalloutAshParticle.Provider(sprites)
 		}
 
+		DroneClient.init(TACTICAL_CATEGORY)
+		net.fabricmc.fabric.api.event.player.UseBlockCallback.EVENT.register { player, level, hand, hit ->
+			if (level.isClientSide && player.getItemInHand(hand).`is`(ModContent.DRONE_CONTROLLER) &&
+				level.getBlockState(hit.blockPos).`is`(ModContent.DRONE_STATION)) {
+				HoloPanelController.openStation(net.minecraft.client.Minecraft.getInstance(), hit.blockPos)
+			}
+			net.minecraft.world.InteractionResult.PASS
+		}
+		EntityRendererRegistry.register(ModContent.DRONE_ENTITY, ::DroneRenderer)
+		ModelLayerRegistry.registerModelLayer(DroneRenderer.LAYER) { DroneRenderer.layer() }
+
 		tacticalMenuKey = KeyMappingHelper.registerKeyMapping(
 			KeyMapping(
 				"key.realistic_tnt.tactical_menu",
@@ -177,6 +188,11 @@ object RealisticTntClient : ClientModInitializer {
 			HoloPanelRenderer.onCollectSubmits(ctx)
 		}
 		ClientTickEvents.START_CLIENT_TICK.register { client ->
+			if (DroneClient.isActive()) {
+				while (tacticalMenuKey.consumeClick()) { /* don't open a panel from the drone */ }
+				DroneClient.tick(client)
+				return@register
+			}
 			HoloPanelController.onStartTick(client)
 			// While the cinematic camera runs, K (like sneak or a screen) leaves it instead of opening the notebook.
 			val keyLeftCinematic = CinematicClient.onStartTick(client) {
@@ -186,7 +202,13 @@ object RealisticTntClient : ClientModInitializer {
 			}
 			while (!keyLeftCinematic && tacticalMenuKey.consumeClick()) {
 				if (client.gui.screen() == null) {
+					val before = HoloPanelController.current
 					HoloPanelController.toggleFromKey(client)
+					// Iris also defaults to K. Leave its shortcut alone unless we actually handled this click.
+					if (before !== HoloPanelController.current) {
+						val shaders = KeyMapping.get("iris.keybind.toggleShaders")
+						if (shaders != null && shaders.same(tacticalMenuKey)) shaders.consumeClick()
+					}
 				}
 			}
 		}
@@ -200,7 +222,7 @@ object RealisticTntClient : ClientModInitializer {
 		ClientChunkEvents.CHUNK_LOAD.register { level, chunk -> ExploredMap.onChunkLoad(level, chunk) }
 		ClientChunkEvents.CHUNK_UNLOAD.register { level, chunk -> ExploredMap.onChunkUnload(level, chunk) }
 		ClientLifecycleEvents.CLIENT_STOPPING.register { _ -> ExploredMap.save() }
-		ClientPlayConnectionEvents.DISCONNECT.register { _, _ ->
+		ClientPlayConnectionEvents.DISCONNECT.register { _, client ->
 			ExploredMap.disconnect()
 			TacticalRemotePanel.clearTargets()
 			dev.realistictnt.client.holo.StrikeLog.clear()
@@ -208,10 +230,13 @@ object RealisticTntClient : ClientModInitializer {
 			HoloPanelController.close()
 			ClientBlastManager.clear()
 			NuclearWinterClient.clear()
+			// The disconnect event may run on Netty. Photo previews own GPU textures.
+			client.execute { DroneClient.reset() }
 			CinematicClient.end(false)
 			FalloutClient.clear()
 		}
 		ClientLevelEvents.AFTER_CLIENT_LEVEL_CHANGE.register { _, _ ->
+			DroneClient.reset()
 			CinematicClient.end(false)
 			HoloPanelController.close()
 			ClientBlastManager.clear()

@@ -1893,6 +1893,10 @@ object BlastDestruction {
 			val dist = BlastMath.distance(at, blast.center)
 			if (dist > front) continue
 			reached.add(id)
+			if (entity is DroneEntity) {
+				entity.land()
+				continue
+			}
 			val kind = WorldOps.entityKind(entity)
 			if (!BlastMath.feelsShockwave(kind)) {
 				if (blast.profile == BlastProfile.THERMOBARIC && entity is FallingBlockEntity) {

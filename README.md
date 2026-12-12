@@ -97,6 +97,16 @@
 
 See [docs/README-0.1.4.md](docs/README-0.1.4.md) for the 0.1.4 release notes: ordnance details, recipes, and menu controls.
 
+## Camera drone
+
+See the [drone field guide](docs/drones.md) for the eight additional models, charging station, flight modes, team marks, photo gallery, delivery and racing.
+
+Place a Camera Drone on the ground. Right-click it with a Drone Controller to fly. Use WASD and the mouse, Space to climb and Shift to descend. Your body remains vulnerable. Press **H** for white-hot video, **M** to pin the drone's X/Z on the Tactical Notebook map, and **V** or **Esc** to return. Click the amber pin in the notebook to select it. The green square shows the drone.
+
+Wind pushes the drone and rain doubles battery use by default. Weak signal adds interference past 80% of radio range. Losing the link, a nearby shockwave or an empty battery brings the drone down. The owner or an operator can sneak and right-click to recover a parked drone. The item retains its charge, even at zero. A fresh drone starts full. Flight stays inside simulated terrain. See [drone QA](docs/qa/drones.md) for multiplayer and shaderpack checks.
+
+Servers can enable the **FPV Kamikaze Drone** in the Drones section. Assemble it at the Bomb Assembly Table. It uses the same controller and camera. While piloted, the ARMED variant triggers its configured TNT tier on block or entity contact or an attack click. The server applies the Tactical Notebook’s strike permissions and cooldown. Disabling TNT makes it a dud. Returning to the pilot or losing the link disarms it.
+
 ## 🎯 Arsenal
 
 <p align="center"><img src="docs/media/arsenal_gallery.png" alt="The arsenal: seven historical bombs, nose colour = class" width="100%" /></p>
@@ -213,6 +223,12 @@ Everything lives in `config/realistic_tnt.conf` as `KEY = value` lines. The file
 | `TSUNAMI_MAX_HEIGHT` | `18` | Wave height cap, in blocks |
 | `TSUNAMI_FLOOD` | `true` | Coastal flooding and basin filling |
 | `TSUNAMI_SHADER` | `true` | Foamy crest shader on the waves |
+| `DRONES` | `true` | Allow drone placement and flight |
+| `DRONE_BATTERY_SECONDS` | `180` | Flight time per fresh charge in dry weather |
+| `DRONE_RANGE` | `96` | Radio range in blocks from the pilot |
+| `DRONE_NOISE` | `0.5` | Local camera noise and glitches, from 0 to 1 |
+| `KAMIKAZE_DRONE` | `false` | Allow assembly, placement and piloting of the FPV variant |
+| `DRONE_PAYLOAD_TIER` | `2` | Existing TNT multiplier (2, 10, 100, 1000, 10000, 100000 or 1000000) |
 | `ANTHEM` | `true` | Plays the bomb's national anthem while the Tactical Notebook menu is open |
 | `DEFERRED_CHUNKS` | `true` | Finish craters in chunks that load later |
 | `HOLD_CHUNKS` | `16` | Max radius, in chunks, kept loaded around a lit blast |
@@ -235,7 +251,7 @@ There are also expert keys (`ESCAPE_SPEED`, `MAX_FOLD`, `BREAKS_AT`). Leave them
 ## ❤️ Credits & license
 
 - Original mod by **stealer0002**: [horizon-realistic-tnt](https://github.com/stealer0002/horizon-realistic-tnt)
-- Java Edition / Fabric port by **stealer0002**, built with the help of **Gemini 4 Neon** (Antigravity)
+- Java Edition / Fabric port by **stealer0002**
 - Anthems of the newer bombs, both public domain: *The Star-Spangled Banner*, U.S. Marine Band, c. 1953 (Library of Congress) for the Castle Bravo and the Mk 16; *The Star-Spangled Banner*, U.S. Navy Band, 2022 for the GBU-43/B MOAB
 - Released under the **[MIT License](LICENSE)**
 

@@ -1,5 +1,6 @@
 package dev.realistictnt
 
+import dev.realistictnt.core.BlastConfig
 import dev.realistictnt.core.CineEndReason
 import dev.realistictnt.core.CinePlan
 import dev.realistictnt.core.OrdnanceRegistry
@@ -760,6 +761,10 @@ object ModNetworking {
 
 		val recipe = OrdnanceRegistry.recipeById(payload.recipeId) ?: return
 		val outputItem = resolveRegisteredItem(recipe.outputItemId) ?: return
+		if (outputItem === ModContent.KAMIKAZE_DRONE && !BlastConfig.get().kamikazeDrone) {
+			player.sendOverlayMessage(Component.translatable("realistic_tnt.drone.disabled"))
+			return
+		}
 
 		val resolvedIngredients = ArrayList<Pair<Item, Int>>(recipe.ingredients.size)
 		for (ing in recipe.ingredients) {

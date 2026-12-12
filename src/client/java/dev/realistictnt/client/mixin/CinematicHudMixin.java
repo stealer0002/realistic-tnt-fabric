@@ -1,6 +1,7 @@
 package dev.realistictnt.client.mixin;
 
 import dev.realistictnt.client.CinematicClient;
+import dev.realistictnt.client.DroneClient;
 import dev.realistictnt.client.CinematicOverlayHud;
 import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
@@ -22,6 +23,11 @@ public abstract class CinematicHudMixin {
 		DeltaTracker deltaTracker,
 		CallbackInfo ci
 	) {
+		if (DroneClient.isActive()) {
+			DroneClient.hud(gui);
+			ci.cancel();
+			return;
+		}
 		if (!CinematicClient.isActive()) return;
 		CinematicOverlayHud.INSTANCE.extractRenderState(gui, deltaTracker);
 		ci.cancel();
