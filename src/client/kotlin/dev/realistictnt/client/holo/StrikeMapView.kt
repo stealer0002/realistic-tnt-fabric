@@ -2,7 +2,6 @@ package dev.realistictnt.client.holo
 
 import com.mojang.blaze3d.platform.NativeImage
 import dev.realistictnt.RealisticTnt
-import dev.realistictnt.client.ClientPerfProfiler
 import dev.realistictnt.client.FalloutMapClient
 import dev.realistictnt.core.FalloutMath
 import dev.realistictnt.core.ExploredMapCache
@@ -245,7 +244,6 @@ class StrikeMapView(var centerX: Double, var centerZ: Double) {
 			}
 		}
 		tex.upload()
-		ClientPerfProfiler.recordMapUpload()
 		drawnCenterX = centerX
 		drawnCenterZ = centerZ
 		drawnZoom = zoom

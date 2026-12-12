@@ -56,6 +56,10 @@ layout(std140) uniform ShockwaveUniforms {
 layout(location = 0) in vec2 texCoord;
 layout(location = 0) out vec4 fragColor;
 
+// Reverse-Z clears the sky to exactly 0.0 and terrain sits at about near/distance, so 1e-4 counted terrain past
+// ~400 blocks as sky and drew the cloud over far hills. Anything above a few depth steps is geometry.
+#define TNT_SKY_DEPTH 1.0e-7
+
 const float TNT_SHOCK_SPEED = 42.0;
 const float TNT_BASE_SIZE = 4.8;
 const float TNT_LIFE = 12.0;
@@ -189,7 +193,7 @@ bool skyFootprint(vec2 uv) {
             ivec2 p = base + ivec2(x, y);
             float raw = texelFetch(DepthSampler, p, 0).r;
             float opaque = texelFetch(OpaqueDepthSampler, p, 0).r;
-            if (abs(raw - opaque) > 0.00002 || raw > 0.0001 || opaque > 0.0001) return false;
+            if (abs(raw - opaque) > 0.00002 || raw > TNT_SKY_DEPTH || opaque > TNT_SKY_DEPTH) return false;
         }
     }
     return true;
@@ -1121,7 +1125,7 @@ void main() {
     vec3 dir = normalize(tnt_view_position(texCoord, safeRayDepth) - eye);
     float rawDepth = texture(DepthSampler, texCoord).r;
     // Minecraft 26.3 clears depth buffer to 0.0 (Reverse-Z: 1.0 = near, 0.0 = far/sky).
-    bool ground = rawDepth > 0.0001;
+    bool ground = rawDepth > TNT_SKY_DEPTH;
     float scene_dist = 1.0e6;
     if (ground) {
         scene_dist = length(tnt_view_position(texCoord, rawDepth) - eye);
@@ -1130,9 +1134,9 @@ void main() {
     float opaqueDepth = (busy || anyTsunami) ? texture(OpaqueDepthSampler, texCoord).r : rawDepth;
     bool hasOpaqueDepth = ImpactParams.w > 0.5;
     bool translucent = rawDepth > opaqueDepth + 0.000001;
-    float blastDist = translucent ? (opaqueDepth > 0.0001
+    float blastDist = translucent ? (opaqueDepth > TNT_SKY_DEPTH
         ? length(tnt_view_position(texCoord, opaqueDepth) - eye) : 1.0e6) : scene_dist;
-    float opaqueDist = (opaqueDepth > 0.0001) ? length(tnt_view_position(texCoord, opaqueDepth) - eye) : 1.0e6;
+    float opaqueDist = (opaqueDepth > TNT_SKY_DEPTH) ? length(tnt_view_position(texCoord, opaqueDepth) - eye) : 1.0e6;
     float tsunamiLimit = hasOpaqueDepth ? min(opaqueDist, 900.0) : min(scene_dist + 0.25, 900.0);
     // Iris draws the first-person hand inside its own pipeline, before this pass: the hand is already in
     // the colour and in DepthSampler, but not in the opaque depth copy. Anything this close to the eye is
@@ -1159,6 +1163,12 @@ void main() {
             crest += bend.z;
         }
     }
+
+    // Some drivers clamp a NaN UV to an edge texel, which turns the whole frame one dark colour.
+    if (any(isnan(offset)) || any(isinf(offset))) offset = vec2(0.0);
+    if (any(isnan(haze)) || any(isinf(haze))) haze = vec2(0.0);
+    if (any(isnan(cloudOffset)) || any(isinf(cloudOffset))) cloudOffset = vec2(0.0);
+    if (isnan(crest) || isinf(crest)) crest = 0.0;
 
     vec3 colour = baseColor.rgb;
     vec2 heated_uv = texCoord - haze - (texCoord - 0.5) * (0.024 * hit);
@@ -1305,5 +1315,7 @@ void main() {
         float luminance = dot(colour, vec3(0.2126, 0.7152, 0.0722));
         colour = mix(colour, vec3(luminance), hit * 0.48) * (1.0 - 0.38 * edge * hit);
     }
+    // Last line of defence: a NaN here shows as black on many GPUs, so fall back to the untouched frame.
+    if (any(isnan(colour)) || any(isinf(colour))) colour = baseColor.rgb;
     fragColor = vec4(colour, 1.0);
 }

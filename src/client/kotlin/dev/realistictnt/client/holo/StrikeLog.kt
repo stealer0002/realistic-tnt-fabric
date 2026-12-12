@@ -18,7 +18,24 @@ object StrikeLog {
 		while (list.size > MAX) list.removeFirst()
 	}
 
+	/** The strike sent last, logged only once the server says it launched (it can refuse: rules, bombs, cooldown). */
+	private var pending: Pair<String, Entry>? = null
+
+	fun expect(key: String, entry: Entry) {
+		pending = key to entry
+	}
+
+	fun onLaunched(x: Int, z: Int) {
+		val (key, entry) = pending ?: return
+		if (entry.x != x || entry.z != z) return
+		pending = null
+		add(key, entry)
+	}
+
 	fun of(key: String): List<Entry> = byKey[key]?.toList() ?: emptyList()
 
-	fun clear() = byKey.clear()
+	fun clear() {
+		byKey.clear()
+		pending = null
+	}
 }

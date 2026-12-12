@@ -81,7 +81,9 @@ object ShockwaveRenderer {
 	fun needsOpaqueDepth(): Boolean {
 		val level = Minecraft.getInstance().level ?: return false
 		val dim = level.dimension().identifier().toString()
-		return !depthCaptureFailed && compiledReady &&
+		// With a shaderpack the active pass is Iris' gbuffer pass; splitting it would draw the rest of the world into
+		// the vanilla target. Iris keeps its own pre-translucent depth (resolveIrisOpaqueView), so skip the copy.
+		return !depthCaptureFailed && compiledReady && !IrisCloudCompat.active() &&
 			(ClientBlastManager.hasActiveBlasts(dim) || (BlastConfig.get().tsunamiShader && ClientBlastManager.hasActiveTsunamis(dim)))
 	}
 
@@ -162,6 +164,7 @@ object ShockwaveRenderer {
 
 	private val invViewRot = Matrix4f()
 	private val invProj = Matrix4f()
+	private val FALLBACK_SKY = org.joml.Vector3f(0.47f, 0.65f, 1.0f)
 
 	@JvmStatic
 	fun onShadersReloaded() {
@@ -231,7 +234,6 @@ object ShockwaveRenderer {
 			RealisticTnt.LOGGER.info("Realistic TNT shockwave post-processing shader active")
 		}
 
-		val t0 = System.nanoTime()
 		try {
 			renderInternal(gameRenderer, levelState, effectiveProj, dimension, compiled)
 		} catch (t: Throwable) {
@@ -239,8 +241,6 @@ object ShockwaveRenderer {
 				failedLogged = true
 				RealisticTnt.LOGGER.warn("Shockwave post-processing error; falling back to Layer 1 effects", t)
 			}
-		} finally {
-			ClientPerfProfiler.recordShockwaveNs(System.nanoTime() - t0)
 		}
 	}
 
@@ -290,9 +290,11 @@ object ShockwaveRenderer {
 		val sunZ: Float
 		if (isOverworld) {
 			val a = skyState.sunAngle.toDouble()
+			// Shaderpacks tilt the sun path (sunPathRotation, Iris: Y(-90)·Z(rot)·X(angle)); match it so the cloud is lit from the pack's sun.
+			val tilt = Math.toRadians(IrisCloudCompat.sunPathRotation().toDouble())
 			sunX = (-sin(a)).toFloat()
-			sunY = cos(a).toFloat()
-			sunZ = 0.0f
+			sunY = (cos(tilt) * cos(a)).toFloat()
+			sunZ = (-sin(tilt) * cos(a)).toFloat()
 		} else {
 			sunX = 0.0f
 			sunY = 0.35f
@@ -301,7 +303,8 @@ object ShockwaveRenderer {
 		val lightX = if (sunY >= 0.0f) sunX else -sunX
 		val lightY = if (sunY >= 0.0f) sunY else -sunY
 		val lightZ = if (sunY >= 0.0f) sunZ else -sunZ
-		val skyColor = skyState.skyColor
+		// Iris shaderpacks (Complementary, Bliss) can leave skyColor unset on the frame we render.
+		val skyColor: org.joml.Vector3fc = (skyState.skyColor as org.joml.Vector3fc?) ?: FALLBACK_SKY
 		val slots = ClientBlastManager.activeSlots(dimension, camPos.x, camPos.y, camPos.z)
 		val activeWaves = if (tuning.tsunamiShader) {
 			ClientBlastManager.activeTsunamis(dimension, maxSlots = 2)
@@ -424,12 +427,10 @@ object ShockwaveRenderer {
 			scratchWidth = w
 			scratchHeight = h
 			scratchFormat = format
-			ClientPerfProfiler.recordShockwaveAlloc()
 		}
 		if (uboRing == null) {
 			val usage = GpuBuffer.USAGE_UNIFORM or GpuBuffer.USAGE_MAP_WRITE
 			uboRing = MappableRingBuffer({ "realistic_tnt:shockwave_ubo" }, usage, UBO_SIZE)
-			ClientPerfProfiler.recordShockwaveAlloc()
 		}
 	}
 

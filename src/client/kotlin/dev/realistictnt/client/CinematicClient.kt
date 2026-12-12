@@ -3,7 +3,6 @@ package dev.realistictnt.client
 import dev.realistictnt.CinematicEndPayload
 import dev.realistictnt.StukaEntity
 import dev.realistictnt.core.CineMath
-import dev.realistictnt.core.CinePhase
 import dev.realistictnt.core.CinePlan
 import dev.realistictnt.core.CinematicDirector
 import dev.realistictnt.core.CinematicShots
@@ -18,10 +17,6 @@ import net.minecraft.world.level.levelgen.Heightmap
 import net.minecraft.world.phys.HitResult
 import net.minecraft.world.phys.Vec3
 import net.minecraft.world.phys.shapes.CollisionContext
-import org.joml.Matrix4f
-import org.joml.Vector4f
-import java.util.concurrent.CopyOnWriteArrayList
-import java.util.function.Consumer
 import kotlin.math.exp
 import kotlin.math.floor
 import kotlin.math.max
@@ -35,80 +30,22 @@ import kotlin.math.max
  * key press, a screen, damage, a level change, a disconnect or the server's stop.
  */
 object CinematicClient {
-	/** Per-rendered-frame telemetry emitted once each world render completes. */
-	data class FrameTelemetry(
-		@JvmField val eye: V3,
-		@JvmField val yaw: Double,
-		@JvmField val pitch: Double,
-		@JvmField val fov: Double,
-		@JvmField val subjectPos: V3,
-		@JvmField val lookAt: V3,
-		@JvmField val phase: CinePhase,
-		@JvmField val isCutFrame: Boolean,
-		@JvmField val dt: Double,
-		@JvmField val cutFadeAlpha: Double,
-		@JvmField val detonationFlashAlpha: Double,
-		@JvmField val projMatrix: Matrix4f,
-		@JvmField val viewRotationMatrix: Matrix4f,
-		@JvmField val leadEntityId: Int,
-		@JvmField val activeBlastSize: Double,
-		@JvmField val activeBlastAgeSecs: Double,
-	) {
-		/** Projects a world-space point into clip space using this frame's view rotation and projection. */
-		fun projectWorldPoint(worldPos: V3): Vector4f {
-			val v = Vector4f(
-				(worldPos.x - eye.x).toFloat(),
-				(worldPos.y - eye.y).toFloat(),
-				(worldPos.z - eye.z).toFloat(),
-				1.0f,
-			)
-			viewRotationMatrix.transform(v)
-			projMatrix.transform(v)
-			return v
-		}
-	}
-
-	private data class PendingTelemetry(
-		val eye: V3,
-		val yaw: Double,
-		val pitch: Double,
-		val fov: Double,
-		val subjectPos: V3,
-		val lookAt: V3,
-		val phase: CinePhase,
-		val isCutFrame: Boolean,
-		val dt: Double,
-		val cutFadeAlpha: Double,
-		val detonationFlashAlpha: Double,
-		val leadEntityId: Int,
-		val activeBlastSize: Double,
-		val activeBlastAgeSecs: Double,
-	)
-
 	private var director: CinematicDirector? = null
 	private var prev = SceneSample()
 	private var cur = SceneSample()
 	private var ticks = 0
 	private var shiftHeldAtStart = false
-	private var detonatedSeen = false
-	private var detonationElapsedSecs = 0.0
 	private var lift = 0.0
 	private var liftInitialized = false
 	private var lastFrameNanos = 0L
 	private var fov = 70.0
 	private var cutFade = 0.0
 	private var detonationFlash = 0.0
-	private var currentPhaseValue: CinePhase? = null
-	private var currentSubject: V3? = null
 	private var hadPrevFrame = false
 	private var hadLiveSubject = false
 	private var prevChunkLoaded = false
 	private var lastHurtTime = 0
 	private var lastFramePose: DoubleArray? = null
-	private var pendingTelemetry: PendingTelemetry? = null
-	private var lastTelemetrySnapshot: FrameTelemetry? = null
-	private val lastProj = Matrix4f()
-	private val frameListeners = CopyOnWriteArrayList<Consumer<FrameTelemetry>>()
 
 	@JvmStatic
 	fun isActive(): Boolean = director != null
@@ -119,71 +56,6 @@ object CinematicClient {
 	@JvmStatic
 	fun detonationFlashAlpha(): Double = detonationFlash
 
-	@JvmStatic
-	fun currentPhase(): CinePhase? = currentPhaseValue
-
-	@JvmStatic
-	fun currentSubjectPos(): V3? = currentSubject
-
-	@JvmStatic
-	fun lastTelemetry(): FrameTelemetry? = lastTelemetrySnapshot
-
-	@JvmStatic
-	fun lastProjMatrix(): Matrix4f = Matrix4f(lastProj)
-
-	@JvmStatic
-	fun addFrameListener(listener: Consumer<FrameTelemetry>) {
-		frameListeners.addIfAbsent(listener)
-	}
-
-	@JvmStatic
-	fun removeFrameListener(listener: Consumer<FrameTelemetry>) {
-		frameListeners.remove(listener)
-	}
-
-	@JvmStatic
-	fun clearFrameListeners() {
-		frameListeners.clear()
-	}
-
-	@JvmStatic
-	fun onLevelProjection(proj: Matrix4f) {
-		lastProj.set(proj)
-	}
-
-	@JvmStatic
-	fun onFrameRendered(proj: Matrix4f, viewRotation: Matrix4f) {
-		lastProj.set(proj)
-		if (director == null) {
-			pendingTelemetry = null
-			return
-		}
-		val pending = pendingTelemetry ?: return
-		pendingTelemetry = null
-		val telemetry = FrameTelemetry(
-			eye = pending.eye,
-			yaw = pending.yaw,
-			pitch = pending.pitch,
-			fov = pending.fov,
-			subjectPos = pending.subjectPos,
-			lookAt = pending.lookAt,
-			phase = pending.phase,
-			isCutFrame = pending.isCutFrame,
-			dt = pending.dt,
-			cutFadeAlpha = pending.cutFadeAlpha,
-			detonationFlashAlpha = pending.detonationFlashAlpha,
-			projMatrix = Matrix4f(proj),
-			viewRotationMatrix = Matrix4f(viewRotation),
-			leadEntityId = pending.leadEntityId,
-			activeBlastSize = pending.activeBlastSize,
-			activeBlastAgeSecs = pending.activeBlastAgeSecs,
-		)
-		lastTelemetrySnapshot = telemetry
-		for (listener in frameListeners) {
-			listener.accept(telemetry)
-		}
-	}
-
 	fun start(plan: CinePlan) {
 		director = CinematicDirector(plan)
 		prev = SceneSample()
@@ -192,23 +64,17 @@ object CinematicClient {
 		shiftHeldAtStart = Minecraft.getInstance().options.keyShift.isDown
 		// A press from before the cinematic must not skip it.
 		while (RealisticTntClient.skipCinematicKey.consumeClick()) { /* drain */ }
-		detonatedSeen = false
-		detonationElapsedSecs = 0.0
 		lift = 0.0
 		liftInitialized = false
 		lastFrameNanos = 0L
 		fov = 64.0
 		cutFade = 0.0
 		detonationFlash = 0.0
-		currentPhaseValue = null
-		currentSubject = null
 		hadPrevFrame = false
 		hadLiveSubject = false
 		prevChunkLoaded = false
 		lastHurtTime = 0
 		lastFramePose = null
-		pendingTelemetry = null
-		lastTelemetrySnapshot = null
 	}
 
 	fun onSync(sample: SceneSample) {
@@ -223,20 +89,15 @@ object CinematicClient {
 		if (director == null) return
 		director = null
 		shiftHeldAtStart = false
-		detonatedSeen = false
-		detonationElapsedSecs = 0.0
 		lift = 0.0
 		liftInitialized = false
 		lastFrameNanos = 0L
 		cutFade = 0.0
 		detonationFlash = 0.0
-		currentPhaseValue = null
-		currentSubject = null
 		hadPrevFrame = false
 		hadLiveSubject = false
 		prevChunkLoaded = false
 		lastFramePose = null
-		pendingTelemetry = null
 		if (notifyServer && ClientPlayNetworking.canSend(CinematicEndPayload.TYPE)) {
 			ClientPlayNetworking.send(CinematicEndPayload())
 		}
@@ -487,36 +348,6 @@ object CinematicClient {
 		fov = pose.fov
 		cutFade = pose.cutFadeAlpha
 		detonationFlash = pose.detonationFlashAlpha
-		currentPhaseValue = pose.phase
-		currentSubject = pose.subjectPos
-
-		if (liveSample.detonated) {
-			if (!detonatedSeen) {
-				detonatedSeen = true
-				detonationElapsedSecs = if (liveSample.effectAge > 0) liveSample.effectAge / 20.0 else 0.0
-			} else {
-				detonationElapsedSecs += dt
-			}
-		}
-		val blastSize = liveBlast?.size ?: dir.plan.size
-		val blastAgeSecs = liveBlast?.ageSecs ?: if (liveSample.detonated) detonationElapsedSecs else 0.0
-
-		pendingTelemetry = PendingTelemetry(
-			eye = clearedEye,
-			yaw = finalYaw,
-			pitch = finalPitch,
-			fov = fov,
-			subjectPos = pose.subjectPos,
-			lookAt = pose.lookAt,
-			phase = pose.phase,
-			isCutFrame = isCut,
-			dt = dt,
-			cutFadeAlpha = cutFade,
-			detonationFlashAlpha = detonationFlash,
-			leadEntityId = liveSample.leadId,
-			activeBlastSize = blastSize,
-			activeBlastAgeSecs = blastAgeSecs,
-		)
 
 		val out = doubleArrayOf(clearedEye.x, clearedEye.y, clearedEye.z, finalYaw, finalPitch)
 		lastFramePose = out

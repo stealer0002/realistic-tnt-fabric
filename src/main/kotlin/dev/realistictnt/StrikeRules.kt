@@ -35,7 +35,7 @@ object StrikeRules {
 		val now = player.level().server.tickCount.toLong()
 		val wait = BlastConfig.get().strikeCooldownSecs * 20L
 		val prev = lastStrike[player.uuid]
-		if (prev != null && now - prev < wait) {
+		if (prev != null && now >= prev && now - prev < wait) {
 			return refuse(player, "Next strike in ${(wait - (now - prev) + 19) / 20}s")
 		}
 		return true

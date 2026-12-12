@@ -88,7 +88,7 @@
 
 ### 🛠️ Bomb Assembly Table & Tactical Notebook
 - **Bomb Assembly Table:** crafted from iron ingots, redstone, a crafting table and iron blocks. Right-click it to open a floating panel with every recipe, your have/need counts, and ASSEMBLE buttons.
-- **Tactical Notebook** (was the Tactical Remote; old remotes become notebooks and keep their settings): right-click (or **K**) opens a floating panel with a top-down map of everything you have explored. Drag to pan, `+`/`-` to zoom, click a point to set the target, then **LAUNCH STRIKE**. The target can be kilometres away: the aircraft flies in from afar and the path and blast area stay loaded until the blast is over. **SETTINGS** shows parachute, siren, power, drop speed, drop altitude, cooldown, Stuka formation and the cinematic camera.
+- **Tactical Notebook** (was the Tactical Remote; old remotes become notebooks and keep their settings): right-click (or **K**) opens a floating panel with a top-down map of everything you have explored. Drag to pan, `+`/`-` to zoom, click a point to set the target, then **LAUNCH STRIKE**. The target can be kilometres away: the aircraft flies in from afar and the path and blast area stay loaded until the blast is over. **SETTINGS** shows parachute, siren, power, drop speed, drop altitude, Stuka formation and the cinematic camera.
 - **No more aim-to-strike:** aiming at the ground used to drop the bomb on the player; the target now always comes from the map.
 
 </td>

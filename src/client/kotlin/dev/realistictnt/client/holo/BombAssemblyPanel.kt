@@ -17,7 +17,7 @@ import net.minecraft.world.item.ItemStack
 import net.minecraft.world.phys.Vec3
 
 /**
- * Bomb Assembly Table recipes as a 2-column floating panel above the table. Each recipe is a card:
+ * Bomb Assembly Table recipes as a 3-column floating panel above the table. Each recipe is a card:
  * a header with the output name, one row per ingredient (OK or -- plus have/need), and the ASSEMBLE
  * button at the bottom right. `moab` is rendered first so `"assemble:moab"` stays first in region order.
  */
@@ -32,7 +32,9 @@ class BombAssemblyPanel(
 		const val PANEL_H = 296
 		const val MARGIN_X = 8
 		const val COL_GAP = 8
-		const val CARD_W = (PANEL_W - MARGIN_X * 2 - COL_GAP) / 2
+		/** Three columns: with eight recipes, two columns ran the last row off the bottom of the panel. */
+		const val COLUMNS = 3
+		const val CARD_W = (PANEL_W - MARGIN_X * 2 - COL_GAP * (COLUMNS - 1)) / COLUMNS
 		const val CARD_GAP = 6
 		const val CARDS_TOP = 26
 		/** Vertical pitch of ingredient rows inside a card. */
@@ -56,7 +58,7 @@ class BombAssemblyPanel(
 		var idx = 0
 		while (idx < recipes.size) {
 			var rowBottom = rowTop
-			for (col in 0 until 2) {
+			for (col in 0 until COLUMNS) {
 				if (idx >= recipes.size) break
 				val cardX = MARGIN_X + col * (CARD_W + COL_GAP)
 				val bottom = card(ui, recipes[idx], player, creative, cardX, rowTop)

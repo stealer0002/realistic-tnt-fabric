@@ -22,6 +22,7 @@ import net.minecraft.world.entity.ai.attributes.Attributes
 import net.minecraft.world.entity.Entity
 import net.minecraft.world.entity.LivingEntity
 import net.minecraft.world.entity.player.Player
+import net.minecraft.world.entity.decoration.ArmorStand
 import dev.realistictnt.core.FalloutField
 import net.minecraft.world.level.levelgen.Heightmap
 
@@ -70,7 +71,8 @@ object FalloutEngine {
 
 	fun onLevelTick(level: ServerLevel) {
 		val players = level.players()
-		val data = if (FalloutData.get(level).field.isEmpty()) null else FalloutData.get(level)
+		// Fallout switched off in the config: old plumes stay saved but stop moving and dosing.
+		val data = if (!BlastConfig.get().fallout || FalloutData.get(level).field.isEmpty()) null else FalloutData.get(level)
 		val now = level.gameTime
 		if (data != null) {
 			val field = data.field
@@ -163,7 +165,8 @@ object FalloutEngine {
 	 */
 	private fun exposeMobs(level: ServerLevel, field: FalloutField, now: Long) {
 		for (e in level.getAllEntities()) {
-			if (e !is LivingEntity || e is Player || !e.isAlive) continue
+			// Armor stands are LivingEntity too: the sickness would break them and mutation would rename them.
+			if (e !is LivingEntity || e is Player || e is ArmorStand || !e.isAlive) continue
 			val outdoor = field.rateAt(e.x, e.z, now)
 			val old = e.getAttached(ModAttachments.RADIATION_DOSE) ?: 0.0
 			if (outdoor < MOB_MIN_RATE && old <= 0.0) continue
@@ -205,7 +208,8 @@ object FalloutEngine {
 		boost(Attributes.MOVEMENT_SPEED, 0.1 + r.nextDouble() * 0.15)
 		e.removeEffect(RadiationEffects.RADIATION_SICKNESS)
 		e.health = e.maxHealth
-		e.customName = Component.translatable("realistic_tnt.mutant", e.type.description).withStyle { it.withColor(0x9BE12B) }
+		// A name tag stays: only nameless mobs get the green "Mutated" name.
+		if (!e.hasCustomName()) e.customName = Component.translatable("realistic_tnt.mutant", e.type.description).withStyle { it.withColor(0x9BE12B) }
 		if (e is Mob) e.setPersistenceRequired()
 		val level = e.level() as ServerLevel
 		val w = e.bbWidth.toDouble()

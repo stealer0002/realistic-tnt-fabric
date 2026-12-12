@@ -358,6 +358,16 @@ data class TsunamiSyncPayload(
 	}
 }
 
+/** Server to client: the notebook strike on block (x, z) is in the air, so the map may mark it. */
+data class StrikeLaunchedPayload(val x: Int, val z: Int) : CustomPacketPayload {
+	override fun type() = TYPE
+	companion object {
+		val TYPE = CustomPacketPayload.Type<StrikeLaunchedPayload>(Identifier.fromNamespaceAndPath(RealisticTnt.MOD_ID, "strike_launched"))
+		val CODEC: StreamCodec<RegistryFriendlyByteBuf, StrikeLaunchedPayload> = StreamCodec.of(
+			{ buf, p -> buf.writeVarInt(p.x); buf.writeVarInt(p.z) }, { buf -> StrikeLaunchedPayload(buf.readVarInt(), buf.readVarInt()) })
+	}
+}
+
 /** One message to the player actually pushed, after cover attenuation. */
 data class ShockImpactPayload(val strength: Float) : CustomPacketPayload {
 	override fun type() = TYPE
@@ -660,6 +670,7 @@ class CinematicEndPayload : CustomPacketPayload {
 object ModNetworking {
 	fun init() {
 		PayloadTypeRegistry.clientboundPlay().register(ShockImpactPayload.TYPE, ShockImpactPayload.CODEC)
+		PayloadTypeRegistry.clientboundPlay().register(StrikeLaunchedPayload.TYPE, StrikeLaunchedPayload.CODEC)
 		PayloadTypeRegistry.clientboundPlay().register(BlastSpawnPayload.TYPE, BlastSpawnPayload.CODEC)
 		PayloadTypeRegistry.clientboundPlay().register(BlastTrailsPayload.TYPE, BlastTrailsPayload.CODEC)
 		PayloadTypeRegistry.clientboundPlay().register(BlastPuffPayload.TYPE, BlastPuffPayload.CODEC)

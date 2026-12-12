@@ -123,6 +123,12 @@ object WorldOps {
 		}
 	}
 
+	/** Removes the block entity at [pos], spilling a chest's (or any container's) items like a vanilla explosion. */
+	fun removeBlockEntity(level: ServerLevel, chunk: LevelChunk, pos: BlockPos) {
+		(chunk.getBlockEntity(pos) as? net.minecraft.world.Container)?.let { net.minecraft.world.Containers.dropContents(level, pos, it) }
+		chunk.removeBlockEntity(pos)
+	}
+
 	fun writeSectionBlockRaw(
 		level: ServerLevel,
 		chunk: LevelChunk,
@@ -138,11 +144,13 @@ object WorldOps {
 		val lz = z and 15
 		mutablePos.set(x, y, z)
 		if (old.hasBlockEntity() && !state.`is`(old.block)) {
-			chunk.removeBlockEntity(mutablePos)
+			removeBlockEntity(level, chunk, mutablePos)
 		}
 		val secIdx = chunk.getSectionIndex(y)
 		chunk.sections[secIdx].setBlockState(lx, ly, lz, state, false)
 		level.chunkSource.blockChanged(mutablePos)
+		// The batch relight only adds light: a destroyed torch or glowstone needs its own check or its glow stays.
+		if (old.lightEmission > state.lightEmission) level.chunkSource.lightEngine.checkBlock(mutablePos.immutable())
 	}
 
 	fun writeSectionBlock(
@@ -168,6 +176,11 @@ object WorldOps {
 				lightEngine.updateSectionStatus(SectionPos.of(chunk.pos, chunk.getSectionYFromSectionIndex(i)), nowEmpty)
 			}
 		}
+		// Raw section writes skip LevelChunk.setBlockState's sky-source update; without this the relight still
+		// starts sky light at the old surface and a fresh crater stays pitch black.
+		chunk.initializeLightSources()
+		// If the chunk unloads before the queued relight runs, this makes the next load relight it from scratch.
+		chunk.setLightCorrect(false)
 		chunk.markUnsaved()
 		ChunkRelightQueue.markDirty(level, chunk.pos.pack())
 	}
@@ -262,7 +275,7 @@ object WorldOps {
 		val current = chunk.getBlockState(pos)
 		if (current == state) return false
 		if (current.hasBlockEntity() && !state.`is`(current.block)) {
-			chunk.removeBlockEntity(pos)
+			removeBlockEntity(level, chunk, pos)
 		}
 		return level.setBlock(pos, state, flags)
 	}
@@ -288,7 +301,7 @@ object WorldOps {
 		if (!level.isInWorldBounds(pos)) return false
 		val current = chunk.getBlockState(pos)
 		if (current.hasBlockEntity() && !state.`is`(current.block)) {
-			chunk.removeBlockEntity(pos)
+			removeBlockEntity(level, chunk, pos)
 		}
 		return level.setBlock(pos, state, Block.UPDATE_ALL)
 	}

@@ -130,7 +130,7 @@ object TntCommand {
 		val level = source.level
 		val loc = hit.location
 		if (!level.worldBorder.isWithinBounds(BlockPos.containing(loc))) {
-			source.sendFailure(Component.literal("Aim at a block within 128 blocks."))
+			source.sendFailure(Component.literal("That spot is outside the world border."))
 			return 0
 		}
 		val radius = 4.0f * cbrt(n.toDouble()).toFloat()
