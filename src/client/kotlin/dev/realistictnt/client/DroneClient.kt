@@ -200,6 +200,23 @@ object DroneClient {
 		}
 	}
 
+	/** The pilot's radio in miniature: mode 2 sticks follow throttle/yaw (left) and pitch/roll (right). */
+	private fun radio(gui: GuiGraphicsExtractor, cx: Int, top: Int, ink: Int, bg: Int) {
+		val keys = maxOf(lastKeys, 0)
+		fun axis(pos: Int, neg: Int) = (if (keys and pos != 0) 1 else 0) - (if (keys and neg != 0) 1 else 0)
+		val turn = net.minecraft.util.Mth.wrapDegrees(yaw - smoothYaw)
+		val yawAxis = if (turn > 1f) 1 else if (turn < -1f) -1 else 0
+		gui.fill(cx - 26, top, cx + 26, top + 20, bg)
+		gui.fill(cx - 22, top - 6, cx - 21, top, ink)
+		gui.fill(cx + 21, top - 6, cx + 22, top, ink)
+		gui.fill(cx - 4, top + 3, cx + 4, top + 8, if (ticks % 20 < 10) UiPalette.CYAN else UiPalette.EDGE)
+		for ((gx, dx, dy) in listOf(Triple(cx - 15, yawAxis, -axis(DroneMath.UP, DroneMath.DOWN)),
+				Triple(cx + 15, axis(DroneMath.RIGHT, DroneMath.LEFT), -axis(DroneMath.FORWARD, DroneMath.BACK)))) {
+			gui.fill(gx - 7, top + 3, gx + 7, top + 17, UiPalette.EDGE)
+			gui.fill(gx - 1 + dx * 4, top + 9 + dy * 4, gx + 1 + dx * 4, top + 11 + dy * 4, ink)
+		}
+	}
+
 	@JvmStatic fun fov(): Float = BlastConfig.get().droneFov.toFloat()
 
 	@JvmStatic fun hud(gui: GuiGraphicsExtractor) {
@@ -264,6 +281,7 @@ object DroneClient {
 			gui.text(font, "V $vertical  ${d.seconds}s", w - m - 88, h - m - 26, ink, true)
 			gui.text(font, "W ${d.windSpeed} m/s", w - m - 74, m + 26, ink, true)
 		}
+		radio(gui, x, h - m - 54, ink, bg)
 		val currentPin = pin
 		val hint = if (currentPin != null && ticks < markedUntil) Component.translatable("realistic_tnt.drone.marked", currentPin.first, currentPin.second)
 			else if (cfg.droneHints && ticks / 90 % 2 == 1) Component.translatable("realistic_tnt.drone.extra_keys",
