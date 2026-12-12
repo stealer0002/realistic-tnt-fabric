@@ -25,14 +25,16 @@ object NuclearWinterMath {
 	 * slowly over the day and the speed breathes between [WIND_MIN_SPEED] and [WIND_MAX_SPEED]. Rain makes it
 	 * stronger and a thunderstorm stronger still.
 	 */
-	fun windAt(gameTicks: Double, rain: Float = 0.0f, thunder: Float = 0.0f): DoubleArray {
+	fun windAt(gameTicks: Double, rain: Float = 0.0f, thunder: Float = 0.0f, out: DoubleArray = DoubleArray(2)): DoubleArray {
 		val day = gameTicks / DAY_TICKS
 		val angle = 0.6 + 2.0 * PI * 0.37 * day + 1.1 * sin(2.0 * PI * day * 0.83 + 1.3) + 0.45 * sin(2.0 * PI * day * 3.1)
 		val breathe = 0.5 + 0.3 * sin(2.0 * PI * day * 1.7 + 0.4) + 0.2 * sin(2.0 * PI * day * 5.3 + 2.1)
 		val calm = WIND_MIN_SPEED + (WIND_MAX_SPEED - WIND_MIN_SPEED) * breathe.coerceIn(0.0, 1.0)
 		val storm = 1.0 + 0.6 * rain.coerceIn(0.0f, 1.0f) + 0.9 * thunder.coerceIn(0.0f, 1.0f)
 		val speed = calm * storm
-		return doubleArrayOf(cos(angle) * speed, sin(angle) * speed)
+		out[0] = cos(angle) * speed
+		out[1] = sin(angle) * speed
+		return out
 	}
 
 	const val WIND_MIN_SPEED: Double = 0.35

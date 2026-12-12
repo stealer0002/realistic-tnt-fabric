@@ -41,6 +41,10 @@ data class Tuning(
 	val tsunamiShader: Boolean = BlastConstants.DEFAULT_TSUNAMI_SHADER,
 	/** Plays the bomb's national anthem while the Tactical Remote menu is open. */
 	val anthem: Boolean = true,
+	val drones: Boolean = true,
+	val droneBattery: Int = 180,
+	val droneRange: Int = 96,
+	val droneNoise: Float = 0.5f,
 	val craterMaxRadius: Int = BlastConstants.DEFAULT_CRATER_MAX_RADIUS,
 	val destructionMaxRadius: Int = BlastConstants.DEFAULT_DESTRUCTION_MAX_RADIUS,
 	val visualMaxRadius: Int = BlastConstants.DEFAULT_VISUAL_MAX_RADIUS,
@@ -172,6 +176,12 @@ object BlastConfig {
 				Setting("TSUNAMI_FLOOD", d.tsunamiFlood, "coastal flooding"),
 				Setting("TSUNAMI_SHADER", d.tsunamiShader, "foamy crest shader on waves"),
 			),
+			"Drones" to listOf(
+				Setting("DRONES", d.drones, "enable drone placement and flight"),
+				Setting("DRONE_BATTERY_SECONDS", d.droneBattery, "dry flight time, 5 to 1800 seconds"),
+				Setting("DRONE_RANGE", d.droneRange, "radio range, 8 to 256 blocks"),
+				Setting("DRONE_NOISE", d.droneNoise, "camera interference, 0 to 1"),
+			),
 			"Bombs" to listOf(
 				Setting("ANTHEM", d.anthem, "national anthem while the Tactical Remote menu is open"),
 			),
@@ -280,6 +290,10 @@ object BlastConfig {
 		"TSUNAMI_SHADER" -> value.toBooleanStrictOrNull()?.let { config.copy(tsunamiShader = it) }
 		"SHOCK_SHADOW" -> value.toBooleanStrictOrNull()?.let { config.copy(shockShadow = it) }
 		"COLLAPSE" -> value.toBooleanStrictOrNull()?.let { config.copy(collapse = it) }
+		"DRONES" -> value.toBooleanStrictOrNull()?.let { config.copy(drones = it) }
+		"DRONE_BATTERY_SECONDS" -> value.toIntOrNull()?.takeIf { it in 5..1800 }?.let { config.copy(droneBattery = it) }
+		"DRONE_RANGE" -> value.toIntOrNull()?.takeIf { it in 8..256 }?.let { config.copy(droneRange = it) }
+		"DRONE_NOISE" -> value.toFloatOrNull()?.takeIf { it in 0f..1f }?.let { config.copy(droneNoise = it) }
 		"ANTHEM" -> value.toBooleanStrictOrNull()?.let { config.copy(anthem = it) }
 		"FALLOUT" -> value.toBooleanStrictOrNull()?.let { config.copy(fallout = it) }
 		"RADIATION_SICKNESS" -> value.toBooleanStrictOrNull()?.let { config.copy(radiationSickness = it) }

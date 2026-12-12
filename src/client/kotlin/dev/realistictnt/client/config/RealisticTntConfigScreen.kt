@@ -216,6 +216,14 @@ class RealisticTntConfigScreen(private val parent: Screen?) :
 				)
 			),
 			Section(
+				"realistic_tnt.config.section.drones", listOf(
+					Toggle("drones", { it.drones }, { t, v -> t.copy(drones = v) }),
+					Slider("drone_battery", 5.0, 1800.0, 1.0, { it.droneBattery.toDouble() }, { t, v -> t.copy(droneBattery = v.roundToInt()) }),
+					Slider("drone_range", 8.0, 256.0, 1.0, { it.droneRange.toDouble() }, { t, v -> t.copy(droneRange = v.roundToInt()) }),
+					Slider("drone_noise", 0.0, 1.0, 0.05, { it.droneNoise.toDouble() }, { t, v -> t.copy(droneNoise = v.toFloat()) }),
+				)
+			),
+			Section(
 				"realistic_tnt.config.section.limits", listOf(
 					Slider("crater_max_radius", 16.0, 512.0, 1.0, { it.craterMaxRadius.toDouble() }, { t, v -> t.copy(craterMaxRadius = v.roundToInt()) }),
 					Slider("destruction_max_radius", 64.0, 1024.0, 1.0, { it.destructionMaxRadius.toDouble() }, { t, v -> t.copy(destructionMaxRadius = v.roundToInt()) }),

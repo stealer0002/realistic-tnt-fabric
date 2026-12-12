@@ -1,0 +1,19 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "equipment",
+  "key": {
+    "C": "minecraft:copper_ingot",
+    "I": "minecraft:iron_ingot",
+    "R": "minecraft:redstone_torch",
+    "G": "minecraft:glass_pane"
+  },
+  "pattern": [
+    "R R",
+    "IGI",
+    " C "
+  ],
+  "result": {
+    "id": "realistic_tnt:drone_controller",
+    "count": 1
+  }
+}

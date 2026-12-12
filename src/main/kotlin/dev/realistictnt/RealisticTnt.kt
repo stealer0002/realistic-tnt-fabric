@@ -30,6 +30,7 @@ object RealisticTnt : ModInitializer {
 		ModSoundEvents.init()
 		RadiationEffects.init()
 		ModNetworking.init()
+		DroneNetworking.init()
 		FalloutNetworking.init()
 		LodMap.init()
 		FuseController.initTicketType()

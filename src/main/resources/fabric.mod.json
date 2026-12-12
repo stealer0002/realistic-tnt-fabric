@@ -4,12 +4,7 @@
 	"version": "${version}",
 	"name": "Realistic TNT",
 	"description": "Explosions with real craters, flying debris, shockwaves, remote detonator, and unlimited TNT mass scaling. Java Edition (Fabric) port of stealer0002/horizon-realistic-tnt.",
-	"authors": [
-		"stealer0002 (original mod and Java/Fabric port)"
-	],
-	"contributors": [
-		"Gemini 4 Neon via Antigravity (helped with the Java/Fabric port)"
-	],
+	"authors": ["stealer0002"],
 	"contact": {
 		"homepage": "https://www.curseforge.com/minecraft/mc-mods/realistic-tnt",
 		"sources": "https://github.com/stealer0002/realistic-tnt-fabric",

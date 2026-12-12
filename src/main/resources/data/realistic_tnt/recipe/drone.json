@@ -1,0 +1,19 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "equipment",
+  "key": {
+    "C": "minecraft:copper_ingot",
+    "I": "minecraft:iron_ingot",
+    "R": "minecraft:redstone",
+    "O": "minecraft:observer"
+  },
+  "pattern": [
+    "CIC",
+    "ROR",
+    "CIC"
+  ],
+  "result": {
+    "id": "realistic_tnt:drone",
+    "count": 1
+  }
+}

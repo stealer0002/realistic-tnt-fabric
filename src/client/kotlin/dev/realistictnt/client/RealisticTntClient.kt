@@ -89,6 +89,10 @@ object RealisticTntClient : ClientModInitializer {
 			FalloutAshParticle.Provider(sprites)
 		}
 
+		DroneClient.init(TACTICAL_CATEGORY)
+		EntityRendererRegistry.register(ModContent.DRONE_ENTITY, ::DroneRenderer)
+		ModelLayerRegistry.registerModelLayer(DroneRenderer.LAYER) { DroneRenderer.layer() }
+
 		tacticalMenuKey = KeyMappingHelper.registerKeyMapping(
 			KeyMapping(
 				"key.realistic_tnt.tactical_menu",
@@ -177,6 +181,11 @@ object RealisticTntClient : ClientModInitializer {
 			HoloPanelRenderer.onCollectSubmits(ctx)
 		}
 		ClientTickEvents.START_CLIENT_TICK.register { client ->
+			if (DroneClient.isActive()) {
+				while (tacticalMenuKey.consumeClick()) { /* don't open a panel from the drone */ }
+				DroneClient.tick(client)
+				return@register
+			}
 			HoloPanelController.onStartTick(client)
 			// While the cinematic camera runs, K (like sneak or a screen) leaves it instead of opening the notebook.
 			val keyLeftCinematic = CinematicClient.onStartTick(client) {
@@ -208,10 +217,12 @@ object RealisticTntClient : ClientModInitializer {
 			HoloPanelController.close()
 			ClientBlastManager.clear()
 			NuclearWinterClient.clear()
+			DroneClient.reset()
 			CinematicClient.end(false)
 			FalloutClient.clear()
 		}
 		ClientLevelEvents.AFTER_CLIENT_LEVEL_CHANGE.register { _, _ ->
+			DroneClient.reset()
 			CinematicClient.end(false)
 			HoloPanelController.close()
 			ClientBlastManager.clear()

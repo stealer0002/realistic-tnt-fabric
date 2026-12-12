@@ -1,6 +1,7 @@
 package dev.realistictnt.client.mixin;
 
 import dev.realistictnt.client.CinematicClient;
+import dev.realistictnt.client.DroneClient;
 import net.minecraft.client.player.ClientInput;
 import net.minecraft.client.player.KeyboardInput;
 import net.minecraft.world.entity.player.Input;
@@ -15,7 +16,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 public abstract class CinematicInputMixin {
 	@Inject(method = "tick", at = @At("TAIL"))
 	private void realisticTnt$freezeBody(CallbackInfo ci) {
-		if (!CinematicClient.isActive()) return;
+		if (!CinematicClient.isActive() && !DroneClient.isActive()) return;
 		ClientInput self = (ClientInput) (Object) this;
 		self.keyPresses = Input.EMPTY;
 		((ClientInputAccessor) self).realisticTnt$setMoveVector(Vec2.ZERO);

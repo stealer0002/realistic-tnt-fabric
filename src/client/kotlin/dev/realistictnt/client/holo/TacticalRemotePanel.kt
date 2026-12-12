@@ -5,6 +5,7 @@ import dev.realistictnt.FireTacticalStrikePayload
 import dev.realistictnt.client.FalloutMapClient
 import dev.realistictnt.core.FalloutMath
 import dev.realistictnt.PreloadTacticalTargetPayload
+import dev.realistictnt.client.DroneClient
 import dev.realistictnt.SaveTacticalRemotePayload
 import dev.realistictnt.TacticalRemoteItem
 import dev.realistictnt.core.BlastMath
@@ -172,8 +173,11 @@ class TacticalRemotePanel(
 		val snap = StrikeLog.of(targetKey).lastOrNull {
 			kotlin.math.abs(it.x + 0.5 - wx) <= snapBlocks && kotlin.math.abs(it.z + 0.5 - wz) <= snapBlocks
 		}
-		val bx = snap?.x ?: kotlin.math.floor(wx).toInt()
-		val bz = snap?.z ?: kotlin.math.floor(wz).toInt()
+		val pin = DroneClient.pin?.takeIf {
+			kotlin.math.abs(it.first + 0.5 - wx) <= snapBlocks && kotlin.math.abs(it.second + 0.5 - wz) <= snapBlocks
+		}
+		val bx = pin?.first ?: snap?.x ?: kotlin.math.floor(wx).toInt()
+		val bz = pin?.second ?: snap?.z ?: kotlin.math.floor(wz).toInt()
 		val player = Minecraft.getInstance().player
 		if (!mapped(bx, bz)) {
 			player?.sendOverlayMessage(Component.literal("Terrain not mapped yet: wait a moment for the map to load"))
@@ -346,7 +350,8 @@ class TacticalRemotePanel(
 		falloutLegend(ui)
 		if (showOverlay && t != null) ringLegend(ui, preview)
 		hoverReadout(ui, preview, px, pz)
-		ui.text(RX + RW / 2, y + 54, "Click: target · drag: pan · near X: re-target", HoloColors.DIM, HoloUi.Align.CENTER)
+		ui.text(RX + RW / 2, y + 54, if (DroneClient.pin == null) "Click: target · drag: pan · near X: re-target"
+			else Component.translatable("realistic_tnt.drone.legend").string, HoloColors.DIM, HoloUi.Align.CENTER)
 	}
 
 	/** Damage preview of the current bomb and power, from the same formulas as the blast. */

@@ -51,6 +51,7 @@ layout(std140) uniform ShockwaveUniforms {
     vec4 Blast1Drift;
     vec4 Blast2Drift;
     vec4 WinterParams;        // Claude M32: x = nuclear winter intensity (0..1), y = sunlight let through the soot, z = dry-lightning sky flash (0..1)
+    vec4 DroneParams;         // enabled, white-hot, signal, noise strength
 };
 
 layout(location = 0) in vec2 texCoord;
@@ -1184,6 +1185,40 @@ float tnt_order_key(int k, vec3 eye, vec2 hdir) {
     return dot(b.c.xz + 0.5 * b.drift, hdir);
 }
 
+// Operate on the composited frame, including shaderpack colours. No additional framebuffer or depth pass.
+float droneNoise(vec2 p) {
+    return fract(52.982 * fract(dot(p, vec2(0.06711056, 0.00583715))));
+}
+
+vec4 droneFeed(vec4 scene) {
+    if (DroneParams.x < 0.5) return scene;
+    vec2 pixel = floor(gl_FragCoord.xy);
+    float frame = CloudDrift.w;
+    float loss = 1.0 - DroneParams.z;
+    float strength = DroneParams.w;
+    vec3 rgb = scene.rgb;
+    if (loss > 0.0 && strength > 0.0) {
+        vec2 tile = floor(pixel / vec2(32.0, 12.0));
+        float burst = floor(frame / 5.0);
+        if (droneNoise(vec2(burst, 7.0)) < loss * 0.42 && droneNoise(tile + burst) < 0.32) {
+            vec2 offset = vec2((droneNoise(tile) - 0.5) * 60.0, 0.0);
+            vec2 uv = (tile * vec2(32.0, 12.0) + vec2(16.0, 6.0) + offset) / ResolutionAndConfig.xy;
+            rgb = mix(rgb, texture(InSampler, clamp(uv, 0.0, 1.0)).rgb, strength);
+        }
+    }
+    float luma = dot(rgb, vec3(0.2126, 0.7152, 0.0722));
+    // Stylized white-hot palette from warm and emissive pixels, never reveals obscured geometry.
+    if (DroneParams.y > 0.5) {
+        float heat = max(rgb.r - rgb.b, 0.0) + 0.55 * luma;
+        rgb = vec3(smoothstep(0.06, 0.82, heat));
+    } else {
+        rgb = mix(vec3(luma), rgb, 0.12);
+    }
+    float grain = droneNoise(pixel + vec2(frame, frame * 13.0)) - 0.5;
+    rgb += strength * (grain * (0.085 + loss * 0.74) - mod(pixel.y, 2.0) * 0.045);
+    return vec4(clamp(rgb, 0.0, 1.0), scene.a);
+}
+
 void main() {
     vec4 baseColor = texture(InSampler, texCoord);
     bool busy = false;
@@ -1196,7 +1231,7 @@ void main() {
     float hit = clamp(ImpactParams.x * ResolutionAndConfig.w, 0.0, 1.0);
     float winter = WinterParams.x;
     if (!busy && !anyTsunami && hit <= 0.001 && winter <= 0.001) {
-        fragColor = baseColor;
+        fragColor = droneFeed(baseColor);
         return;
     }
 
@@ -1477,5 +1512,5 @@ void main() {
     }
     // Last line of defence: a NaN here shows as black on many GPUs, so fall back to the untouched frame.
     if (any(isnan(colour)) || any(isinf(colour))) colour = baseColor.rgb;
-    fragColor = vec4(colour, 1.0);
+    fragColor = droneFeed(vec4(colour, 1.0));
 }

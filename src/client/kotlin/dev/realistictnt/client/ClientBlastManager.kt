@@ -502,8 +502,9 @@ object ClientBlastManager {
 		val level = client.level ?: return
 		val player = client.player ?: return
 		val dimension = level.dimension().identifier().toString()
-		// During a cinematic the viewer is the camera, not the body.
-		val playerPos = CinematicClient.viewerPos()?.let { doubleArrayOf(it.x, it.y, it.z) } ?: doubleArrayOf(player.x, player.y, player.z)
+		// Detached views follow the camera for shock arrival and audio.
+		val viewer = DroneClient.drone ?: player
+		val playerPos = CinematicClient.viewerPos()?.let { doubleArrayOf(it.x, it.y, it.z) } ?: doubleArrayOf(viewer.x, viewer.y, viewer.z)
 
 		val toRemove = mutableListOf<ClientBlast>()
 		for (b in blasts) {
@@ -612,7 +613,7 @@ object ClientBlastManager {
 		if (cues.isEmpty()) return
 		val player = client.player ?: return
 		val level = client.level ?: return
-		val ear = CinematicClient.viewerPos()?.let { Vec3(it.x, it.y, it.z) } ?: player.eyePosition
+		val ear = CinematicClient.viewerPos()?.let { Vec3(it.x, it.y, it.z) } ?: DroneClient.drone?.eyePosition ?: player.eyePosition
 		val source = Vec3(blast.center[0], blast.center[1], blast.center[2])
 		val delta = source.subtract(ear)
 		val direction = delta.normalize()

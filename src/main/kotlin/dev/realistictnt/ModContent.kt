@@ -49,6 +49,13 @@ object ModContent {
 		DetonatorItem(Item.Properties().setId(key).stacksTo(1))
 	}
 
+	val DRONE = registerItem("drone") { key -> DroneItem(Item.Properties().setId(key).stacksTo(1)) }
+	val DRONE_CONTROLLER = registerItem("drone_controller") { key -> Item(Item.Properties().setId(key).stacksTo(1)) }
+	val DRONE_ENTITY = registerEntityType("drone") { key ->
+		EntityType.Builder.of(::DroneEntity, MobCategory.MISC)
+			.sized(0.9f, 0.38f).clientTrackingRange(18).updateInterval(1).build(key)
+	}
+
 	val TACTICAL_REMOTE: Item = registerItem("tactical_remote") { key ->
 		TacticalRemoteItem(Item.Properties().setId(key).stacksTo(1))
 	}
@@ -311,6 +318,8 @@ object ModContent {
 				output.accept(Items.TNT)
 				output.accept(DETONATOR)
 				output.accept(TACTICAL_REMOTE)
+				output.accept(DRONE)
+				output.accept(DRONE_CONTROLLER)
 				output.accept(GEIGER_COUNTER)
 				output.accept(DOSIMETER)
 				output.accept(POTASSIUM_IODIDE)
