@@ -45,6 +45,8 @@ data class Tuning(
 	val droneBattery: Int = 180,
 	val droneRange: Int = 96,
 	val droneNoise: Float = 0.5f,
+	val kamikazeDrone: Boolean = false,
+	val dronePayloadTier: Int = 2,
 	val craterMaxRadius: Int = BlastConstants.DEFAULT_CRATER_MAX_RADIUS,
 	val destructionMaxRadius: Int = BlastConstants.DEFAULT_DESTRUCTION_MAX_RADIUS,
 	val visualMaxRadius: Int = BlastConstants.DEFAULT_VISUAL_MAX_RADIUS,
@@ -177,6 +179,8 @@ object BlastConfig {
 				Setting("TSUNAMI_SHADER", d.tsunamiShader, "foamy crest shader on waves"),
 			),
 			"Drones" to listOf(
+				Setting("KAMIKAZE_DRONE", d.kamikazeDrone, "enable kamikaze drones"),
+				Setting("DRONE_PAYLOAD_TIER", d.dronePayloadTier, "TNT multiplier: ${DroneMath.payloadTiers.joinToString()}"),
 				Setting("DRONES", d.drones, "enable drone placement and flight"),
 				Setting("DRONE_BATTERY_SECONDS", d.droneBattery, "dry flight time, 5 to 1800 seconds"),
 				Setting("DRONE_RANGE", d.droneRange, "radio range, 8 to 256 blocks"),
@@ -290,6 +294,8 @@ object BlastConfig {
 		"TSUNAMI_SHADER" -> value.toBooleanStrictOrNull()?.let { config.copy(tsunamiShader = it) }
 		"SHOCK_SHADOW" -> value.toBooleanStrictOrNull()?.let { config.copy(shockShadow = it) }
 		"COLLAPSE" -> value.toBooleanStrictOrNull()?.let { config.copy(collapse = it) }
+		"KAMIKAZE_DRONE" -> value.toBooleanStrictOrNull()?.let { config.copy(kamikazeDrone = it) }
+		"DRONE_PAYLOAD_TIER" -> value.toIntOrNull()?.takeIf { it in DroneMath.payloadTiers }?.let { config.copy(dronePayloadTier = it) }
 		"DRONES" -> value.toBooleanStrictOrNull()?.let { config.copy(drones = it) }
 		"DRONE_BATTERY_SECONDS" -> value.toIntOrNull()?.takeIf { it in 5..1800 }?.let { config.copy(droneBattery = it) }
 		"DRONE_RANGE" -> value.toIntOrNull()?.takeIf { it in 8..256 }?.let { config.copy(droneRange = it) }

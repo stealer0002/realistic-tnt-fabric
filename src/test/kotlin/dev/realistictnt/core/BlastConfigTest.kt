@@ -9,6 +9,19 @@ import kotlin.test.assertTrue
 
 class BlastConfigTest {
 	@Test
+	fun dronePayloadUsesOnlyRegisteredTiers() {
+		val defaults = BlastConfig.DEFAULTS
+		assertFalse(defaults.kamikazeDrone)
+		assertEquals(2, defaults.dronePayloadTier)
+		for (tier in DroneMath.payloadTiers) {
+			val tuning = BlastConfig.parse("KAMIKAZE_DRONE = true\nDRONE_PAYLOAD_TIER = $tier")
+			assertTrue(tuning.kamikazeDrone)
+			assertEquals(tier, tuning.dronePayloadTier)
+		}
+		assertEquals(defaults, BlastConfig.parse("KAMIKAZE_DRONE = invalid\nDRONE_PAYLOAD_TIER = 7"))
+	}
+
+	@Test
 	fun configAcceptsAllOverrides() {
 		val config = BlastConfig.parse(
 			"ESCAPE_SPEED = 20 # blocks/s\nMAX_FOLD = 900\nHOLD_CHUNKS = 8\n" +
@@ -129,7 +142,7 @@ class BlastConfigTest {
 		"CRATER_MAX_RADIUS", "DESTRUCTION_MAX_RADIUS", "VISUAL_MAX_RADIUS", "SHOCK_SHADOW", "COLLAPSE",
 		"CLOUD_LINGER_SECS", "NUCLEAR_WINTER", "WINTER_SOOT_BLOCKS", "THERMAL_PULSE_YIELD", "WINTER_HALF_LIFE_DAYS", "WINTER_FREEZE",
 		"FALLOUT", "RADIATION_SICKNESS", "REALISTIC_FIRE", "STRIKE_OPS_ONLY", "STRIKE_COOLDOWN_SECS",
-		"DRONES", "DRONE_BATTERY_SECONDS", "DRONE_RANGE", "DRONE_NOISE",
+		"KAMIKAZE_DRONE", "DRONE_PAYLOAD_TIER", "DRONES", "DRONE_BATTERY_SECONDS", "DRONE_RANGE", "DRONE_NOISE",
 	)
 
 	@Test

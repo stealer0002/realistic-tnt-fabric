@@ -14,6 +14,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 public abstract class CinematicMinecraftMixin {
 	@Inject(method = "startAttack", at = @At("HEAD"), cancellable = true)
 	private void realisticTnt$noAttack(CallbackInfoReturnable<Boolean> cir) {
+		if (DroneClient.isActive()) DroneClient.attack();
 		if (CinematicClient.isActive() || DroneClient.isActive()) cir.setReturnValue(false);
 	}
 

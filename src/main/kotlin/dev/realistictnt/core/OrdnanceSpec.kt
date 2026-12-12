@@ -579,6 +579,18 @@ object OrdnanceRegistry {
 				IngredientSpec("realistic_tnt:detonator", 1),
 			),
 		),
+		AssemblyRecipe(
+			id = "kamikaze_drone",
+			outputItemId = "realistic_tnt:kamikaze_drone",
+			titleKey = "item.realistic_tnt.kamikaze_drone",
+			summary = "FPV drone",
+			ingredients = listOf(
+				IngredientSpec("minecraft:iron_ingot", 4),
+				IngredientSpec("minecraft:observer", 1),
+				IngredientSpec("minecraft:redstone", 2),
+				IngredientSpec("realistic_tnt:tnt_x2", 1),
+			),
+		),
 	)
 
 	fun byId(id: String): OrdnanceEntry? = ALL.firstOrNull { it.id == id }

@@ -2,6 +2,7 @@ package dev.realistictnt.client.config
 
 import dev.realistictnt.RealisticTnt
 import dev.realistictnt.core.BlastConfig
+import dev.realistictnt.core.DroneMath.payloadTiers
 import dev.realistictnt.core.Tuning
 import net.fabricmc.loader.api.FabricLoader
 import net.minecraft.client.Minecraft
@@ -221,6 +222,11 @@ class RealisticTntConfigScreen(private val parent: Screen?) :
 					Slider("drone_battery", 5.0, 1800.0, 1.0, { it.droneBattery.toDouble() }, { t, v -> t.copy(droneBattery = v.roundToInt()) }),
 					Slider("drone_range", 8.0, 256.0, 1.0, { it.droneRange.toDouble() }, { t, v -> t.copy(droneRange = v.roundToInt()) }),
 					Slider("drone_noise", 0.0, 1.0, 0.05, { it.droneNoise.toDouble() }, { t, v -> t.copy(droneNoise = v.toFloat()) }),
+					Toggle("kamikaze_drone", { it.kamikazeDrone }, { t, v -> t.copy(kamikazeDrone = v) }),
+					Slider("drone_payload", 0.0, payloadTiers.lastIndex.toDouble(), 1.0,
+						{ payloadTiers.indexOf(it.dronePayloadTier).toDouble() },
+						{ t, v -> t.copy(dronePayloadTier = payloadTiers[v.roundToInt()]) },
+						{ "×${payloadTiers[it.roundToInt()]}" }),
 				)
 			),
 			Section(

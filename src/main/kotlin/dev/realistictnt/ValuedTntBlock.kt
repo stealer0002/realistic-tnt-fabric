@@ -30,11 +30,15 @@ class ValuedTntBlock(
 			pos.z + 0.5,
 			explosion.indirectSourceEntity
 		)
-		primed.blockState = defaultBlockState()
 		primed.fuse = PrimedTnt.getRandomShortFuse(primed.fuse, level.random)
-		primed.setAttached(ModAttachments.WORTH, worth)
 		// Set off by a blast: keeps vanilla's short random fuse and is not followed as a mass
 		// (Rust: tnt_primed is not raised for TNT set off by a blast).
-		FuseController.withFixedFuseSuppress { level.addFreshEntity(primed) }
+		spawnPrimed(level, primed)
+	}
+
+	internal fun spawnPrimed(level: ServerLevel, primed: PrimedTnt): Boolean {
+		primed.blockState = defaultBlockState()
+		primed.setAttached(ModAttachments.WORTH, worth)
+		return FuseController.withFixedFuseSuppress { level.addFreshEntity(primed) }
 	}
 }

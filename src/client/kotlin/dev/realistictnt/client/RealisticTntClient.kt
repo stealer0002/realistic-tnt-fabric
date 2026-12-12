@@ -195,7 +195,13 @@ object RealisticTntClient : ClientModInitializer {
 			}
 			while (!keyLeftCinematic && tacticalMenuKey.consumeClick()) {
 				if (client.gui.screen() == null) {
+					val before = HoloPanelController.current
 					HoloPanelController.toggleFromKey(client)
+					// Iris also defaults to K. Leave its shortcut alone unless we actually handled this click.
+					if (before !== HoloPanelController.current) {
+						val shaders = KeyMapping.get("iris.keybind.toggleShaders")
+						if (shaders != null && shaders.same(tacticalMenuKey)) shaders.consumeClick()
+					}
 				}
 			}
 		}

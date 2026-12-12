@@ -50,6 +50,7 @@ object ModContent {
 	}
 
 	val DRONE = registerItem("drone") { key -> DroneItem(Item.Properties().setId(key).stacksTo(1)) }
+	val KAMIKAZE_DRONE = registerItem("kamikaze_drone") { key -> DroneItem(Item.Properties().setId(key).stacksTo(1), true) }
 	val DRONE_CONTROLLER = registerItem("drone_controller") { key -> Item(Item.Properties().setId(key).stacksTo(1)) }
 	val DRONE_ENTITY = registerEntityType("drone") { key ->
 		EntityType.Builder.of(::DroneEntity, MobCategory.MISC)
@@ -319,6 +320,7 @@ object ModContent {
 				output.accept(DETONATOR)
 				output.accept(TACTICAL_REMOTE)
 				output.accept(DRONE)
+				output.accept(KAMIKAZE_DRONE)
 				output.accept(DRONE_CONTROLLER)
 				output.accept(GEIGER_COUNTER)
 				output.accept(DOSIMETER)

@@ -11,6 +11,8 @@ object DroneMath {
 	const val UP = 16
 	const val DOWN = 32
 	const val RELEASE = 64
+	const val ATTACK = 65
+	val payloadTiers = listOf(2, 10, 100, 1000, 10000, 100000, 1000000)
 
 	fun remaining(ticks: Int, rain: Boolean) = (ticks - if (rain) 2 else 1).coerceAtLeast(0)
 

@@ -27,9 +27,13 @@ object StrikeRules {
 		return Commands.hasPermission<net.minecraft.commands.CommandSourceStack>(Commands.LEVEL_GAMEMASTERS).test(player.createCommandSourceStack())
 	}
 
-	/** Checks the rules and tells the player why a strike is refused. Records the strike when it passes. */
+	/** Check at detonation too, in case the rules changed during flight. */
 	fun tryStrike(player: ServerPlayer): Boolean {
 		if (!player.level().gameRules.get(GameRules.TNT_EXPLODES)) return refuse(player, "TNT is disabled on this world (tntExplodes)")
+		return canLaunch(player)
+	}
+
+	fun canLaunch(player: ServerPlayer): Boolean {
 		if (!mayTarget(player)) return refuse(player, "Only operators can call strikes on this server")
 		if (isHost(player)) return true
 		val now = player.level().server.tickCount.toLong()

@@ -76,9 +76,17 @@ object DroneClient {
 
 	@JvmStatic fun isActive() = drone != null
 
+	@JvmStatic fun attack() {
+		val d = drone ?: return
+		if (d.kamikaze) ClientPlayNetworking.send(DroneInput(d.id, DroneMath.ATTACK, yaw))
+	}
+
 	@JvmStatic fun end(notify: Boolean) {
 		val entity = drone ?: return
 		drone = null
+		whiteHot = false
+		// A held flight or attack key must not carry over to the body on a sudden link loss.
+		KeyMapping.releaseAll()
 		if (notify && ClientPlayNetworking.canSend(DroneInput.TYPE)) {
 			ClientPlayNetworking.send(DroneInput(entity.id, DroneMath.RELEASE, yaw))
 		}
@@ -154,6 +162,7 @@ object DroneClient {
 		val sec = ticks / 20
 		val timestamp = (sec / 60).toString().padStart(2, '0') + ":" + (sec % 60).toString().padStart(2, '0')
 		gui.text(font, "REC $timestamp", 8, 6, if (ticks % 20 < 12) UiPalette.LETHAL else ink, true)
+		if (d.kamikaze) gui.text(font, Component.translatable("realistic_tnt.drone.armed"), 8, 25, UiPalette.LETHAL, true)
 		val heading = (yaw.roundToInt() + 540) % 360
 		val compass = "$heading°"
 		gui.text(font, compass, x - font.width(compass) / 2, 6, ink, true)

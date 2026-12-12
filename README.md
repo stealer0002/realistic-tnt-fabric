@@ -101,7 +101,9 @@ See [docs/README-0.1.4.md](docs/README-0.1.4.md) for the 0.1.4 release notes: or
 
 Place a Camera Drone on the ground. Right-click it with a Drone Controller to fly. Use WASD and the mouse, Space to climb and Shift to descend. Your body remains vulnerable. Press **H** for white-hot video, **M** to pin the drone's X/Z on the Tactical Notebook map, and **V** or **Esc** to return. Click the amber pin in the notebook to select it. The green square shows the drone.
 
-Wind pushes the drone and rain doubles battery use. Weak signal adds interference past 80% of radio range. Losing the link, a nearby shockwave or an empty battery brings the drone down. Sneak and right-click to recover it, then place it again to recharge. Flight stays inside simulated terrain. See [drone QA](docs/qa/drones.md) for multiplayer and shaderpack checks.
+Wind pushes the drone and rain doubles battery use. Weak signal adds interference past 80% of radio range. Losing the link, a nearby shockwave or an empty battery brings the drone down. The owner or an operator can sneak and right-click to recover a parked drone. The item retains its charge, even at zero. A fresh drone starts full. Flight stays inside simulated terrain. See [drone QA](docs/qa/drones.md) for multiplayer and shaderpack checks.
+
+Servers can enable the **FPV Kamikaze Drone** in the Drones section. Assemble it at the Bomb Assembly Table. It uses the same controller and camera. While piloted, the ARMED variant triggers its configured TNT tier on block or entity contact or an attack click. The server applies the Tactical Notebook’s strike permissions and cooldown. Disabling TNT makes it a dud. Returning to the pilot or losing the link disarms it.
 
 ## 🎯 Arsenal
 
@@ -223,6 +225,8 @@ Everything lives in `config/realistic_tnt.conf` as `KEY = value` lines. The file
 | `DRONE_BATTERY_SECONDS` | `180` | Flight time per fresh charge in dry weather |
 | `DRONE_RANGE` | `96` | Radio range in blocks from the pilot |
 | `DRONE_NOISE` | `0.5` | Local camera noise and glitches, from 0 to 1 |
+| `KAMIKAZE_DRONE` | `false` | Allow assembly, placement and piloting of the FPV variant |
+| `DRONE_PAYLOAD_TIER` | `2` | Existing TNT multiplier (2, 10, 100, 1000, 10000, 100000 or 1000000) |
 | `ANTHEM` | `true` | Plays the bomb's national anthem while the Tactical Notebook menu is open |
 | `DEFERRED_CHUNKS` | `true` | Finish craters in chunks that load later |
 | `HOLD_CHUNKS` | `16` | Max radius, in chunks, kept loaded around a lit blast |
