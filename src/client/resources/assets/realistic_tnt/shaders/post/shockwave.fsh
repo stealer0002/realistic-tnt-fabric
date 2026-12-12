@@ -1358,11 +1358,20 @@ void main() {
             span[k] = vec2(a0, a1);
         }
     }
+    // Blasts close enough for their dust, rings or clouds to meet form one group: drawn together, once, at the
+    // nearest of them, with no order between them (an order flips where both are equally far: a hard seam).
     bvec3 joint = bvec3(false);
+    bool cloudsMeet = false;
     for (int k = 0; k < 3; k++) {
         for (int j = 0; j < 3; j++) {
-            if (j != k && hit3[k] && hit3[j] && span[k].x < span[j].y && span[j].x < span[k].y) {
+            if (j == k || !tnt_live(k) || !tnt_live(j)) continue;
+            TntBlast bk = tnt_blast(k, eye);
+            TntBlast bj = tnt_blast(j, eye);
+            if (length(bk.c.xz - bj.c.xz) < 4.5 * (bk.s + bj.s)) {
                 joint[k] = true;
+            }
+            if (hit3[k] && hit3[j] && span[k].x < span[j].y && span[j].x < span[k].y) {
+                cloudsMeet = true;
             }
         }
     }
@@ -1422,8 +1431,18 @@ void main() {
                 frontKeep *= 1.0 - ring_near.a;
                 if (--jointLeft == 0) {
                     colour = colour * backKeep + backRgb * ((1.0 - backKeep) / max(backSum, 1.0e-4));
-                    vec4 cloud = tnt_march_joint(dir, blastLimit, eye, joint, jitter);
-                    colour = colour * (1.0 - cloud.a) + cloud.rgb;
+                    if (cloudsMeet) {
+                        vec4 cloud = tnt_march_joint(dir, blastLimit, eye, joint, jitter);
+                        colour = colour * (1.0 - cloud.a) + cloud.rgb;
+                    } else {
+                        for (int n = 0; n < 3; n++) {
+                            int m = (n == 0) ? s0 : ((n == 1) ? s1 : s2);
+                            if (joint[m] && hit3[m]) {
+                                vec4 cloud = tnt_march(dir, blastLimit, tnt_blast(m, eye), jitter);
+                                colour = colour * (1.0 - cloud.a) + cloud.rgb;
+                            }
+                        }
+                    }
                     colour = colour * frontKeep + frontRgb * ((1.0 - frontKeep) / max(frontSum, 1.0e-4));
                 }
             }
