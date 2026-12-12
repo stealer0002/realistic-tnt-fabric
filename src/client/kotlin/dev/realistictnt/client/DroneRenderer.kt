@@ -103,7 +103,7 @@ class DroneRenderer(context: EntityRendererProvider.Context) : EntityRenderer<Dr
 		poseStack.rotateDegrees(Axis.YP, -state.yaw)
 		poseStack.rotateDegrees(Axis.XP, state.tilt)
 		poseStack.rotateDegrees(Axis.ZP, state.bank)
-		val s = if (state.kind == DroneKind.MINI) 0.49f else 0.86f
+		val s = 0.86f
 		poseStack.scale(-s, -s, s)
 		val renderType = body.renderType(TEXTURE)
 		collector.submitModel(body, state, poseStack, renderType, state.lightCoords, OverlayTexture.NO_OVERLAY, state.outlineColor)
@@ -156,22 +156,12 @@ class DroneRenderer(context: EntityRendererProvider.Context) : EntityRenderer<Dr
 			for (k in DroneKind.entries) {
 				val extra = part(k.id)
 				when (k) {
-					DroneKind.CARTOGRAPHER -> extra.box(6,-2,-6.5,-2,4,0.2,4)
-					DroneKind.ENVIRONMENT -> {
-						for (i in -1..1) extra.box(0,-1.6,-6.5,i-0.25,3.2,0.2,0.5)
-						for (i in -1..1) extra.box(10,i-0.4,-5.6,3.12,0.8,1,0.3)
-						for (i in intArrayOf(-4,3)) extra.box(11,i,-5,-2,1,3,4)
-					}
 					DroneKind.CINEMA -> {
 						extra.box(12,-0.8,-6.45,-2.55,1.6,0.25,5.1)
 						for (i in intArrayOf(-5,3)) extra.box(8,i,-4.7,-2,2,2.6,4).box(12,i,-4.6,2,2,1,0.2)
 					}
-					DroneKind.RESCUE -> extra.box(13,-2,-6.5,-0.5,4,0.2,1).box(13,-0.5,-6.5,-2,1,0.2,4)
-					DroneKind.CARGO -> extra.box(14,-2.5,-2,-3,5,2,4).box(1,-0.5,-2.1,-3.1,1,2.1,4.2)
-					DroneKind.INDUSTRIAL -> extra.box(2,-2,-6.9,-2,4,0.6,4).box(11,-2,-4.7,-3.3,4,1,0.4)
-					DroneKind.RACING -> for (i in intArrayOf(-2,1)) extra.box(15,i,-7,-3,1,1,4)
 					DroneKind.FPV -> extra.box(11,-2,-6.5,-1,4,0.2,2)
-					else -> extra.box(1,-1,-6.5,-1,2,0.2,2)
+					DroneKind.SCOUT -> extra.box(1,-1,-6.5,-1,2,0.2,2)
 				}
 			}
 			for ((name, part) in parts) mesh.root.addOrReplaceChild(name, part.first, part.second)

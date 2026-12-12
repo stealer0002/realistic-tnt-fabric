@@ -3,7 +3,6 @@ package dev.realistictnt.client
 import com.mojang.blaze3d.platform.NativeImage
 import dev.realistictnt.DroneEntity
 import dev.realistictnt.RealisticTnt
-import dev.realistictnt.core.DroneKind
 import net.minecraft.client.Minecraft
 import net.minecraft.client.Screenshot
 import net.minecraft.client.renderer.texture.DynamicTexture
@@ -34,17 +33,14 @@ internal object DroneLog {
 		photos.clear()
 	}
 
-	fun trace(d: DroneEntity, ticks: Int, reading: String) {
-		if (ticks % (if (d.kind == DroneKind.CARTOGRAPHER) 5 else 20) == 0) {
+	fun trace(d: DroneEntity, ticks: Int) {
+		if (ticks % 20 == 0) {
 			val point = (d.blockX.toLong() shl 32) or (d.blockZ.toLong() and 0xffffffffL)
 			if (size == 0 || route[(cursor + route.lastIndex) % route.size] != point) {
 				route[cursor] = point
 				cursor = (cursor + 1) % route.size
 				if (size < route.size) size++
 			}
-		}
-		if (d.kind == DroneKind.ENVIRONMENT && ticks % 100 == 0) {
-			add(d.blockX, d.blockZ, if (d.fallout > 0) 0xFF694A else 0xADFF56, reading)
 		}
 	}
 

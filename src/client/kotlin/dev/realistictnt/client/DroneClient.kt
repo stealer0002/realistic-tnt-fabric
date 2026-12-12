@@ -24,7 +24,6 @@ object DroneClient {
 	private lateinit var exit: KeyMapping
 	private lateinit var thermal: KeyMapping
 	private lateinit var photo: KeyMapping
-	private lateinit var deliver: KeyMapping
 	private lateinit var share: KeyMapping
 	private lateinit var video: KeyMapping
 	var palette = 0
@@ -47,7 +46,6 @@ object DroneClient {
 	private var ticks = 0
 	private var markedUntil = 0
 	private var nextPhoto = 0
-	private var reading = ""
 	private var lastKeys = -1
 	private var lastYaw = 0f
 	private var lastPitch = 0f
@@ -63,7 +61,6 @@ object DroneClient {
 		thermal = key("thermal", InputConstants.KEY_H)
 		video = key("video", InputConstants.KEY_B)
 		mark = key("mark", InputConstants.KEY_M)
-		deliver = key("deliver", InputConstants.KEY_G)
 		share = key("share", InputConstants.KEY_J)
 		photo = key("photo", InputConstants.KEY_N)
 		ClientPlayNetworking.registerGlobalReceiver(DroneMark.TYPE) { mark, ctx ->
@@ -98,11 +95,10 @@ object DroneClient {
 		whiteHot = palette == 1
 		ticks = 0
 		nextPhoto = 0
-		reading = ""
 		markedUntil = 0
 		lastKeys = -1
 		signal = 1f
-		while (deliver.consumeClick() || photo.consumeClick() || share.consumeClick() || video.consumeClick() || exit.consumeClick() || thermal.consumeClick() || mark.consumeClick()) { /* stale clicks */ }
+		while (photo.consumeClick() || share.consumeClick() || video.consumeClick() || exit.consumeClick() || thermal.consumeClick() || mark.consumeClick()) { /* stale clicks */ }
 	}
 
 	@JvmStatic fun isActive() = drone != null
@@ -169,13 +165,11 @@ object DroneClient {
 			}
 		}
 		whiteHot = palette == 1
-		if (ticks % 10 == 1) reading = instrument(d)
-		DroneLog.trace(d, ticks, reading)
+		DroneLog.trace(d, ticks)
 		if (photo.consumeClick() && ticks >= nextPhoto) {
 			nextPhoto = ticks + 20
 			DroneLog.capture(mc, d)
 		}
-		if (deliver.consumeClick() && d.carrier) ClientPlayNetworking.send(DroneInput(d.id, DroneMath.DELIVER, yaw))
 		val sharing = share.consumeClick()
 		if (mark.consumeClick() || sharing) {
 			if (sharing) ClientPlayNetworking.send(DroneInput(d.id, DroneMath.SHARE, yaw))
@@ -206,37 +200,20 @@ object DroneClient {
 		}
 	}
 
-	private fun instrument(d: DroneEntity): String {
-		val world = d.level()
-		val pos = d.blockPosition()
-		return when (d.kind) {
-			DroneKind.ENVIRONMENT -> {
-				val temp = world.getBiome(pos).value().baseTemperature
-				val rate = dev.realistictnt.core.FalloutMath.formatRate(d.fallout.toDouble())
-				Component.translatable("realistic_tnt.drone.environment", rate, d.ash, temp).string
-			}
-			DroneKind.INDUSTRIAL -> {
-				val probe = pos.mutable()
-				for (i in 1..8) {
-					probe.move(net.minecraft.core.Direction.DOWN)
-					val state = world.getBlockState(probe)
-					if (!state.isAir) return Component.translatable("realistic_tnt.drone.inspect",
-						state.block.name, i, world.getBestOwnOrNeighbourSignal(probe)).string
-				}
-				"—"
-			}
-			DroneKind.RACING -> Component.translatable("realistic_tnt.drone.gate${d.gate}").string
-			DroneKind.CARGO, DroneKind.RESCUE -> {
-				val parcel = if (d.load.isEmpty) "—" else "${d.load.count} × ${d.load.hoverName.string}"
-				val hint = "${deliver.translatedKeyMessage.string} · $parcel"
-				if (d.kind == DroneKind.CARGO) return hint
-				val pilot = Minecraft.getInstance().player ?: return hint
-				val ally = world.players().filter { it !== pilot && it.isAlive && !it.isSpectator &&
-					pilot.isAlliedTo(it) && !it.isInvisibleTo(pilot) }.minByOrNull { it.distanceToSqr(d) } ?: return hint
-				"$hint · ${ally.scoreboardName}  ${ally.distanceTo(d).roundToInt()} m  X ${ally.blockX} Z ${ally.blockZ}"
-			}
-			DroneKind.CARTOGRAPHER -> "X ${d.blockX}   Y ${d.blockY}   Z ${d.blockZ}"
-			else -> ""
+	/** The pilot's radio in miniature: mode 2 sticks follow throttle/yaw (left) and pitch/roll (right). */
+	private fun radio(gui: GuiGraphicsExtractor, cx: Int, top: Int, ink: Int, bg: Int) {
+		val keys = maxOf(lastKeys, 0)
+		fun axis(pos: Int, neg: Int) = (if (keys and pos != 0) 1 else 0) - (if (keys and neg != 0) 1 else 0)
+		val turn = net.minecraft.util.Mth.wrapDegrees(yaw - smoothYaw)
+		val yawAxis = if (turn > 1f) 1 else if (turn < -1f) -1 else 0
+		gui.fill(cx - 26, top, cx + 26, top + 20, bg)
+		gui.fill(cx - 22, top - 6, cx - 21, top, ink)
+		gui.fill(cx + 21, top - 6, cx + 22, top, ink)
+		gui.fill(cx - 4, top + 3, cx + 4, top + 8, if (ticks % 20 < 10) UiPalette.CYAN else UiPalette.EDGE)
+		for ((gx, dx, dy) in listOf(Triple(cx - 15, yawAxis, -axis(DroneMath.UP, DroneMath.DOWN)),
+				Triple(cx + 15, axis(DroneMath.RIGHT, DroneMath.LEFT), -axis(DroneMath.FORWARD, DroneMath.BACK)))) {
+			gui.fill(gx - 7, top + 3, gx + 7, top + 17, UiPalette.EDGE)
+			gui.fill(gx - 1 + dx * 4, top + 9 + dy * 4, gx + 1 + dx * 4, top + 11 + dy * 4, ink)
 		}
 	}
 
@@ -298,14 +275,13 @@ object DroneClient {
 		if (d.kamikaze) gui.text(font, Component.translatable("realistic_tnt.drone.armed"), m + 6, m + 38, UiPalette.LETHAL, true)
 		if (low) gui.text(font, Component.translatable("realistic_tnt.drone.low"), w - m - 96, m + 38, UiPalette.CAUTION, true)
 		if (cfg.droneTelemetry) {
-			if (reading.isNotEmpty()) gui.text(font, font.plainSubstrByWidth(reading, w - 2 * m - 12),
-				m + 6, h - m - 45, UiPalette.CYAN, true)
 			val data = Component.translatable("realistic_tnt.drone.data", d.blockY, speed.roundToInt(), distance.roundToInt())
 			gui.text(font, data, m + 6, h - m - 26, ink, true)
 			val vertical = ((d.y - d.yo) * 20).roundToInt()
 			gui.text(font, "V $vertical  ${d.seconds}s", w - m - 88, h - m - 26, ink, true)
 			gui.text(font, "W ${d.windSpeed} m/s", w - m - 74, m + 26, ink, true)
 		}
+		radio(gui, x, h - m - 54, ink, bg)
 		val currentPin = pin
 		val hint = if (currentPin != null && ticks < markedUntil) Component.translatable("realistic_tnt.drone.marked", currentPin.first, currentPin.second)
 			else if (cfg.droneHints && ticks / 90 % 2 == 1) Component.translatable("realistic_tnt.drone.extra_keys",

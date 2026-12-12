@@ -9,19 +9,16 @@ import kotlin.test.assertTrue
 
 class DroneMathTest {
 	@Test
-	fun circuitRequiresOrderAndReturnToOriginalGold() {
-		val race = DroneCircuit()
-		assertEquals(0, race.cross(2, 3, 10))
-		race.cross(1, 1, 12)
-		race.cross(3, 5, 17)
-		assertEquals(1, race.stage)
-		race.cross(2, 3, 22)
-		race.cross(3, 5, 24)
-		assertEquals(0, race.cross(1, 2, 40))
-		assertEquals(40, race.cross(1, 1, 52))
-		assertEquals(1, race.stage)
-		race.reset()
-		assertEquals(0, race.stage)
+	fun thrustLimitsAccelerationAndWallsAbsorbTheHit() {
+		val v = DoubleArray(3)
+		val target = doubleArrayOf(0.4, 0.0, 0.0)
+		DroneMath.steer(v, target, 1.0, DroneMath.THRUST)
+		assertEquals(DroneMath.THRUST, v[0], 1e-9)
+		repeat(60) { DroneMath.steer(v, target, 0.5, DroneMath.THRUST) }
+		assertEquals(0.4, v[0], 1e-6)
+		// Blocked axis bounces back a little; a free axis keeps its speed.
+		assertEquals(-0.12, DroneMath.rebound(0.4, 0.0, 0.3), 1e-9)
+		assertEquals(0.2, DroneMath.rebound(0.2, 0.2, 0.3), 1e-9)
 	}
 
 	@Test

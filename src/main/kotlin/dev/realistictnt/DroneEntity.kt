@@ -2,8 +2,6 @@ package dev.realistictnt
 
 import dev.realistictnt.core.BlastConfig
 import dev.realistictnt.core.DroneKind
-import dev.realistictnt.core.DroneCircuit
-import net.minecraft.world.level.block.Blocks
 import dev.realistictnt.core.DroneMath
 import dev.realistictnt.core.NuclearWinterMath
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking
@@ -77,17 +75,13 @@ class DroneEntity(type: EntityType<DroneEntity>, level: Level) : Entity(type, le
 	private var keys = 0
 	private var lastInput = 0
 	private var nextShare = 0
-	private var cargo = ItemStack.EMPTY
-	private val circuit = DroneCircuit()
-	val carrier get() = kind == DroneKind.CARGO || kind == DroneKind.RESCUE
-	val load get() = entityData.get(LOAD)
-	val gate get() = entityData.get(GATE)
 	private var refresh = true
 	private var touching = false
 	private val wind = DoubleArray(2)
 	private val next = BlockPos.MutableBlockPos()
-	private var motion = Vec3.ZERO
-	private var desired = Vec3.ZERO
+	// Server-side velocity (blocks/tick) and the velocity wind plus sticks ask for. Reused, never reallocated.
+	private val velocity = DoubleArray(3)
+	private val target = DoubleArray(3)
 
 	val kind get() = DroneKind.entries[entityData.get(KIND)]
 	val kamikaze get() = kind == DroneKind.FPV
@@ -112,18 +106,12 @@ class DroneEntity(type: EntityType<DroneEntity>, level: Level) : Entity(type, le
 		restoreBattery(data.getIntOr("capacity", capacity), data.getIntOr("charge", capacity))
 	}
 
-	val fallout get() = entityData.get(RATE)
-	val ash get() = entityData.get(ASH)
 	val seconds get() = entityData.get(SECONDS)
 	val windSpeed get() = entityData.get(WIND)
 	val battery: Int get() = entityData.get(BATTERY)
 	val flying: Boolean get() = entityData.get(FLYING)
 
 	override fun defineSynchedData(builder: SynchedEntityData.Builder) {
-		builder.define(LOAD, ItemStack.EMPTY)
-		builder.define(GATE, 0)
-		builder.define(RATE, 0f)
-		builder.define(ASH, 0)
 		builder.define(SECONDS, 0)
 		builder.define(WIND, 0)
 		builder.define(KIND, 0)
@@ -132,14 +120,6 @@ class DroneEntity(type: EntityType<DroneEntity>, level: Level) : Entity(type, le
 		builder.define(CHARGING, false)
 		builder.define(BATTERY, 100)
 		builder.define(FLYING, false)
-	}
-
-	override fun getDimensions(pose: net.minecraft.world.entity.Pose) =
-		if (kind == DroneKind.MINI) MINI_SIZE else super.getDimensions(pose)
-
-	override fun onSyncedDataUpdated(key: net.minecraft.network.syncher.EntityDataAccessor<*>) {
-		super.onSyncedDataUpdated(key)
-		if (key == KIND) refreshDimensions()
 	}
 
 	override fun createInterpolationHandler() = LinearInterpolationHandler.create(this, 2)
@@ -151,30 +131,15 @@ class DroneEntity(type: EntityType<DroneEntity>, level: Level) : Entity(type, le
 		val pickup = player.isShiftKeyDown
 		val held = player.getItemInHand(hand)
 		val service = held.`is`(ModContent.DRONE_BATTERY) || held.`is`(Items.IRON_INGOT) || held.has(DataComponents.DYE)
-		val transfer = carrier && !service && !held.`is`(ModContent.DRONE_CONTROLLER)
-		if (!pickup && !service && !transfer && !held.`is`(ModContent.DRONE_CONTROLLER)) return InteractionResult.PASS
+		if (!pickup && !service && !held.`is`(ModContent.DRONE_CONTROLLER)) return InteractionResult.PASS
 		if (player !is ServerPlayer) return InteractionResult.SUCCESS
 		if (isRemoved || player.isSpectator || pilot != null || player in DroneNetworking.flights) {
 			return InteractionResult.FAIL
 		}
-		if (pickup || service || transfer) {
+		if (pickup || service) {
 			if (player.uuid != owner && !player.level().server.playerList.isOp(player.nameAndId())) {
 				player.sendOverlayMessage(Component.translatable("realistic_tnt.drone.owner"))
 				return InteractionResult.FAIL
-			}
-			if (pickup && !cargo.isEmpty) {
-				player.inventory.placeItemBackInInventory(cargo, net.minecraft.util.Prediction.SERVER_ONLY)
-				setCargo(ItemStack.EMPTY)
-			}
-			if (!pickup && transfer) {
-				if (held.isEmpty && !cargo.isEmpty) {
-					player.setItemInHand(hand, cargo)
-					setCargo(ItemStack.EMPTY)
-				} else if (cargo.isEmpty && !held.isEmpty) {
-					setCargo(held.copyAndClear())
-					player.inventory.setChanged()
-				} else return InteractionResult.FAIL
-				return InteractionResult.SUCCESS
 			}
 			if (!pickup) {
 				when {
@@ -209,8 +174,7 @@ class DroneEntity(type: EntityType<DroneEntity>, level: Level) : Entity(type, le
 		}
 
 		val config = BlastConfig.get()
-		if ((!cargo.isEmpty && player.uuid != owner && !player.level().server.playerList.isOp(player.nameAndId())) ||
-			(config.droneAccess != 0 && !authorized(player))) {
+		if (config.droneAccess != 0 && !authorized(player)) {
 			player.sendOverlayMessage(Component.translatable("realistic_tnt.drone.locked"))
 			return InteractionResult.FAIL
 		}
@@ -228,14 +192,10 @@ class DroneEntity(type: EntityType<DroneEntity>, level: Level) : Entity(type, le
 		if (player.isPassenger || !ServerPlayNetworking.canSend(player, DroneLink.TYPE)) return InteractionResult.FAIL
 		entityData.set(CHARGING, false)
 		pilot = player
-		circuit.reset()
-		entityData.set(GATE, 0)
 		DroneNetworking.flights[player] = this
 		radioRange = config.droneRange
 		lastInput = tickCount
 		keys = 0
-		motion = Vec3.ZERO
-		desired = Vec3.ZERO
 		touching = false
 		attack = false
 		refresh = true
@@ -252,17 +212,8 @@ class DroneEntity(type: EntityType<DroneEntity>, level: Level) : Entity(type, le
 	}
 
 	internal fun control(input: DroneInput) {
-		if (input.id != id || input.keys !in 0..DroneMath.DELIVER || !input.yaw.isFinite() || !input.pitch.isFinite()) return
+		if (input.id != id || input.keys !in 0..DroneMath.SHARE || !input.yaw.isFinite() || !input.pitch.isFinite()) return
 		if (input.keys == DroneMath.RELEASE) return land()
-		if (input.keys == DroneMath.DELIVER) {
-			val player = pilot ?: return
-			val world = level() as? ServerLevel ?: return
-			if (!carrier || cargo.isEmpty || player.level() !== world || !player.isAlive || !BlastConfig.get().drones ||
-				!player.isHolding(ModContent.DRONE_CONTROLLER) || !DroneMath.inRange(distanceToSqr(player), radioRange)) return
-			val parcel = net.minecraft.world.entity.item.ItemEntity(world, x, y, z, cargo.copy())
-			if (world.addFreshEntity(parcel)) setCargo(ItemStack.EMPTY)
-			return
-		}
 		if (input.keys == DroneMath.SHARE) {
 			val player = pilot ?: return
 			if (tickCount < nextShare || !BlastConfig.get().droneSharing || player.team == null ||
@@ -322,13 +273,6 @@ class DroneEntity(type: EntityType<DroneEntity>, level: Level) : Entity(type, le
 					keys = 0
 					refresh = true
 				}
-				if (kind == DroneKind.ENVIRONMENT && tickCount % 20 == 0) {
-					val rate = if (BlastConfig.get().fallout)
-						FalloutData.get(world).field.rateAt(x, z, world.gameTime).toFloat() else 0f
-					if (rate != fallout) entityData.set(RATE, rate)
-					val winter = (NuclearWinter.intensity(world) * 100).toInt()
-					if (winter != ash) entityData.set(ASH, winter)
-				}
 				val drain = if (world.isRainingAt(blockPosition())) BlastConfig.get().droneRain else 1
 				charge = DroneMath.remaining(charge, true, drain)
 				val left = (charge + drain * 20 - 1) / (drain * 20)
@@ -338,7 +282,12 @@ class DroneEntity(type: EntityType<DroneEntity>, level: Level) : Entity(type, le
 			}
 		}
 		if (isRemoved || pilot != null) return
-		if (!onGround() || tickCount % 10 == 0) move(MoverType.SELF, DESCENT)
+		// Unpowered or auto-landing: keep the momentum, ease into a steady descent, stop on the ground.
+		if (!onGround() || tickCount % 10 == 0) {
+			DroneMath.steer(velocity, DESCENT, 0.12, 0.08)
+			glide(DESCENT_BOUNCE)
+			if (onGround()) velocity.fill(0.0)
+		}
 		if (tickCount % 20 == 0) {
 			next.set(x, y - 0.01, z)
 			val docked = onGround() && charge < capacity && world.getBlockState(next).`is`(ModContent.DRONE_STATION)
@@ -352,39 +301,32 @@ class DroneEntity(type: EntityType<DroneEntity>, level: Level) : Entity(type, le
 
 	private fun fly(world: ServerLevel, player: ServerPlayer) {
 		if (attack) return detonate(world, player)
-		// Reuse the immutable Minecraft motion vector until the controls or wind sample change.
+		val cfg = BlastConfig.get()
 		if (refresh || tickCount % 10 == 0) {
 			refresh = false
 			NuclearWinterMath.windAt(world.gameTime.toDouble(), world.getRainLevel(1f), world.getThunderLevel(1f), wind)
-			val strength = BlastConfig.get().droneWind / 100.0
+			val strength = cfg.droneWind / 100.0
 			wind[0] *= strength
 			wind[1] *= strength
 			val windRate = (kotlin.math.hypot(wind[0], wind[1]) + 0.5).toInt()
 			if (windRate != windSpeed) entityData.set(WIND, windRate)
-			val speed = kind.speed * BlastConfig.get().droneSpeed / 100.0
+			val speed = kind.speed * cfg.droneSpeed / 100.0
 			DroneMath.velocity(keys, yRot, wind, speed)
-			desired = Vec3(wind[0], DroneMath.vertical(keys) * speed, wind[1])
+			target[0] = wind[0]
+			target[1] = DroneMath.vertical(keys) * speed
+			target[2] = wind[1]
 		}
-		if (motion !== desired && (tickCount % 2 == 0 || motion == Vec3.ZERO)) {
-			val cfg = BlastConfig.get()
-			val response = if (keys == 0) 100 - cfg.droneInertia else cfg.droneAccel
-			motion = if (motion.distanceToSqr(desired) < .0001 || response == 100) desired
-				else motion.lerp(desired, response / 100.0)
-		}
-		next.set(x + motion.x, y + motion.y, z + motion.z)
+		// Sticks set a target velocity; the motors chase it with limited thrust, so the drone builds up speed
+		// and coasts to a stop according to the inertia setting.
+		val response = (if (keys == 0) 100 - cfg.droneInertia else cfg.droneAccel) / 100.0
+		DroneMath.steer(velocity, target, response, DroneMath.THRUST * kind.agility)
+		next.set(x + velocity[0], y + velocity[1], z + velocity[2])
 		if (!world.isInWorldBounds(next) || !world.worldBorder.isWithinBounds(next) ||
 			!world.isPositionEntityTicking(next)) return land()
-		move(MoverType.SELF, motion)
+		val impact = glide(FLIGHT_BOUNCE)
 		if (!DroneMath.inRange(distanceToSqr(player), radioRange)) return land()
-		if (kind == DroneKind.RACING) {
-			if (BlastConfig.get().droneRaces) race(world, player)
-			else if (gate != -1) {
-				circuit.reset()
-				entityData.set(GATE, -1)
-			}
-		}
 		val collision = horizontalCollision || verticalCollision
-		if (!kamikaze && BlastConfig.get().droneDamage && collision && !touching && motion.lengthSqr() > 0.09) {
+		if (!kamikaze && BlastConfig.get().droneDamage && collision && !touching && impact > 0.3) {
 			entityData.set(WEAR, minOf(100, wear + 10))
 			if (wear >= 100) return land()
 		}
@@ -393,7 +335,8 @@ class DroneEntity(type: EntityType<DroneEntity>, level: Level) : Entity(type, le
 			world.getEntities(ALL_ENTITIES, boundingBox, contact, contacts, 1)
 			val hit = contacts.isNotEmpty()
 			contacts.clear()
-			if (horizontalCollision || verticalCollision || hit) detonate(world, player)
+			// Impact fuse: a real hit or a body, not a gentle touchdown.
+			if (impact > 0.08 || hit) detonate(world, player)
 		}
 	}
 
@@ -409,33 +352,25 @@ class DroneEntity(type: EntityType<DroneEntity>, level: Level) : Entity(type, le
 		if (block.spawnPrimed(world, primed)) StrikeRules.noteStrike(player)
 	}
 
-	private fun setCargo(stack: ItemStack) {
-		cargo = stack
-		// Other clients only need the base item and count, never nested inventory components.
-		entityData.set(LOAD, if (stack.isEmpty) ItemStack.EMPTY else ItemStack(stack.item, stack.count))
-	}
-
-	private fun race(world: ServerLevel, player: ServerPlayer) {
-		next.set(blockX, blockY - 1, blockZ)
-		for (i in 1..3) {
-			val state = world.getBlockState(next)
-			if (!state.isAir) {
-				val checkpoint = when {
-					state.`is`(Blocks.GOLD_BLOCK) -> 1
-					state.`is`(Blocks.EMERALD_BLOCK) -> 2
-					state.`is`(Blocks.DIAMOND_BLOCK) -> 3
-					else -> return
-				}
-				val elapsed = circuit.cross(checkpoint, next.asLong(), world.gameTime)
-				if (gate != circuit.stage) entityData.set(GATE, circuit.stage)
-				if (elapsed > 0) {
-					val result = Component.translatable("realistic_tnt.drone.lap", player.name, elapsed / 20.0)
-					for (other in world.players()) if (other.distanceToSqr(this) <= 128 * 128) other.sendSystemMessage(result)
-				}
-				return
-			}
-			next.move(Direction.DOWN)
-		}
+	/**
+	 * Moves by [velocity] and keeps only what the world allowed, with a small rebound off whatever stopped it.
+	 * Returns the speed lost in the hit (blocks/tick), zero when nothing was hit.
+	 */
+	private fun glide(restitution: Double): Double {
+		val x0 = x
+		val y0 = y
+		val z0 = z
+		move(MoverType.SELF, Vec3(velocity[0], velocity[1], velocity[2]))
+		if (!horizontalCollision && !verticalCollision) return 0.0
+		val mx = x - x0
+		val my = y - y0
+		val mz = z - z0
+		val lost = kotlin.math.sqrt((velocity[0] - mx).let { it * it } + (velocity[1] - my).let { it * it } + (velocity[2] - mz).let { it * it })
+		velocity[0] = DroneMath.rebound(velocity[0], mx, restitution)
+		// Floors and ceilings absorb the hit: no pogo on landing.
+		velocity[1] = if (verticalCollision) 0.0 else velocity[1]
+		velocity[2] = DroneMath.rebound(velocity[2], mz, restitution)
+		return lost
 	}
 
 	private fun updateBattery() {
@@ -446,7 +381,6 @@ class DroneEntity(type: EntityType<DroneEntity>, level: Level) : Entity(type, le
 	override fun addAdditionalSaveData(output: ValueOutput) {
 		owner?.let { output.store("owner", UUIDUtil.CODEC, it) }
 		output.putString("model", kind.id)
-		if (!cargo.isEmpty) output.store("cargo", ItemStack.CODEC, cargo)
 		output.putInt("paint", paint)
 		output.putInt("wear", wear)
 		output.putInt("charge", charge)
@@ -457,7 +391,6 @@ class DroneEntity(type: EntityType<DroneEntity>, level: Level) : Entity(type, le
 		owner = input.read("owner", UUIDUtil.CODEC).orElse(null)
 		val legacy = if (input.getBooleanOr("kamikaze", false)) DroneKind.FPV else DroneKind.SCOUT
 		entityData.set(KIND, DroneKind.fromId(input.getStringOr("model", legacy.id)).ordinal)
-		if (carrier) setCargo(input.read("cargo", ItemStack.CODEC).orElse(ItemStack.EMPTY))
 		entityData.set(PAINT, input.getIntOr("paint", 0))
 		entityData.set(WEAR, input.getIntOr("wear", 0).coerceIn(0, 100))
 		restoreBattery(input.getIntOr("capacity", capacity), input.getIntOr("charge", capacity))
@@ -471,11 +404,6 @@ class DroneEntity(type: EntityType<DroneEntity>, level: Level) : Entity(type, le
 
 	companion object {
 		private val ALL_ENTITIES = EntityTypeTest.forClass<Entity, Entity>(Entity::class.java)
-		private val MINI_SIZE = net.minecraft.world.entity.EntityDimensions.scalable(0.54f, 0.26f)
-		private val LOAD = SynchedEntityData.defineId(DroneEntity::class.java, EntityDataSerializers.ITEM_STACK)
-		private val GATE = SynchedEntityData.defineId(DroneEntity::class.java, EntityDataSerializers.INT)
-		private val RATE = SynchedEntityData.defineId(DroneEntity::class.java, EntityDataSerializers.FLOAT)
-		private val ASH = SynchedEntityData.defineId(DroneEntity::class.java, EntityDataSerializers.INT)
 		private val SECONDS = SynchedEntityData.defineId(DroneEntity::class.java, EntityDataSerializers.INT)
 		private val WIND = SynchedEntityData.defineId(DroneEntity::class.java, EntityDataSerializers.INT)
 		private val KIND = SynchedEntityData.defineId(DroneEntity::class.java, EntityDataSerializers.INT)
@@ -484,6 +412,8 @@ class DroneEntity(type: EntityType<DroneEntity>, level: Level) : Entity(type, le
 		private val CHARGING = SynchedEntityData.defineId(DroneEntity::class.java, EntityDataSerializers.BOOLEAN)
 		private val BATTERY = SynchedEntityData.defineId(DroneEntity::class.java, EntityDataSerializers.INT)
 		private val FLYING = SynchedEntityData.defineId(DroneEntity::class.java, EntityDataSerializers.BOOLEAN)
-		private val DESCENT = Vec3(0.0, -0.32, 0.0)
+		private val DESCENT = doubleArrayOf(0.0, -0.32, 0.0)
+		private const val FLIGHT_BOUNCE = 0.3
+		private const val DESCENT_BOUNCE = 0.15
 	}
 }

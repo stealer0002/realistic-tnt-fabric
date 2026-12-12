@@ -99,7 +99,7 @@ See [docs/README-0.1.4.md](docs/README-0.1.4.md) for the 0.1.4 release notes: or
 
 ## Camera drone
 
-See the [drone field guide](docs/drones.md) for the eight additional models, charging station, flight modes, team marks, photo gallery, delivery and racing.
+See the [drone field guide](docs/drones.md) for the cinema and kamikaze models, charging station, flight modes, team marks and photo gallery.
 
 Place a Camera Drone on the ground. Right-click it with a Drone Controller to fly. Use WASD and the mouse, Space to climb and Shift to descend. Your body remains vulnerable. Press **H** for white-hot video, **M** to pin the drone's X/Z on the Tactical Notebook map, and **V** or **Esc** to return. Click the amber pin in the notebook to select it. The green square shows the drone.
 
