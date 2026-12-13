@@ -5,9 +5,9 @@ import dev.realistictnt.core.PuffKind
 import dev.realistictnt.core.UnderwaterBlastMath
 import net.minecraft.core.BlockPos
 import net.minecraft.server.level.ServerLevel
-import net.minecraft.tags.FluidTags
 import net.minecraft.world.level.block.Blocks
 import net.minecraft.world.level.chunk.LevelChunk
+import net.minecraft.world.level.material.Fluids
 import kotlin.math.floor
 
 /** Visual-only rising bubble and surface plume for blasts inside deep water columns. */
@@ -32,7 +32,7 @@ object UnderwaterBlastEffects {
 		val y = floor(blast.center[1]).toInt()
 		val z = floor(blast.center[2]).toInt()
 		val start = WorldOps.blockState(level, x, y, z) ?: return
-		if (!start.fluidState.`is`(FluidTags.WATER)) return
+		if (!start.fluidState.`is`(Fluids.WATER)) return
 
 		var waterDepth = 0
 		var topWaterY = y
@@ -40,7 +40,7 @@ object UnderwaterBlastEffects {
 		val scanEnd = y + MAX_WATER_SCAN
 		for (scanY in y..scanEnd) {
 			val state = WorldOps.blockState(level, x, scanY, z) ?: return
-			if (!state.fluidState.`is`(FluidTags.WATER)) {
+			if (!state.fluidState.`is`(Fluids.WATER)) {
 				reachedWaterSurface = true
 				break
 			}
