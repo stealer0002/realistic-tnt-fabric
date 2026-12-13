@@ -85,4 +85,43 @@ public class SystemsTest implements FabricGameTest {
         for (var p : pool) level.setBlock(p, Blocks.AIR.defaultBlockState(), 18);
         helper.runAfterDelay(3, helper::succeed);
     }
+
+    @GameTest(template = EMPTY_STRUCTURE, timeoutTicks = 160)
+    public void valuedTnt(GameTestHelper helper) {
+        var level = helper.getLevel();
+        var pos = helper.absolutePos(new BlockPos(2, 2, 2)).above(240);
+        var block = ModContent.INSTANCE.getVALUED_BLOCKS().get(0);
+        level.setBlock(pos, block.defaultBlockState(), 2);
+        net.minecraft.world.level.block.TntBlock.explode(level, pos);
+        level.removeBlock(pos, false);
+        var primed = level.getEntitiesOfClass(net.minecraft.world.entity.item.PrimedTnt.class,
+            new net.minecraft.world.phys.AABB(pos).inflate(1));
+        helper.assertTrue(primed.size() == 1, "Expected one primed TNT");
+        var tnt = primed.getFirst();
+        helper.assertTrue(Long.valueOf(2L).equals(tnt.getAttached(ModAttachments.WORTH)), "x2 lost its worth");
+        level.setBlock(pos.east(), block.defaultBlockState(), 2);
+        int[] waves = new int[1];
+        WaveEvent.EVENT.register((world, x, y, z, power) -> {
+            if (world == level && Math.abs(y - pos.getY()) < 2 && Math.abs(power - 4 * Math.cbrt(4)) < 0.001)
+                waves[0]++;
+        });
+        tnt.setFuse(1);
+        helper.runAfterDelay(6, () -> {
+            helper.assertTrue(waves[0] == 1, "Two x2 blocks must give one wave of mass 4");
+            helper.assertTrue(level.getBlockState(pos.east()).isAir(), "Folded block was left behind");
+            helper.succeed();
+        });
+    }
+
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void links(GameTestHelper helper) {
+        var stack = new ItemStack(ModContent.INSTANCE.getDETONATOR());
+        var links = DetonatorItem.Companion.readLinks(stack);
+        var pos = new dev.realistictnt.core.Int3(-237, 5, 82);
+        links.toggle("minecraft:overworld", pos, 10000L);
+        DetonatorItem.Companion.writeLinks(stack, links);
+        helper.assertTrue(DetonatorItem.Companion.readLinks(stack.copy()).worthOf("minecraft:overworld", pos)
+            == 10000L, "Lost detonator link or worth");
+        helper.succeed();
+    }
 }
