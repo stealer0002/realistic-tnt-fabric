@@ -35,3 +35,19 @@
 - Unit tests (`HoloAndMapTest.strikeMapDebouncesBackgroundDataUpdatesButRedrawsImmediatelyOnViewChange`) + full headless `./gradlew --no-daemon --no-configuration-cache build runGameTest`.
 - Live 1.21.1 client OpenGL probe (`841` frames, `fullscreen:true`, `enableVsync:true`, idle + open `TacticalRemotePanel`): `0` black frames in `mainRenderTarget`, `0` black frames in `GL_BACK`, `0` GL errors, `maxIdleDtMs: 60.12 ms -> 27.21 ms`, `maxHoloDtMs: 282.94 ms -> 79.33 ms`.
 - In-game QA: open Tactical Notebook in `fullscreen:false` (F11) and `fullscreen:true` (with NVIDIA *Prefer native* or VSync/Overlay off) — map pans/zooms smoothly, LOD tiles stream in without 20 Hz hitching, and screen stays free of black flickers.
+
+## Windowed reproduction after f839757
+
+The 14:15:34 desktop recording still shows black game-area frames in windowed
+mode before the blast (1.85, 3.37, 7.63, 13.92, 26.02 s). The prior probe did
+not establish a driver cause. It sampled a different run before presentation.
+The lower notebook latency is a separate result.
+
+Isolation baseline removes the renderLevel wrapper, opaque copy, camera shake,
+cloud override, Iris patch injections and fallback ring. HUD is opt-in via
+-Drealistic_tnt.hud=true. Use -Drealistic_tnt.noPanel=true and
+-Drealistic_tnt.noPost=true together for the graphics baseline. Compare the
+same idle view for 90 s with and without the mod. Enable only the panel, then
+only post, then HUD separately. Record the game region and match timestamps
+to pre-swap samples. Repeat windowed and fullscreen with VSync held constant.
+Do not declare the flicker fixed without a clean capture. Live checks pending.
