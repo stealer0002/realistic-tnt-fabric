@@ -57,9 +57,6 @@ object ClientBlastManager {
 	@Volatile
 	var shaderActiveProvider: () -> Boolean = { false }
 
-	@Volatile
-	var irisActiveProvider: () -> Boolean = { false }
-
 	fun isShaderActive(): Boolean = shaderActiveProvider()
 
 	data class ClientBlast(
@@ -229,10 +226,6 @@ object ClientBlastManager {
 	private val tsunamis = CopyOnWriteArrayList<ClientTsunami>()
 	private val blockStateCache = HashMap<String, BlockState?>()
 	private val blockNames = ConcurrentHashMap<Block, String>()
-	private val cloudScars = CloudScarTracker()
-
-	@Volatile
-	private var activeCloudDimension: String? = null
 
 	@Volatile
 	private var muffle: MuffleState? = null
@@ -265,8 +258,6 @@ object ClientBlastManager {
 		blasts.clear()
 		lingering.clear()
 		tsunamis.clear()
-		cloudScars.clear()
-		activeCloudDimension = null
 		muffle = null
 		pauseStartNanos = null
 		effectiveNowNanos = System.nanoTime()
@@ -296,7 +287,6 @@ object ClientBlastManager {
 			for (c in lingering) {
 				c.startNanos += delta
 			}
-			cloudScars.shift(delta)
 			impactAt += delta
 			lastAnySyncNanos += delta
 			muffle?.let { it.fromNanos += delta }
@@ -360,11 +350,6 @@ object ClientBlastManager {
 			?.takeIf { it.level().dimension().location().toString() == dimension }
 			?.let { hasBlastCover(it, blast.center, optical = true) } ?: false
 		blasts.add(blast)
-		syncCloudScarsIfActive(client, dimension, now)
-
-		for (puff in ClientEffectMath.burst(center, wave.power, size)) {
-			spawnPuff(level, puff)
-		}
 	}
 
 	fun onTsunamiSpawn(client: Minecraft, payload: TsunamiSpawnPayload) {
@@ -497,6 +482,20 @@ object ClientBlastManager {
 		if (activeCount > 0) {
 			val gpuShader = isShaderActive()
 			var particleBudget = MAX_CLIENT_PARTICLES_PER_TICK
+			// No particle work in the packet receiver. Reserve half of the tick for ongoing plumes.
+			val fresh = blasts.count { it.dimension == dimension && it.ticks == 1 }
+			if (fresh > 0) {
+				val perKind = max(1, particleBudget / 2 / fresh / 4)
+				var remaining = particleBudget / 2
+				for (b in blasts) {
+					if (b.dimension != dimension || b.ticks != 1 || remaining <= 0) continue
+					for (puff in ClientEffectMath.burst(b.center, b.power, b.size)) {
+						val emitted = spawnPuff(level, puff, min(perKind, remaining))
+						particleBudget -= emitted
+						remaining -= emitted
+					}
+				}
+			}
 			val startIdx = particleTickCursor % activeCount
 			particleTickCursor = (particleTickCursor + 1) % activeCount
 			for (offset in 0 until activeCount) {
@@ -526,7 +525,6 @@ object ClientBlastManager {
 				particleBudget -= tickTrails(level, b.trails, particleBudget)
 			}
 		}
-		syncCloudScars(dimension, now)
 		if (tsunamis.isNotEmpty()) {
 			tsunamis.removeIf { w ->
 				(w.finished && w.fadeAt(now) <= 0.0f) || syncLost(w.lastSyncNanos, now)
@@ -722,7 +720,7 @@ object ClientBlastManager {
 		}
 	}
 
-	private fun spawnPuff(level: ClientLevel, puff: ParticlePuff, maxAllowed: Int = Int.MAX_VALUE): Int {
+	private fun spawnPuff(level: ClientLevel, puff: ParticlePuff, maxAllowed: Int): Int {
 		if (maxAllowed <= 0) return 0
 		val options: ParticleOptions = when (puff.kind) {
 			PuffKind.LAVA -> ParticleTypes.LAVA
@@ -747,9 +745,8 @@ object ClientBlastManager {
 		}
 		val rand = level.random
 		if (puff.count <= 0) {
-			level.addAlwaysVisibleParticle(
+			level.addParticle(
 				options,
-				true,
 				puff.x,
 				puff.y,
 				puff.z,
@@ -767,7 +764,7 @@ object ClientBlastManager {
 			val vx = rand.nextGaussian() * puff.speed
 			val vy = rand.nextGaussian() * puff.speed
 			val vz = rand.nextGaussian() * puff.speed
-			level.addAlwaysVisibleParticle(options, true, px, py, pz, vx, vy, vz)
+			level.addParticle(options, px, py, pz, vx, vy, vz)
 		}
 		return count
 	}
@@ -1067,74 +1064,6 @@ object ClientBlastManager {
 				return
 			}
 		}
-	}
-
-	private fun liveCloudInputs(dimension: String, nowNanos: Long): List<CloudBlastInput> {
-		if (blasts.isEmpty()) return emptyList()
-		val out = ArrayList<CloudBlastInput>(blasts.size)
-		for (b in blasts) {
-			if (b.dimension != dimension || !b.isStillActive(nowNanos)) continue
-			val origin = b.origin()
-			out.add(
-				CloudBlastInput(
-					id = b.id,
-					dimension = dimension,
-					originX = origin[0],
-					originY = origin[1],
-					originZ = origin[2],
-					grounded = b.ground != null,
-					size = b.size,
-					ageSecs = b.ageSecs(nowNanos),
-					front = max(
-						b.visibleFront(nowNanos).toFloat(),
-						min(max(b.size * 7.5f, CloudPushMath.reach(b.size.toDouble()).toFloat() * 1.05f), BlastMath.shockSpeed(b.size) * b.ageSecs(nowNanos))
-					),
-				)
-			)
-		}
-		return out
-	}
-
-	private fun syncCloudScarsIfActive(client: Minecraft, dimension: String, nowNanos: Long) {
-		val clientDim = client.level?.dimension()?.location()?.toString()
-		if (clientDim == null || clientDim == dimension) {
-			syncCloudScars(dimension, nowNanos)
-		}
-	}
-
-	private fun syncCloudScars(dimension: String, nowNanos: Long) {
-		val prevDim = activeCloudDimension
-		if (prevDim != null && prevDim != dimension) {
-			cloudScars.clearOtherDimensions(dimension)
-		}
-		activeCloudDimension = dimension
-		cloudScars.sync(dimension, liveCloudInputs(dimension, nowNanos), nowNanos)
-	}
-
-	fun hasActiveCloudScars(dimension: String): Boolean {
-		val now = currentNanos(Minecraft.getInstance().isPaused)
-		val prevDim = activeCloudDimension
-		if (prevDim != null && prevDim != dimension) {
-			cloudScars.clearOtherDimensions(dimension)
-		}
-		activeCloudDimension = dimension
-		return cloudScars.hasActiveScars(dimension, now)
-	}
-
-	fun resolveCloudWaves(
-		dimension: String,
-		camX: Double,
-		camY: Double,
-		camZ: Double,
-		distortion: Float,
-	): CloudWaveSnapshot {
-		val now = currentNanos(Minecraft.getInstance().isPaused)
-		val prevDim = activeCloudDimension
-		if (prevDim != null && prevDim != dimension) {
-			cloudScars.clearOtherDimensions(dimension)
-		}
-		activeCloudDimension = dimension
-		return cloudScars.resolve(dimension, camX, camY, camZ, now, distortion, liveCloudInputs(dimension, now))
 	}
 
 	fun hasActiveTsunamis(dimension: String): Boolean {

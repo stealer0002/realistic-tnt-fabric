@@ -1,5 +1,6 @@
 package dev.realistictnt.port.client.mixin;
 
+import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import dev.realistictnt.port.client.ClientBlastManager;
 import net.minecraft.client.resources.sounds.SoundInstance;
 import net.minecraft.client.sounds.SoundEngine;
@@ -24,6 +25,15 @@ public class SoundEngineMixin {
 		if (ClientBlastManager.shouldDropVanillaExplode(sound)) {
 			ci.cancel();
 		}
+	}
+
+	// In 1.21.1 play() bypasses the SoundInstance overload used by tick updates.
+	@ModifyExpressionValue(
+		method = "play(Lnet/minecraft/client/resources/sounds/SoundInstance;)V",
+		at = @At(value = "INVOKE", target = "Lnet/minecraft/client/sounds/SoundEngine;calculateVolume(FLnet/minecraft/sounds/SoundSource;)F")
+	)
+	private float realisticTnt$initialMuffle(float volume, SoundInstance sound) {
+		return volume * ClientBlastManager.muffleMultiplier(sound);
 	}
 
 	@Inject(
