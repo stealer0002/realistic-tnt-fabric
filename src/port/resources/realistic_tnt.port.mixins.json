@@ -2,6 +2,6 @@
   "required": true,
   "package": "dev.realistictnt.port.mixin",
   "compatibilityLevel": "JAVA_21",
-  "mixins": ["ExplosionMixin"],
+  "mixins": ["ExplosionMixin", "FireSpreadMixin"],
   "injectors": { "defaultRequire": 1 }
 }

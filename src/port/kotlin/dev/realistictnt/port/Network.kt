@@ -1,5 +1,11 @@
 package dev.realistictnt.port
 
+import dev.realistictnt.*
+import dev.realistictnt.core.BlastConfig
+import net.fabricmc.loader.api.FabricLoader
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents
+import net.fabricmc.fabric.api.entity.event.v1.ServerEntityWorldChangeEvents
 import net.fabricmc.api.ModInitializer
 import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry
 import net.fabricmc.fabric.api.networking.v1.PlayerLookup
@@ -59,6 +65,23 @@ class WaveServer : ModInitializer {
     private val log = LoggerFactory.getLogger("realistic_tnt")
 
     override fun onInitialize() {
+        BlastConfig.load(FabricLoader.getInstance().configDir) { log.warn(it) }
+        ModAttachments.init()
+        ModContent.init()
+        RadiationEffects.init()
+        ModSoundEvents.init()
+        FalloutNetworking.init()
+        ServerTickEvents.END_WORLD_TICK.register { level ->
+            FireEngine.onLevelTick(level)
+            NuclearWinter.onLevelTick(level)
+            FalloutEngine.onLevelTick(level)
+        }
+        ServerLifecycleEvents.SERVER_STOPPING.register {
+            FireEngine.onServerStopping()
+            NuclearWinter.onServerStopping()
+        }
+        ServerPlayConnectionEvents.JOIN.register { handler, _, _ -> NuclearWinter.sendTo(handler.player) }
+        ServerEntityWorldChangeEvents.AFTER_PLAYER_CHANGE_WORLD.register { player, _, _ -> NuclearWinter.sendTo(player) }
         PayloadTypeRegistry.playS2C().register(Wave.TYPE, Wave.CODEC)
         PayloadTypeRegistry.playC2S().register(Receipt.TYPE, Receipt.CODEC)
         ServerPlayNetworking.registerGlobalReceiver(Receipt.TYPE) { receipt, context ->

@@ -12,6 +12,19 @@ sourceSets {
         java.setSrcDirs(['src/port/java'])
         kotlin.setSrcDirs(['src/port/kotlin', 'src/main/kotlin'])
         kotlin.include('dev/realistictnt/port/**', 'dev/realistictnt/core/**')
+        kotlin.include('dev/realistictnt/PortContent.kt')
+        kotlin.include('dev/realistictnt/ModSoundEvents.kt')
+        kotlin.include('dev/realistictnt/ModAttachments.kt')
+        kotlin.include('dev/realistictnt/GeigerCounterItem.kt')
+        kotlin.include('dev/realistictnt/DosimeterItem.kt')
+        kotlin.include('dev/realistictnt/RadiationPillItem.kt')
+        kotlin.include('dev/realistictnt/FalloutEngine.kt')
+        kotlin.include('dev/realistictnt/FalloutData.kt')
+        kotlin.include('dev/realistictnt/FalloutPayloads.kt')
+        kotlin.include('dev/realistictnt/NuclearWinter.kt')
+        kotlin.include('dev/realistictnt/FireEvents.kt')
+        kotlin.include('dev/realistictnt/FireEngine.kt')
+        kotlin.include('dev/realistictnt/RadiationEffects.kt')
         resources.setSrcDirs(['src/port/resources'])
     }
     test {
@@ -36,6 +49,15 @@ kotlin { jvmToolchain(21) }
 java { withSourcesJar() }
 test { useJUnitPlatform() }
 processResources {
+    from('src/main/resources') {
+        include 'assets/realistic_tnt/sounds/**', 'assets/realistic_tnt/sounds.json', 'assets/realistic_tnt/lang/**'
+        include 'assets/realistic_tnt/textures/mob_effect/radiation_sickness.png'
+        include 'assets/realistic_tnt/**/charred_*', 'data/realistic_tnt/loot_table/blocks/charred_*'
+        include 'data/realistic_tnt/damage_type/radiation.json', 'data/minecraft/tags/damage_type/*.json'
+        ['geiger_counter', 'dosimeter', 'potassium_iodide', 'prussian_blue'].each { name ->
+            include "assets/realistic_tnt/models/item/${name}.json", "assets/realistic_tnt/textures/item/${name}.png"
+        }
+    }
     inputs.property 'version', project.version
     filesMatching('fabric.mod.json') { expand(version: project.version) }
 }
