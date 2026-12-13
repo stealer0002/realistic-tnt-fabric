@@ -76,6 +76,7 @@ class WaveServer : ModInitializer {
         ModSoundEvents.init()
         FalloutNetworking.init()
         TsunamiNetwork.init()
+        NotebookNetwork.init()
         ServerTickEvents.END_WORLD_TICK.register { level ->
             FireEngine.onLevelTick(level)
             NuclearWinter.onLevelTick(level)

@@ -51,6 +51,7 @@ object ModContent {
     val FALLOUT_ASH_PARTICLE = particle("fallout_ash")
     val SOOTY_SNOW_PARTICLE = particle("sooty_snow")
     val CONTRAIL_PARTICLE = particle("contrail")
+    val TACTICAL_REMOTE = item("tactical_remote", TacticalRemoteItem(Item.Properties().stacksTo(1)))
     val DETONATOR = item("detonator", DetonatorItem(Item.Properties().stacksTo(1)))
     val VALUED_BLOCKS = dev.realistictnt.core.BlastConstants.VALUED_TNT.map { (name, worth) ->
         block(name.substringAfter(':'), ValuedTntBlock(worth,
@@ -62,6 +63,7 @@ object ModContent {
         ).register { entries ->
             VALUED_BLOCKS.forEach { entries.accept(it) }
             entries.accept(DETONATOR)
+            entries.accept(TACTICAL_REMOTE)
         }
         net.fabricmc.fabric.api.itemgroup.v1.ItemGroupEvents.modifyEntriesEvent(
             net.minecraft.world.item.CreativeModeTabs.TOOLS_AND_UTILITIES

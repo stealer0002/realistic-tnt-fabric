@@ -124,4 +124,24 @@ public class SystemsTest implements FabricGameTest {
             == 10000L, "Lost detonator link or worth");
         helper.succeed();
     }
+
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void notebookState(GameTestHelper helper) {
+        var stack = new ItemStack(ModContent.INSTANCE.getTACTICAL_REMOTE());
+        var state = TacticalRemoteItem.Companion.readState(stack).sanitized();
+        var buf = new net.minecraft.network.RegistryFriendlyByteBuf(io.netty.buffer.Unpooled.buffer(),
+            helper.getLevel().registryAccess());
+        try {
+            var codec = SaveTacticalRemotePayload.Companion.getCODEC();
+            codec.encode(buf, new SaveTacticalRemotePayload(true, state));
+            var decoded = codec.decode(buf);
+            TacticalRemoteItem.Companion.writeState(stack, decoded.getState());
+            helper.assertTrue(decoded.getOffHand() && !buf.isReadable(), "Notebook packet mismatch");
+            helper.assertTrue(stack.has(DataComponents.CUSTOM_DATA) &&
+                TacticalRemoteItem.Companion.readState(stack.copy()).equals(state), "Notebook lost its settings");
+            helper.succeed();
+        } finally {
+            buf.release();
+        }
+    }
 }
