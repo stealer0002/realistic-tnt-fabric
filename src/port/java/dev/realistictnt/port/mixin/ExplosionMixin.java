@@ -1,4 +1,6 @@
-package dev.realistictnt.port;
+package dev.realistictnt.port.mixin;
+
+import dev.realistictnt.port.WaveEvent;
 
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.Explosion;
