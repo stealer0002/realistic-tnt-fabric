@@ -6,18 +6,17 @@
   - At a much higher, strictly periodic 20 Hz rate (every 3rd frame in a 60 fps recording: `669, 672, 675, 678, 681, 684, 687`, `798..810`, `1053..1062` — exact `50 ms` intervals) while the Tactical Notebook hologram was open (`t = 7.8–20.5s`).
   - **0 black frames** occurred during the entire `13.6s` active blast (`t = 61.0–74.6s`) when `ShockwaveRenderer` ran and GPU load dropped FPS below the 100 Hz VSync ceiling.
 
-## Root Cause (Two-Part Finding)
+## Initial observations at f839757
 
-### 1. Whole-screen black frames including hotbar (post-`glfwSwapBuffers` presentation layer)
+### 1. Whole-screen black frames including hotbar (cause unresolved)
 - A live OpenGL diagnostic probe hooked at `Window.updateDisplay` (`HEAD`, immediately before `RenderSystem.flipFrame` / `glfwSwapBuffers`) sampled both `mainRenderTarget` (`GL_COLOR_ATTACHMENT0`) and the default backbuffer (`GL_BACK`) across `841` frames (`300` idle + `541` with `TacticalRemotePanel` open) in the exact same `fullscreen:true` + `enableVsync:true` configuration:
   - **Before fix (`314cfc1`):** `idleFrames=300 idleMainBlack=0 idleBackBlack=0 maxIdleDtMs=60.12 | holoFrames=541 holoMainBlack=0 holoBackBlack=0 maxHoloDtMs=282.94 | glErrors=0`
   - **After fix:** `idleFrames=300 idleMainBlack=0 idleBackBlack=0 maxIdleDtMs=27.21 | holoFrames=541 holoMainBlack=0 holoBackBlack=0 maxHoloDtMs=79.33 | glErrors=0`
 - Neither `mainRenderTarget` nor `GL_BACK` ever contained a black frame prior to `glfwSwapBuffers()`, and OpenGL reported zero errors.
-- Idle black frames also occurred 38 seconds before the Tactical Notebook was ever opened (`13:16:11`, `13:16:22`), when zero OpenGL calls from our mod execute (`ShockwaveRenderer`, `OpaqueDepthMixin`, `HoloPanelRenderer`, `renderFallbackRing`, and all HUD renderers return immediately without GL calls).
-- In the 60 fps capture, `60/86` black frames fell on exact `n % 3 == 0` (`50 ms = lcm(1/60s, 1/100s)`). This matches the known Windows 11 DWM Multi-Plane Overlay (MPO) / NVIDIA OpenGL-on-DXGI Swapchain exclusive-fullscreen + VSync presentation desync (especially with NVIDIA Overlay active).
-- **Recommended client/driver mitigation for exclusive-fullscreen flicker:** toggle Windowed/Borderless (`F11` / `fullscreen:false`), disable VSync or NVIDIA Overlay, or set NVIDIA Control Panel → *Vulkan/OpenGL present method* to *Prefer native* (or disable Windows MPO).
+- Sampling a different run before the swap cannot locate the fault without a simultaneous capture of the affected frames.
+- The 60 fps capture has a strong three-frame cadence. A windowed recurrence rules out fullscreen as a necessary condition.
 
-### 2. Mod client-render hazards that caused 20 Hz frame-pacing stalls (`282.94 ms`) and amplified the flicker while the Tactical Notebook was open
+### 2. Mod client-render hazards associated with stalls of up to 282.94 ms while the Tactical Notebook was open
 - `src/port/kotlin/dev/realistictnt/port/client/holo/HoloPanelRenderer.kt:40-42`: called `consumers.endBatch()` on Minecraft's shared `MultiBufferSource.BufferSource` (`ctx.consumers()`) inside `WorldRenderEvents.AFTER_TRANSLUCENT`, prematurely flushing unrelated vanilla world render batches mid-frame.
 - `src/port/kotlin/dev/realistictnt/port/client/holo/StrikeMapView.kt:188-229`: ran a full `128x128` CPU redraw + synchronous `DynamicTexture.upload()` (`glBindTexture` + `glTexSubImage2D`) **inside `AFTER_TRANSLUCENT`** with no tick debounce on `LodMapClient.revision` or `FalloutMapClient.revision` (causing 20 Hz GPU texture uploads while LOD tiles streamed in), without guaranteeing `GL_TEXTURE0` before `DynamicTexture.bind()`, and without releasing the `DynamicTexture`/`NativeImage` on `CLIENT_STOPPING`.
 - `src/port/kotlin/dev/realistictnt/port/client/holo/TacticalRemotePanel.kt:162-170` & `ExploredMap.kt:18,70-83`: called `repeat(8) { ExploredMap.refreshAround(..., radius = 0) }` synchronously every tick (bypassing `ExploredMap`'s bounded queue and stacking 8 extra full-chunk scans on top of `ExploredMap.onClientTick`), spiking render-thread frame time up to `282.94 ms`.
@@ -34,8 +33,6 @@
 ## Verification
 - Unit tests (`HoloAndMapTest.strikeMapDebouncesBackgroundDataUpdatesButRedrawsImmediatelyOnViewChange`) + full headless `./gradlew --no-daemon --no-configuration-cache build runGameTest`.
 - Live 1.21.1 client OpenGL probe (`841` frames, `fullscreen:true`, `enableVsync:true`, idle + open `TacticalRemotePanel`): `0` black frames in `mainRenderTarget`, `0` black frames in `GL_BACK`, `0` GL errors, `maxIdleDtMs: 60.12 ms -> 27.21 ms`, `maxHoloDtMs: 282.94 ms -> 79.33 ms`.
-- In-game QA: open Tactical Notebook in `fullscreen:false` (F11) and `fullscreen:true` (with NVIDIA *Prefer native* or VSync/Overlay off) — map pans/zooms smoothly, LOD tiles stream in without 20 Hz hitching, and screen stays free of black flickers.
-
 ## Windowed reproduction after f839757
 
 The 14:15:34 desktop recording still shows black game-area frames in windowed

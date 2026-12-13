@@ -20,6 +20,7 @@ import dev.realistictnt.port.client.FalloutMapClient
 import dev.realistictnt.port.client.GeigerHud
 import dev.realistictnt.port.client.NuclearWinterClient
 import dev.realistictnt.port.client.RadiationOverlay
+import dev.realistictnt.port.client.WorldEffects
 import dev.realistictnt.port.client.holo.ExploredMap
 import dev.realistictnt.port.client.holo.HoloPanelController
 import dev.realistictnt.port.client.holo.HoloPanelRenderer
@@ -40,10 +41,10 @@ import net.fabricmc.fabric.api.client.rendering.v1.HudRenderCallback
 import net.fabricmc.fabric.api.client.rendering.v1.WorldRenderEvents
 import net.minecraft.client.KeyMapping
 import org.lwjgl.glfw.GLFW
-import kotlin.math.PI
 
 class WaveClient : ClientModInitializer {
 	override fun onInitializeClient() {
+		WorldEffects.register()
 		val notebookKey = KeyBindingHelper.registerKeyBinding(
 			KeyMapping(
 				"key.realistic_tnt.tactical_notebook",
