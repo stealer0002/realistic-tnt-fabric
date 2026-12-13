@@ -10,15 +10,15 @@ import net.minecraft.server.level.ServerPlayer
 import net.minecraft.sounds.SoundEvents
 import net.minecraft.sounds.SoundSource
 import net.minecraft.world.InteractionHand
-import net.minecraft.world.InteractionResult
+import net.minecraft.world.InteractionResultHolder
 import net.minecraft.world.entity.player.Player
 import net.minecraft.world.item.Item
 import net.minecraft.world.item.ItemStack
 import net.minecraft.world.item.TooltipFlag
 import net.minecraft.world.item.component.CustomData
-import net.minecraft.world.item.component.TooltipDisplay
+
 import net.minecraft.world.level.Level
-import java.util.function.Consumer
+
 
 /**
  * Pocket dosimeter (quartz-fibre pen). Works from anywhere in the inventory: it integrates the dose
@@ -31,28 +31,27 @@ class DosimeterItem(properties: Properties) : Item(properties) {
 	override fun appendHoverText(
 		stack: ItemStack,
 		context: TooltipContext,
-		tooltipDisplay: TooltipDisplay,
-		tooltipAdder: Consumer<Component>,
+		tooltipAdder: MutableList<Component>,
 		flag: TooltipFlag,
 	) {
 		val d = doseOf(stack)
-		tooltipAdder.accept(
+		tooltipAdder.add(
 			Component.translatable("item.realistic_tnt.dosimeter.reading", FalloutMath.formatDose(d))
 				.withStyle { it.withColor(readingColor(d)) }
 		)
-		tooltipAdder.accept(Component.translatable("item.realistic_tnt.dosimeter.tip1").withStyle { it.withColor(0xAAAAAA) })
-		tooltipAdder.accept(Component.translatable("item.realistic_tnt.dosimeter.tip2").withStyle { it.withColor(0x666666) })
+		tooltipAdder.add(Component.translatable("item.realistic_tnt.dosimeter.tip1").withStyle { it.withColor(0xAAAAAA) })
+		tooltipAdder.add(Component.translatable("item.realistic_tnt.dosimeter.tip2").withStyle { it.withColor(0x666666) })
 	}
 
-	override fun use(level: Level, player: Player, hand: InteractionHand): InteractionResult {
-		if (level !is ServerLevel) return InteractionResult.SUCCESS
-		val sp = player as? ServerPlayer ?: return InteractionResult.FAIL
+	override fun use(level: Level, player: Player, hand: InteractionHand): InteractionResultHolder<ItemStack> {
+		if (level !is ServerLevel) return InteractionResultHolder.sidedSuccess(player.getItemInHand(hand), level.isClientSide)
+		val sp = player as? ServerPlayer ?: return InteractionResultHolder.fail(player.getItemInHand(hand))
 		val stack = player.getItemInHand(hand)
 		if (player.isShiftKeyDown) {
 			setDose(stack, 0.0)
 			sp.sendOverlayMessage(Component.translatable("realistic_tnt.dosimeter.zeroed").withStyle { it.withColor(0x55FF55) })
 			level.playSound(null, player.x, player.y, player.z, SoundEvents.UI_BUTTON_CLICK.value(), SoundSource.PLAYERS, 0.5f, 1.6f)
-			return InteractionResult.SUCCESS
+			return InteractionResultHolder.sidedSuccess(player.getItemInHand(hand), level.isClientSide)
 		}
 		val d = doseOf(stack)
 		val stage = FalloutMath.sicknessStage(d)
@@ -63,7 +62,7 @@ class DosimeterItem(properties: Properties) : Item(properties) {
 				Component.translatable("realistic_tnt.radiation.stage.$stage"),
 			).withStyle { it.withColor(readingColor(d)) }
 		)
-		return InteractionResult.SUCCESS
+		return InteractionResultHolder.sidedSuccess(player.getItemInHand(hand), level.isClientSide)
 	}
 
 	companion object {
@@ -72,8 +71,8 @@ class DosimeterItem(properties: Properties) : Item(properties) {
 
 		fun doseOf(stack: ItemStack): Double {
 			val root = stack.get(DataComponents.CUSTOM_DATA)?.copyTag() ?: return 0.0
-			val tag = root.getCompound(TAG).orElse(null) ?: return 0.0
-			return tag.getDoubleOr(KEY_DOSE, 0.0).coerceAtLeast(0.0)
+			val tag = root.getCompound(TAG)
+			return tag.getDouble(KEY_DOSE).coerceAtLeast(0.0)
 		}
 
 		fun setDose(stack: ItemStack, sv: Double) {
