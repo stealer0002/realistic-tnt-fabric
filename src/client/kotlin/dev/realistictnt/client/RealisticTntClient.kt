@@ -33,7 +33,8 @@ import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking
 import net.fabricmc.fabric.api.client.particle.v1.ParticleProviderRegistry
 import net.fabricmc.fabric.api.client.rendering.v1.ModelLayerRegistry
-import net.fabricmc.fabric.api.client.rendering.v1.EntityRendererRegistry
+import net.minecraft.client.renderer.entity.EntityRenderers
+import net.minecraft.client.core.registries.BuiltInClientRegistries
 import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderEvents
 import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry
 import net.fabricmc.fabric.api.client.rendering.v1.hud.VanillaHudElements
@@ -54,23 +55,23 @@ object RealisticTntClient : ClientModInitializer {
 		private set
 
 	override fun onInitializeClient() {
-		RangeSelectItemModelProperties.ID_MAPPER.put(DetonatorGpsProperty.ID, DetonatorGpsProperty.MAP_CODEC)
-		RangeSelectItemModelProperties.ID_MAPPER.put(DetonatorDangerProperty.ID, DetonatorDangerProperty.MAP_CODEC)
+		net.minecraft.core.Registry.register(BuiltInClientRegistries.RANGE_SELECT_ITEM_MODEL_PROPERTY_TYPE, DetonatorGpsProperty.ID, DetonatorGpsProperty.MAP_CODEC)
+		net.minecraft.core.Registry.register(BuiltInClientRegistries.RANGE_SELECT_ITEM_MODEL_PROPERTY_TYPE, DetonatorDangerProperty.ID, DetonatorDangerProperty.MAP_CODEC)
 		HudElementRegistry.attachElementAfter(VanillaHudElements.HOTBAR, DetonatorHud.ID, DetonatorHud)
 		HudElementRegistry.attachElementAfter(VanillaHudElements.HOTBAR, GeigerHud.ID, GeigerHud)
 		HudElementRegistry.attachElementBefore(VanillaHudElements.HOTBAR, RadiationOverlay.ID, RadiationOverlay)
-		EntityRendererRegistry.register(ModContent.MOAB_ENTITY, ::MoabRenderer)
-		EntityRendererRegistry.register(ModContent.MOAB_CRADLE_ENTITY, ::MoabCradleRenderer)
-		EntityRendererRegistry.register(ModContent.CARGO_PLANE_ENTITY, ::CargoPlaneRenderer)
-		EntityRendererRegistry.register(ModContent.RDS37_ENTITY, ::Rds37Renderer)
-		EntityRendererRegistry.register(ModContent.SC500_ENTITY, ::Sc500Renderer)
-		EntityRendererRegistry.register(ModContent.TROCANO_ENTITY, ::TrocanoRenderer)
-		EntityRendererRegistry.register(ModContent.CASTLE_BRAVO_ENTITY) { TrocanoRenderer(it, ModContent.CASTLE_BRAVO) }
-		EntityRendererRegistry.register(ModContent.GBU43_ENTITY) { TrocanoRenderer(it, ModContent.GBU43) }
-		EntityRendererRegistry.register(ModContent.TU16_ENTITY, ::Tu16Renderer)
-		EntityRendererRegistry.register(ModContent.B36_ENTITY, ::B36Renderer)
-		EntityRendererRegistry.register(ModContent.MK16_ENTITY) { Rds37Renderer(it, ModContent.MK16) }
-		EntityRendererRegistry.register(ModContent.JU87_ENTITY, ::StukaRenderer)
+		EntityRenderers.register(BuiltInClientRegistries.ENTITY_RENDERER, ModContent.MOAB_ENTITY, ::MoabRenderer)
+		EntityRenderers.register(BuiltInClientRegistries.ENTITY_RENDERER, ModContent.MOAB_CRADLE_ENTITY, ::MoabCradleRenderer)
+		EntityRenderers.register(BuiltInClientRegistries.ENTITY_RENDERER, ModContent.CARGO_PLANE_ENTITY, ::CargoPlaneRenderer)
+		EntityRenderers.register(BuiltInClientRegistries.ENTITY_RENDERER, ModContent.RDS37_ENTITY, ::Rds37Renderer)
+		EntityRenderers.register(BuiltInClientRegistries.ENTITY_RENDERER, ModContent.SC500_ENTITY, ::Sc500Renderer)
+		EntityRenderers.register(BuiltInClientRegistries.ENTITY_RENDERER, ModContent.TROCANO_ENTITY, ::TrocanoRenderer)
+		EntityRenderers.register(BuiltInClientRegistries.ENTITY_RENDERER, ModContent.CASTLE_BRAVO_ENTITY) { TrocanoRenderer(it, ModContent.CASTLE_BRAVO) }
+		EntityRenderers.register(BuiltInClientRegistries.ENTITY_RENDERER, ModContent.GBU43_ENTITY) { TrocanoRenderer(it, ModContent.GBU43) }
+		EntityRenderers.register(BuiltInClientRegistries.ENTITY_RENDERER, ModContent.TU16_ENTITY, ::Tu16Renderer)
+		EntityRenderers.register(BuiltInClientRegistries.ENTITY_RENDERER, ModContent.B36_ENTITY, ::B36Renderer)
+		EntityRenderers.register(BuiltInClientRegistries.ENTITY_RENDERER, ModContent.MK16_ENTITY) { Rds37Renderer(it, ModContent.MK16) }
+		EntityRenderers.register(BuiltInClientRegistries.ENTITY_RENDERER, ModContent.JU87_ENTITY, ::StukaRenderer)
 		ModelLayerRegistry.registerModelLayer(CargoPlaneModel.LAYER) { CargoPlaneModel.createLayerDefinition() }
 		ModelLayerRegistry.registerModelLayer(Tu16Model.LAYER) { Tu16Model.createLayerDefinition() }
 		ModelLayerRegistry.registerModelLayer(B36Model.LAYER) { B36Model.createLayerDefinition() }

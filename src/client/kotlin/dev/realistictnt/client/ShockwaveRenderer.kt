@@ -8,7 +8,7 @@ import com.mojang.renderpearl.api.buffers.GpuBuffer
 import com.mojang.renderpearl.api.pipeline.BindGroupLayout
 import com.mojang.renderpearl.api.pipeline.ColorTargetState
 import com.mojang.renderpearl.api.pipeline.CompiledRenderPipeline
-import com.mojang.renderpearl.api.pipeline.RenderPipeline
+import com.mojang.blaze3d.pipeline.RenderPipeline
 import com.mojang.renderpearl.api.pipeline.UniformType
 import com.mojang.renderpearl.api.textures.FilterMode
 import com.mojang.renderpearl.api.textures.GpuTexture
@@ -21,7 +21,7 @@ import net.minecraft.client.CloudStatus
 import net.minecraft.client.Minecraft
 import net.minecraft.client.renderer.GameRenderer
 import net.minecraft.client.renderer.MappableRingBuffer
-import net.minecraft.client.renderer.RenderPipelines
+import net.minecraft.client.renderer.RenderPassLayouts
 import net.minecraft.client.renderer.state.level.LevelRenderState
 import net.minecraft.resources.Identifier
 import net.minecraft.world.level.dimension.DimensionType
@@ -31,9 +31,9 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 object ShockwaveRenderer {
-	private val PIPELINE: RenderPipeline = RenderPipeline.builder(RenderPipelines.POST_PROCESSING_SNIPPET)
+	private val PIPELINE: RenderPipeline = RenderPipeline.builder()
 		.withLocation(Identifier.fromNamespaceAndPath(RealisticTnt.MOD_ID, "pipeline/shockwave"))
-		.withVertexShader(Identifier.withDefaultNamespace("core/screenquad"))
+		.withVertexShader(Identifier.withDefaultNamespace("core/screentriangle"))
 		.withFragmentShader(Identifier.fromNamespaceAndPath(RealisticTnt.MOD_ID, "post/shockwave"))
 		.withColorTargetState(ColorTargetState.DEFAULT)
 		.withDepthStencilState(Optional.empty())
@@ -173,7 +173,7 @@ object ShockwaveRenderer {
 		compiledLogged = false
 		compiledReady = false
 		try {
-			val compiled = RenderSystem.getCompiledPipelineNullable(PIPELINE)
+			val compiled = RenderSystem.getCompiledPipelineNullable(PIPELINE, RenderPassLayouts.COLOR_ONLY.subpass(0))
 			if (compiled != null) {
 				compiledReady = true
 				if (!compiledLogged) {
@@ -211,7 +211,7 @@ object ShockwaveRenderer {
 		if (!hasBlasts && !hasTsunamis && !hasWinter && ClientBlastManager.impactIntensity() * tuning.tntDistortion <= 0.001f) return
 
 		val compiled: CompiledRenderPipeline = try {
-			RenderSystem.getCompiledPipelineNullable(PIPELINE)
+			RenderSystem.getCompiledPipelineNullable(PIPELINE, RenderPassLayouts.COLOR_ONLY.subpass(0))
 		} catch (t: Throwable) {
 			compiledReady = false
 			if (!failedLogged) {
@@ -404,7 +404,7 @@ object ShockwaveRenderer {
 		}
 
 		val samplers = RenderSystem.getSamplerCache()
-		encoder.createRenderPass({ "realistic_tnt:shockwave" }, colorView, Optional.empty()).use { pass ->
+		encoder.createRenderPass({ "realistic_tnt:shockwave" }, RenderPassLayouts.COLOR_ONLY, colorView, Optional.empty()).use { pass ->
 			pass.setPipeline(compiled)
 			RenderSystem.bindDefaultUniforms(pass)
 			pass.setUniform("InSampler", dstView, samplers.getClampToEdge(FilterMode.LINEAR))

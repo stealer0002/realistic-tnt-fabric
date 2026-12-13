@@ -772,7 +772,7 @@ vec3 tnt_shock(vec2 uv, vec3 dir, float scene_dist, bool ground, TntBlast b, vec
         return vec3(screenOut * vec2(1.0 / aspect, 1.0) * passPull, passWave);
     }
     vec2 ndc = clip.xy / clip.w;
-    // OpenGL screenquad UVs: (0,0) is bottom-left, matching NDC (-1,-1) without Y flip.
+    // OpenGL screentriangle UVs: (0,0) is bottom-left, matching NDC (-1,-1) without Y flip.
     vec2 origin = ndc * 0.5 + 0.5;
     vec2 away = (uv - origin) * vec2(aspect, 1.0);
     vec2 outward = away / max(length(away), 0.0001);

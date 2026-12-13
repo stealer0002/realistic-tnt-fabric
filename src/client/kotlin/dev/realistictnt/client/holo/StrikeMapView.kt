@@ -8,7 +8,8 @@ import dev.realistictnt.core.ExploredMapCache
 import dev.realistictnt.core.LodMath
 import dev.realistictnt.core.StrikePreview
 import net.minecraft.client.Minecraft
-import net.minecraft.client.renderer.texture.DynamicTexture
+import net.minecraft.client.renderer.texture.ExternalTextureProvider
+import net.minecraft.client.renderer.texture.TextureResources
 import net.minecraft.resources.Identifier
 import net.minecraft.world.level.material.MapColor
 import kotlin.math.PI
@@ -291,11 +292,23 @@ class StrikeMapView(var centerX: Double, var centerZ: Double) {
 		private val UNEXPLORED = 0xFF0B1118.toInt()
 		private val LOD_DIM = 0x600B1118
 		private val TEXTURE_ID: Identifier = Identifier.fromNamespaceAndPath(RealisticTnt.MOD_ID, "dynamic/notebook_map")
-		private var texture: DynamicTexture? = null
+		private var texture: MapTexture? = null
 
-		private fun texture(): DynamicTexture = texture ?: DynamicTexture({ "notebook_map" }, NativeImage(TEX, TEX, false)).also {
-			Minecraft.getInstance().textureManager.register(TEXTURE_ID, it)
-			texture = it
+		private fun texture(): MapTexture = texture ?: MapTexture(NativeImage(TEX, TEX, false)).also { texture = it }
+	}
+
+	/**
+	 * 26.4 removed DynamicTexture. Same approach as vanilla's FaviconTexture: keep the pixels on the CPU and,
+	 * on each redraw, upload them as a fresh GPU texture handed to the texture manager under [TEXTURE_ID].
+	 */
+	private class MapTexture(val pixels: NativeImage) {
+		private var gpu: TextureResources? = null
+
+		fun upload() {
+			gpu?.close()
+			val res = TextureResources.from2dImage({ "notebook_map" }, pixels)
+			gpu = res
+			Minecraft.getInstance().textureManager.registerProvider(TEXTURE_ID, ExternalTextureProvider(res))
 		}
 	}
 }

@@ -14,7 +14,7 @@ public class SoundEngineMixin {
 		method = "play",
 		at = @At(
 			value = "INVOKE",
-			target = "Lnet/minecraft/client/resources/sounds/SoundInstance;getOrResolve(Lnet/minecraft/client/sounds/SoundManager;)Lnet/minecraft/client/sounds/WeighedSoundEvents;",
+			target = "Lnet/minecraft/client/resources/sounds/SoundInstance;resolveAndSelectSound(Lnet/minecraft/client/sounds/SoundManager;)Z",
 			shift = At.Shift.AFTER
 		),
 		cancellable = true

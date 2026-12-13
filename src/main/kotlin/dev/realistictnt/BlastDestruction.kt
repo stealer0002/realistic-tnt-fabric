@@ -1505,7 +1505,7 @@ object BlastDestruction {
 			val p = hit.pos
 			val floor = level.chunkSource.getChunkNow(p.x shr 4, p.z shr 4)?.getBlockState(p)
 			if (floor != null && floor.fluidState.isEmpty && !floor.getCollisionShape(level, p).isEmpty)
-				level.playSound(null, p.x + 0.5, p.y + 1.0, p.z + 0.5, net.minecraft.sounds.SoundEvents.GLASS_BREAK,
+				level.playSound(null, p.x + 0.5, p.y + 1.0, p.z + 0.5, net.minecraft.sounds.SoundEvents.GLASS.breakSound().orElseThrow(),
 					net.minecraft.sounds.SoundSource.BLOCKS, 0.32f, 1.65f)
 			true
 		}

@@ -149,7 +149,7 @@ object LodMap {
 		// One extra row to the north for the slope shading of the first row.
 		val heights = IntArray(n * (n + 1))
 		for (row in 0..n) for (col in 0 until n) {
-			heights[row * n + col] = gen.getBaseHeight(x0 + col * step, z0 + (row - 1) * step, Heightmap.Types.WORLD_SURFACE_WG, level, rs)
+			heights[row * n + col] = gen.getFirstFreeHeight(x0 + col * step, z0 + (row - 1) * step, Heightmap.Types.WORLD_SURFACE_WG, level, rs)
 		}
 		val out = ByteArray(n * n)
 		for (row in 0 until n) for (col in 0 until n) {
