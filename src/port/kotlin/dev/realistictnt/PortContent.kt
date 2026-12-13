@@ -18,6 +18,10 @@ import net.minecraft.world.level.levelgen.Heightmap
 internal fun ServerPlayer.sendOverlayMessage(text: Component) = displayClientMessage(text, true)
 
 object WorldOps {
+    fun blockName(level: ServerLevel, x: Int, y: Int, z: Int): String {
+        val chunk = level.chunkSource.getChunkNow(x shr 4, z shr 4) ?: return ""
+        return BuiltInRegistries.BLOCK.getKey(chunk.getBlockState(net.minecraft.core.BlockPos(x, y, z)).block).toString()
+    }
     fun dimensionId(level: Level) = level.dimension().location().toString()
     fun surfaceHeight(level: ServerLevel, type: Heightmap.Types, x: Int, z: Int): Int? {
         val chunk = level.chunkSource.getChunkNow(x shr 4, z shr 4) ?: return null
@@ -47,5 +51,22 @@ object ModContent {
     val FALLOUT_ASH_PARTICLE = particle("fallout_ash")
     val SOOTY_SNOW_PARTICLE = particle("sooty_snow")
     val CONTRAIL_PARTICLE = particle("contrail")
-    fun init() = Unit
+    val DETONATOR = item("detonator", DetonatorItem(Item.Properties().stacksTo(1)))
+    val VALUED_BLOCKS = dev.realistictnt.core.BlastConstants.VALUED_TNT.map { (name, worth) ->
+        block(name.substringAfter(':'), ValuedTntBlock(worth,
+            BlockBehaviour.Properties.ofFullCopy(net.minecraft.world.level.block.Blocks.TNT)))
+    }
+    fun init() {
+        net.fabricmc.fabric.api.itemgroup.v1.ItemGroupEvents.modifyEntriesEvent(
+            net.minecraft.world.item.CreativeModeTabs.REDSTONE_BLOCKS
+        ).register { entries ->
+            VALUED_BLOCKS.forEach { entries.accept(it) }
+            entries.accept(DETONATOR)
+        }
+        net.fabricmc.fabric.api.itemgroup.v1.ItemGroupEvents.modifyEntriesEvent(
+            net.minecraft.world.item.CreativeModeTabs.TOOLS_AND_UTILITIES
+        ).register { entries ->
+            listOf(GEIGER_COUNTER, DOSIMETER, POTASSIUM_IODIDE, PRUSSIAN_BLUE).forEach { entries.accept(it) }
+        }
+    }
 }

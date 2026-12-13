@@ -1,6 +1,7 @@
 package dev.realistictnt.port
 
 import dev.realistictnt.NuclearWinter
+import dev.realistictnt.ModAttachments
 import dev.realistictnt.WorldOps
 import dev.realistictnt.core.*
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerChunkEvents
@@ -54,15 +55,15 @@ object Blasts {
         val cell = tnt.blockPosition()
         val (cluster, _) = BlastMath.tntCluster(Int3(cell.x, cell.y, cell.z), BlastConfig.get().maxFold) { p ->
             val pos = BlockPos(p.x, p.y, p.z)
-            val chunk = level.chunkSource.getChunkNow(p.x shr 4, p.z shr 4)
-            if (chunk != null && level.worldBorder.isWithinBounds(pos) && chunk.getBlockState(pos).`is`(Blocks.TNT))
-                "minecraft:tnt" else "minecraft:air"
+            if (level.worldBorder.isWithinBounds(pos)) WorldOps.blockName(level, p.x, p.y, p.z) else ""
         }
-        if (cluster.isEmpty()) return false
-        var mass = 1L
+        var mass = tnt.getAttached(ModAttachments.WORTH) ?: 1L
+        if (cluster.isEmpty() && mass == 1L) return false
         for (p in cluster) {
             val pos = BlockPos(p.x, p.y, p.z)
-            if (level.getBlockState(pos).`is`(Blocks.TNT) && level.setBlock(pos, Blocks.AIR.defaultBlockState(), 18)) mass++
+            val worth = BlastMath.tntWorth(WorldOps.blockName(level, p.x, p.y, p.z)) ?: continue
+            if (level.setBlock(pos, Blocks.AIR.defaultBlockState(), 18))
+                mass = min(BlastConstants.MAX_YIELD_LONG, mass + worth)
         }
         if (mass == 1L) return false
         start(level, tnt.position(), mass.toFloat(), false)

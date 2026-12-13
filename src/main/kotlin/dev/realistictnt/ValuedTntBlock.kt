@@ -2,39 +2,31 @@ package dev.realistictnt
 
 import net.minecraft.core.BlockPos
 import net.minecraft.server.level.ServerLevel
+import net.minecraft.world.entity.LivingEntity
 import net.minecraft.world.entity.item.PrimedTnt
+import net.minecraft.world.level.Level
 import net.minecraft.world.level.Explosion
 import net.minecraft.world.level.block.TntBlock
 import net.minecraft.world.level.block.state.BlockState
-import net.minecraft.world.level.gamerules.GameRules
 
-class ValuedTntBlock(
-	val worth: Long,
-	properties: Properties
-) : TntBlock(properties) {
+class ValuedTntBlock(val worth: Long, properties: Properties) : TntBlock(properties) {
+    override fun wasExploded(level: Level, pos: BlockPos, explosion: Explosion) {
+        if (level !is ServerLevel) return
+        val primed = make(level, pos, defaultBlockState(), explosion.indirectSourceEntity)
+        primed.fuse = level.random.nextInt(primed.fuse / 4) + primed.fuse / 8
+        level.addFreshEntity(primed)
+    }
 
-	companion object {
-		/** State of a valued TNT that fire just burnt away, read by TntBlockMixin while it primes. */
-		@JvmField
-		val BURNT_STATE: ThreadLocal<BlockState?> = ThreadLocal()
-	}
+    companion object {
+        @JvmField val BURNT_STATE = ThreadLocal<BlockState>()
 
-	override fun wasExploded(level: ServerLevel, pos: BlockPos, explosion: Explosion) {
-		if (!level.gameRules.get(GameRules.TNT_EXPLODES)) {
-			return
-		}
-		val primed = PrimedTnt(
-			level,
-			pos.x + 0.5,
-			pos.y.toDouble(),
-			pos.z + 0.5,
-			explosion.indirectSourceEntity
-		)
-		primed.blockState = defaultBlockState()
-		primed.fuse = PrimedTnt.getRandomShortFuse(primed.fuse, level.random)
-		primed.setAttached(ModAttachments.WORTH, worth)
-		// Set off by a blast: keeps vanilla's short random fuse and is not followed as a mass
-		// (Rust: tnt_primed is not raised for TNT set off by a blast).
-		FuseController.withFixedFuseSuppress { level.addFreshEntity(primed) }
-	}
+        @JvmStatic fun assign(entity: PrimedTnt, state: BlockState) {
+            val block = state.block as? ValuedTntBlock ?: return
+            entity.blockState = state
+            entity.setAttached(ModAttachments.WORTH, block.worth)
+        }
+
+        fun make(level: ServerLevel, pos: BlockPos, state: BlockState, owner: LivingEntity?): PrimedTnt =
+            PrimedTnt(level, pos.x + 0.5, pos.y.toDouble(), pos.z + 0.5, owner).also { assign(it, state) }
+    }
 }

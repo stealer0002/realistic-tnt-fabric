@@ -51,4 +51,17 @@ public abstract class FireSpreadMixin {
 	) {
 		if (level instanceof ServerLevel server) FireEngine.afterBurnCheck(server, pos, fuel.get());
 	}
+
+    @com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation(method = CHECK_BURN_OUT,
+        at = @At(value = "INVOKE", target = "Lnet/minecraft/world/level/block/TntBlock;explode(Lnet/minecraft/world/level/Level;Lnet/minecraft/core/BlockPos;)V"))
+    private void realisticTnt$burnt(Level level, BlockPos pos,
+            com.llamalad7.mixinextras.injector.wrapoperation.Operation<Void> original,
+            @Share("fuel") LocalRef<BlockState> fuel) {
+        dev.realistictnt.ValuedTntBlock.BURNT_STATE.set(fuel.get());
+        try {
+            original.call(level, pos);
+        } finally {
+            dev.realistictnt.ValuedTntBlock.BURNT_STATE.remove();
+        }
+    }
 }
