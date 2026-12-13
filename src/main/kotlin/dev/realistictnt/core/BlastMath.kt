@@ -578,11 +578,8 @@ object BlastMath {
 		return if (high >= low) (low to high) else null
 	}
 
-	fun craterFloor(dimension: String): Int = when (dimension) {
-		"minecraft:the_nether" -> 5
-		"minecraft:the_end" -> 1
-		else -> -59
-	}
+	// One above the world's real bottom: a fixed -59 left superflat ground (-63..-61) with no crater at all.
+	fun craterFloor(minY: Int): Int = minY + 1
 
 	fun shockDamage(dist: Double, yieldTnt: Float, maxRange: Double): Float {
 		if (dist < 0.0 || dist > maxRange || maxRange <= 0.0) return 0.0f
