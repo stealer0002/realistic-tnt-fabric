@@ -1,5 +1,6 @@
 package dev.realistictnt.port
 
+import com.mojang.blaze3d.platform.InputConstants
 import com.mojang.blaze3d.systems.RenderSystem
 import com.mojang.blaze3d.vertex.BufferUploader
 import com.mojang.blaze3d.vertex.DefaultVertexFormat
@@ -7,13 +8,17 @@ import com.mojang.blaze3d.vertex.Tesselator
 import com.mojang.blaze3d.vertex.VertexFormat
 import dev.realistictnt.FalloutMapPayload
 import dev.realistictnt.FalloutStatusPayload
+import dev.realistictnt.LodTilePayload
 import dev.realistictnt.ModContent
 import dev.realistictnt.NuclearWinterPayload
+import dev.realistictnt.OpenAssemblyScreenPayload
+import dev.realistictnt.OpenTacticalRemotePayload
 import dev.realistictnt.TsunamiSpawnPayload
 import dev.realistictnt.TsunamiSyncPayload
 import dev.realistictnt.port.client.BlackRainParticle
 import dev.realistictnt.port.client.ClientBlastManager
 import dev.realistictnt.port.client.ContrailParticle
+import dev.realistictnt.port.client.DetonatorHud
 import dev.realistictnt.port.client.FalloutAshParticle
 import dev.realistictnt.port.client.FalloutClient
 import dev.realistictnt.port.client.FalloutMapClient
@@ -22,16 +27,27 @@ import dev.realistictnt.port.client.IrisCloudCompat
 import dev.realistictnt.port.client.NuclearWinterClient
 import dev.realistictnt.port.client.RadiationOverlay
 import dev.realistictnt.port.client.ShockwaveRenderer
+import dev.realistictnt.port.client.holo.ExploredMap
+import dev.realistictnt.port.client.holo.HoloPanelController
+import dev.realistictnt.port.client.holo.HoloPanelRenderer
+import dev.realistictnt.port.client.holo.LodMapClient
+import dev.realistictnt.port.client.holo.StrikeLog
+import dev.realistictnt.port.client.holo.TacticalRemotePanel
 import net.fabricmc.api.ClientModInitializer
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientChunkEvents
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientWorldEvents
+import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking
 import net.fabricmc.fabric.api.client.particle.v1.ParticleFactoryRegistry
 import net.fabricmc.fabric.api.client.rendering.v1.HudRenderCallback
 import net.fabricmc.fabric.api.client.rendering.v1.WorldRenderContext
 import net.fabricmc.fabric.api.client.rendering.v1.WorldRenderEvents
+import net.minecraft.client.KeyMapping
 import net.minecraft.client.renderer.GameRenderer
+import org.lwjgl.glfw.GLFW
 import org.lwjgl.opengl.GL11
 import org.lwjgl.opengl.GL14
 import java.util.UUID
@@ -54,6 +70,16 @@ class WaveClient : ClientModInitializer {
 			val snap = IrisCloudCompat.snapshot(height, overworld)
 			snap.layer to snap.nativePatched
 		}
+
+		val notebookKey = KeyBindingHelper.registerKeyBinding(
+			KeyMapping(
+				"key.realistic_tnt.tactical_notebook",
+				InputConstants.Type.KEYSYM,
+				GLFW.GLFW_KEY_K,
+				"category.realistic_tnt",
+			)
+		)
+
 		ClientPlayNetworking.registerGlobalReceiver(Wave.TYPE) { wave, context ->
 			context.client().execute {
 				val world = context.client().level ?: return@execute
@@ -79,21 +105,56 @@ class WaveClient : ClientModInitializer {
 		ClientPlayNetworking.registerGlobalReceiver(TsunamiSyncPayload.TYPE) { payload, context ->
 			context.client().execute { ClientBlastManager.onTsunamiSync(context.client(), payload) }
 		}
+		ClientPlayNetworking.registerGlobalReceiver(OpenTacticalRemotePayload.TYPE) { payload, context ->
+			context.client().execute { HoloPanelController.openTacticalRemote(context.client(), payload.offHand) }
+		}
+		ClientPlayNetworking.registerGlobalReceiver(OpenAssemblyScreenPayload.TYPE) { payload, context ->
+			context.client().execute { HoloPanelController.openAssembly(context.client(), payload.pos) }
+		}
+		ClientPlayNetworking.registerGlobalReceiver(LodTilePayload.TYPE) { payload, context ->
+			context.client().execute { LodMapClient.onPayload(payload) }
+		}
 
+		ClientTickEvents.START_CLIENT_TICK.register { client ->
+			while (notebookKey.consumeClick()) {
+				HoloPanelController.toggleFromKey(client)
+			}
+			HoloPanelController.onStartTick(client)
+		}
 		ClientTickEvents.END_CLIENT_TICK.register { client ->
 			ClientBlastManager.onClientTick(client)
 			NuclearWinterClient.onClientTick(client)
 			FalloutClient.onClientTick(client)
+			ExploredMap.onClientTick(client)
 		}
 
-		val resetAll: () -> Unit = {
+		ClientChunkEvents.CHUNK_LOAD.register { level, chunk -> ExploredMap.onChunkLoad(level, chunk) }
+		ClientChunkEvents.CHUNK_UNLOAD.register { level, chunk -> ExploredMap.onChunkUnload(level, chunk) }
+
+		ClientPlayConnectionEvents.DISCONNECT.register { _, _ ->
 			active.clear()
 			ClientBlastManager.clear()
 			NuclearWinterClient.clear()
 			FalloutClient.clear()
+			HoloPanelController.close()
+			ExploredMap.disconnect()
+			LodMapClient.clear()
+			StrikeLog.clear()
+			TacticalRemotePanel.clearTargets()
 		}
-		ClientPlayConnectionEvents.DISCONNECT.register { _, _ -> resetAll() }
-		ClientWorldEvents.AFTER_CLIENT_WORLD_CHANGE.register { _, _ -> resetAll() }
+		ClientWorldEvents.AFTER_CLIENT_WORLD_CHANGE.register { _, _ ->
+			active.clear()
+			ClientBlastManager.clear()
+			NuclearWinterClient.clear()
+			FalloutClient.clear()
+			HoloPanelController.close()
+			ExploredMap.onLevelChange()
+			LodMapClient.clear()
+		}
+		ClientLifecycleEvents.CLIENT_STOPPING.register {
+			HoloPanelController.close()
+			ExploredMap.save()
+		}
 
 		ParticleFactoryRegistry.getInstance().register(ModContent.BLACK_RAIN_PARTICLE, BlackRainParticle::Provider)
 		ParticleFactoryRegistry.getInstance().register(ModContent.FALLOUT_ASH_PARTICLE, FalloutAshParticle::Provider)
@@ -103,8 +164,10 @@ class WaveClient : ClientModInitializer {
 		HudRenderCallback.EVENT.register { gui, deltaTracker ->
 			RadiationOverlay.render(gui, deltaTracker)
 			GeigerHud.render(gui, deltaTracker)
+			DetonatorHud.render(gui, deltaTracker)
 		}
 
+		WorldRenderEvents.AFTER_TRANSLUCENT.register(HoloPanelRenderer::onAfterTranslucent)
 		WorldRenderEvents.LAST.register(::renderFallbackRing)
 	}
 
