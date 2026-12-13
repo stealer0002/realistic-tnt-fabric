@@ -5,6 +5,9 @@
   "version": "${version}",
   "license": "MIT",
   "environment": "*",
+  "entrypoints": {
+    "main": ["dev.realistictnt.port.WaveServer"]
+  },
   "mixins": ["realistic_tnt.port.mixins.json"],
   "depends": {
     "fabricloader": ">=0.20.1",
