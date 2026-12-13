@@ -47,6 +47,7 @@ float noise3(vec3 p) {
 }
 
 // Rays are camera relative, in blocks. Clip the volume before evaluating its density.
+vec3 eye;
 vec3 ray;
 float limit;
 vec3 rgb;
@@ -79,7 +80,7 @@ void blast(vec4 source, vec4 shape) {
     float age = source.w, life = min(22.0, 5.0+shape.x*0.24);
     float size = max(0.5, shape.x);
     float fade = 1.0-smoothstep(life*0.6,life,age);
-    vec3 base = source.xyz;
+    vec3 base = source.xyz - eye;
     float distanceToBase = length(base);
     float nearFade = smoothstep(0.22,1.85,distanceToBase/size);
     float amount = fade * mix(0.08,1.0,nearFade);
@@ -122,6 +123,7 @@ float sampleSector(mat4 table, float angle) {
 
 void surf(vec4 tide, vec4 crest, mat4 scales, mat4 starts) {
     if (crest.z <= 0.0 || tide.w <= 0.0) return;
+    tide.xyz -= eye;
     float a = dot(ray.xz,ray.xz), b = dot(ray.xz,tide.xz);
     float d = b*b-a*(dot(tide.xz,tide.xz)-tide.w*tide.w);
     if (a < 0.00001 || d <= 0.0) return;
@@ -143,12 +145,16 @@ void surf(vec4 tide, vec4 crest, mat4 scales, mat4 starts) {
 
 vec3 unproject(vec2 st, float depth) {
     vec4 p = InverseViewProjection*vec4(st*2.0-1.0,depth*2.0-1.0,1.0);
-    return p.xyz/max(0.000001,p.w);
+    return p.xyz/max(0.000001,p.w) - eye;
 }
 
 void main() {
     vec4 scene = texture(Scene,uv);
     float depth = texture(Depth,uv).r;
+    // View bob translates the projection in 1.21.1. The inverse image
+    // of (0,0,1,0) is the perspective eye, not necessarily the origin.
+    vec4 pinhole = InverseViewProjection[2];
+    eye = abs(pinhole.w) > 0.000001 ? pinhole.xyz / pinhole.w : vec3(0.0);
     ray = normalize(unproject(uv,0.5));
     limit = depth >= 1.0 ? 65536.0 : max(0.0,length(unproject(uv,depth))-0.035);
     float winter = Weather.x*smoothstep(5.0,110.0,limit);

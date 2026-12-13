@@ -74,3 +74,27 @@ for i in range(4):
 assert draw("surf",True).any()
 program["Crest0"] = (0,0,0,0)
 assert not draw("reset").any()
+
+
+# GameRenderer multiplies view bob into the projection. Translating the eye
+# there must agree with moving the event in camera-relative coordinates.
+def check_bob(label, uniform, origin):
+    dx, dy = 0.19, -0.10
+    x, y, z, w = origin
+    offset = np.eye(4)
+    offset[0, 3], offset[1, 3] = -dx, -dy
+    program[uniform] = (x-dx, y-dy, z, w)
+    reference = draw(label + " reference", True)
+    assert reference.any()
+    program[uniform] = origin
+    program["InverseViewProjection"].write(np.linalg.inv(projection @ offset).T.astype("f4").tobytes())
+    translated = draw(label + " projection translation", True)
+    assert np.count_nonzero(reference ^ translated) <= 4, "View bob shifted " + label
+    program["InverseViewProjection"].write(np.linalg.inv(projection).T.astype("f4").tobytes())
+
+
+program["Shape0"] = (16, 20, 0, 0)
+check_bob("blast", "Origin0", (0, -8, -60, 0.45))
+program["Shape0"] = (0, 0, 0, 0)
+program["Crest0"] = (10, 4, 1, 0)
+check_bob("wave", "Tide0", (0, -4, -50, 15))

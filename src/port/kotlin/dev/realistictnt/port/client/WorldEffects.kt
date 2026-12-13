@@ -59,7 +59,14 @@ object WorldEffects {
         val main = mc.mainRenderTarget
         val w = main.width
         val h = main.height
-        if (w <= 0 || h <= 0 || main.depthTextureId <= 0 || main.colorTextureId <= 0) return
+        // Fabulous ends with a full-screen blit into a cleared main target.
+        // Its translucent layer still holds the depth copied by LevelRenderer
+        // from the world. Never substitute the depth of the compositing quad.
+        val depth = if (ctx.advancedTranslucency()) {
+            ctx.worldRenderer().getTranslucentTarget() ?: return
+        } else main
+        if (w <= 0 || h <= 0 || main.colorTextureId <= 0) return
+        if (depth.width != w || depth.height != h || depth.depthTextureId <= 0) return
         inverse.set(ctx.projectionMatrix()).mul(ctx.positionMatrix()).invert()
         if (!inverse.isFinite) return
         val camera = ctx.camera().position
@@ -101,7 +108,7 @@ object WorldEffects {
         fx.getUniform("Weather")?.set(winter, tuning.tntDistortion, tuning.tntFlash,
             BlastMath.visualSize(tuning.mushroomMinYield))
         fx.setSampler("Scene", main.colorTextureId)
-        fx.setSampler("Depth", main.depthTextureId)
+        fx.setSampler("Depth", depth.depthTextureId)
         try {
             val output = scratch ?: TextureTarget(w, h, false, Minecraft.ON_OSX).also { scratch = it }
             if (output.width != w || output.height != h) output.resize(w, h, Minecraft.ON_OSX)
