@@ -1,5 +1,11 @@
 package dev.realistictnt.port;
 
+import io.netty.buffer.Unpooled;
+import java.util.UUID;
+import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.network.protocol.common.ClientboundCustomPayloadPacket;
+import net.minecraft.network.protocol.common.ServerboundCustomPayloadPacket;
+import net.minecraft.world.phys.Vec3;
 import net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents;
 import net.fabricmc.fabric.api.gametest.v1.FabricGameTest;
 import net.minecraft.gametest.framework.GameTest;
@@ -27,5 +33,28 @@ public class WaveTest implements FabricGameTest {
         helper.assertTrue(events[1] == 1 && target.getHealth() < target.getMaxHealth(),
             "Explosion damage events: " + events[1]);
         helper.succeed();
+    }
+
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void playPacketRoundTrip(GameTestHelper helper) {
+        var buffer = new RegistryFriendlyByteBuf(Unpooled.buffer(), helper.getLevel().registryAccess());
+        var sent = new Wave(UUID.randomUUID(), new Vec3(-18.5, 64, 450.25), 4f);
+        var player = UUID.randomUUID();
+        var receipts = new Receipts();
+        receipts.sent(player, sent.getId());
+        try {
+            var outbound = ClientboundCustomPayloadPacket.GAMEPLAY_STREAM_CODEC;
+            outbound.encode(buffer, new ClientboundCustomPayloadPacket(sent));
+            var received = (Wave) outbound.decode(buffer).payload();
+            helper.assertTrue(sent.equals(received) && !buffer.isReadable(), "Incorrect play S2C payload");
+            var inbound = ServerboundCustomPayloadPacket.STREAM_CODEC;
+            inbound.encode(buffer, new ServerboundCustomPayloadPacket(new Receipt(received.getId())));
+            var receipt = (Receipt) inbound.decode(buffer).payload();
+            helper.assertTrue(receipts.accept(player, receipt.getId()) && !buffer.isReadable(),
+                "Incorrect play C2S receipt");
+            helper.succeed();
+        } finally {
+            buffer.release();
+        }
     }
 }
