@@ -1,6 +1,6 @@
 package dev.realistictnt.client.holo
 
-import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderContext
+import net.fabricmc.fabric.api.client.rendering.v1.level.LevelSubmitContext
 import net.minecraft.client.Minecraft
 
 /**
@@ -13,7 +13,7 @@ import net.minecraft.client.Minecraft
  * final size.
  */
 object HoloPanelRenderer {
-	fun onCollectSubmits(ctx: LevelRenderContext) {
+	fun onCollectSubmits(ctx: LevelSubmitContext) {
 		val panel = HoloPanelController.current ?: return
 		val mc = Minecraft.getInstance()
 		val player = mc.player ?: return

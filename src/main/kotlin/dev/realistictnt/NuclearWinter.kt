@@ -13,7 +13,6 @@ import net.minecraft.resources.Identifier
 import net.minecraft.server.level.ServerLevel
 import net.minecraft.server.level.ServerPlayer
 import net.minecraft.tags.BlockTags
-import net.minecraft.tags.FluidTags
 import net.minecraft.tags.ItemTags
 import net.minecraft.world.entity.EquipmentSlot
 import net.minecraft.world.level.Level
@@ -24,6 +23,7 @@ import net.minecraft.world.level.block.CampfireBlock
 import net.minecraft.world.level.block.SnowLayerBlock
 import net.minecraft.world.level.block.state.BlockState
 import net.minecraft.world.level.levelgen.Heightmap
+import net.minecraft.world.level.material.Fluids
 import net.minecraft.world.level.saveddata.SavedData
 import net.minecraft.world.level.saveddata.SavedDataType
 import kotlin.math.abs
@@ -194,7 +194,7 @@ object NuclearWinter {
 			val below = pos.below()
 			val belowState = level.getBlockState(below)
 			val fluid = belowState.fluidState
-			if (belowState.`is`(Blocks.WATER) && fluid.`is`(FluidTags.WATER) && fluid.isSource) {
+			if (belowState.`is`(Blocks.WATER) && fluid.`is`(Fluids.WATER) && fluid.isSource) {
 				level.setBlock(below, Blocks.ICE.defaultBlockState(), Block.UPDATE_ALL)
 				continue
 			}

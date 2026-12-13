@@ -27,7 +27,6 @@ import net.minecraft.world.level.block.Block
 import net.minecraft.world.level.block.DoorBlock
 import net.minecraft.world.level.block.LevelEvent
 import net.minecraft.network.protocol.game.ClientboundLightUpdatePacket
-import net.minecraft.network.protocol.game.ClientboundSetEntityMotionPacket
 import net.minecraft.server.level.ServerLevel
 import net.minecraft.server.level.ServerPlayer
 import net.minecraft.tags.BlockTags
@@ -359,7 +358,7 @@ object BlastDestruction {
 	 */
 	fun carve(level: ServerLevel, dimension: String, blast: BlastState, from: Double, to: Double) {
 		val radius = BlastMath.craterRadius(blast.yieldTnt, BlastConfig.get(), blast.profile)
-		val floorY = BlastMath.craterFloor(dimension)
+		val floorY = BlastMath.craterFloor(level.minY)
 		val blastId = blast.id.toULong()
 		val fused = blast.yieldTnt >= BlastConstants.GLASS_YIELD
 		val center = blast.center
@@ -1019,7 +1018,7 @@ object BlastDestruction {
 		val center = record.centerArray()
 		val radius = record.radius()
 		val maxR = radius * 1.1
-		val floorY = BlastMath.craterFloor(dimension)
+		val floorY = BlastMath.craterFloor(level.minY)
 		val blastId = record.blastId.toULong()
 		val fused = record.yieldTnt >= BlastConstants.GLASS_YIELD
 
@@ -1505,7 +1504,7 @@ object BlastDestruction {
 			val p = hit.pos
 			val floor = level.chunkSource.getChunkNow(p.x shr 4, p.z shr 4)?.getBlockState(p)
 			if (floor != null && floor.fluidState.isEmpty && !floor.getCollisionShape(level, p).isEmpty)
-				level.playSound(null, p.x + 0.5, p.y + 1.0, p.z + 0.5, net.minecraft.sounds.SoundEvents.GLASS_BREAK,
+				level.playSound(null, p.x + 0.5, p.y + 1.0, p.z + 0.5, net.minecraft.sounds.SoundEvents.GLASS.breakSound().orElseThrow(),
 					net.minecraft.sounds.SoundSource.BLOCKS, 0.32f, 1.65f)
 			true
 		}
@@ -1833,19 +1832,18 @@ object BlastDestruction {
 			val dy = blast.center[1] - entity.y
 			val dz = blast.center[2] - entity.z
 			val dist = sqrt(dx * dx + dy * dy + dz * dz)
-			if (impulse > 0.0 && dist > 1.0) {
+			val flyingCreative = entity is net.minecraft.world.entity.player.Player && entity.isCreative && entity.abilities.flying
+			if (impulse > 0.0 && dist > 1.0 && !flyingCreative) {
 				val ux = dx / dist
 				val uy = max(dy / dist, 0.0) * 0.35
 				val uz = dz / dist
 				val s = impulse
-				entity.push(
+				WorldOps.applyEntityImpulse(
+					entity,
 					(ux * s).coerceIn(-0.5, 0.5),
 					(uy * s).coerceIn(-0.5, 0.5),
 					(uz * s).coerceIn(-0.5, 0.5),
 				)
-				if (entity is ServerPlayer) {
-					entity.connection.send(ClientboundSetEntityMotionPacket(entity))
-				}
 			}
 			target.ticksLeft -= 1
 			if (target.ticksLeft <= 0) {
@@ -1944,16 +1942,17 @@ object BlastDestruction {
 			}
 			// Like vanilla explosions: a creative player flying is not knocked back.
 			val flyingCreative = entity is net.minecraft.world.entity.player.Player && entity.isCreative && entity.abilities.flying
-			val v = BlastMath.throwVec(blast.center, at, push)
-			if (!flyingCreative) entity.push(v[0], v[1], v[2])
-			if (!flyingCreative && blast.profile == BlastProfile.THERMOBARIC && push > 0.0) {
-				enqueueSuction(blast, id, push)
-			}
-			if (entity is ServerPlayer) {
-				entity.connection.send(ClientboundSetEntityMotionPacket(entity))
-				if (!entity.isSpectator && net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking.canSend(entity, ShockImpactPayload.TYPE)) {
-					net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking.send(entity, ShockImpactPayload((push / 3.9).toFloat().coerceIn(0f, 1f)))
+			if (!flyingCreative) {
+				val v = BlastMath.throwVec(blast.center, at, push)
+				WorldOps.applyEntityImpulse(entity, v[0], v[1], v[2])
+				if (blast.profile == BlastProfile.THERMOBARIC && push > 0.0) {
+					enqueueSuction(blast, id, push)
 				}
+			}
+			if (entity is ServerPlayer && !entity.isSpectator &&
+				net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking.canSend(entity, ShockImpactPayload.TYPE)
+			) {
+				net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking.send(entity, ShockImpactPayload((push / 3.9).toFloat().coerceIn(0f, 1f)))
 			}
 		}
 		return reached

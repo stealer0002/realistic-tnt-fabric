@@ -84,16 +84,17 @@ object OrdnanceEntitySupport {
 		setFuse: (Int) -> Unit,
 		onDetonate: (ServerLevel) -> Unit,
 	) {
-		if (!entity.isNoGravity) {
-			entity.deltaMovement = entity.deltaMovement.add(0.0, -0.04, 0.0)
-		}
-		entity.move(MoverType.SELF, entity.deltaMovement)
-		entity.deltaMovement = entity.deltaMovement.scale(0.98)
-		if (entity.onGround()) {
-			entity.deltaMovement = entity.deltaMovement.multiply(0.7, -0.5, 0.7)
-		}
-
 		if (level is ServerLevel) {
+			// 26.4 throws if the client moves an entity it may not simulate; the server moves it and syncs.
+			if (!entity.isNoGravity) {
+				entity.deltaMovement = entity.deltaMovement.add(0.0, -0.04, 0.0)
+			}
+			entity.move(MoverType.SELF, entity.deltaMovement)
+			entity.deltaMovement = entity.deltaMovement.scale(0.98)
+			if (entity.onGround()) {
+				entity.deltaMovement = entity.deltaMovement.multiply(0.7, -0.5, 0.7)
+			}
+
 			val nextFuse = fuse - 1
 			setFuse(nextFuse)
 			if (nextFuse <= 0) {

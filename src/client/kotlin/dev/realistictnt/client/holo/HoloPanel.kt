@@ -417,7 +417,7 @@ class HoloUi(
 internal object HoloSounds {
 	fun click() {
 		Minecraft.getInstance().soundManager.play(
-			SimpleSoundInstance.forUI(SoundEvents.UI_BUTTON_CLICK, 1.0f)
+			SimpleSoundInstance.forUI(SoundEvents.UI_BUTTON_CLICK)
 		)
 	}
 }

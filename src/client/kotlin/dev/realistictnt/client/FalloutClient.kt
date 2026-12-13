@@ -319,7 +319,7 @@ object GeigerHud : HudElement {
 
 	private fun accent(band: Int): Int = BAND[band.coerceIn(0, 5)]
 
-	override fun extractRenderState(gui: GuiGraphicsExtractor, deltaTracker: DeltaTracker) {
+	override fun extractRenderState(gui: GuiGraphicsExtractor) {
 		if (CinematicClient.isActive()) return
 		val client = Minecraft.getInstance()
 		if (!FalloutClient.holdsGeiger(client)) return
@@ -453,7 +453,7 @@ object RadiationOverlay : HudElement {
 	val ID: Identifier = Identifier.fromNamespaceAndPath(RealisticTnt.MOD_ID, "radiation_overlay")
 	private val random = java.util.Random()
 
-	override fun extractRenderState(gui: GuiGraphicsExtractor, deltaTracker: DeltaTracker) {
+	override fun extractRenderState(gui: GuiGraphicsExtractor) {
 		if (CinematicClient.isActive()) return
 		val client = Minecraft.getInstance()
 		val player = client.player ?: return
@@ -461,8 +461,9 @@ object RadiationOverlay : HudElement {
 		val stage = if (effect != null) effect.amplifier + 1 else 0
 		val w = gui.guiWidth()
 		val h = gui.guiHeight()
+		if (w <= 0 || h <= 0) return
 		if (stage > 0) {
-			val t = (player.tickCount + deltaTracker.getGameTimeDeltaPartialTick(false)) / 20.0
+			val t = (player.tickCount + Minecraft.getInstance().deltaTracker.getGameTimeDeltaPartialTick(false)) / 20.0
 			val pulse = 0.65 + 0.35 * sin(t * (1.2 + stage * 0.5))
 			val maxAlpha = (0.10 + 0.07 * stage) * pulse
 			val band = (minOf(w, h) * (0.10 + 0.03 * stage)).toInt().coerceAtLeast(8)

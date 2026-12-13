@@ -16,7 +16,7 @@ import kotlin.math.max
 object CinematicOverlayHud : HudElement {
 	val ID: Identifier = Identifier.fromNamespaceAndPath(RealisticTnt.MOD_ID, "cinematic_overlay")
 
-	override fun extractRenderState(gui: GuiGraphicsExtractor, deltaTracker: DeltaTracker) {
+	override fun extractRenderState(gui: GuiGraphicsExtractor) {
 		if (!CinematicClient.isActive()) return
 		val w = gui.guiWidth()
 		val h = gui.guiHeight()

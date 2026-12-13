@@ -8,9 +8,11 @@ import dev.realistictnt.core.BlastPerfProfiler;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Entity;
-import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.ServerExplosion;
 import net.minecraft.world.phys.Vec3;
+import net.minecraft.network.protocol.Packet;
+import net.minecraft.network.protocol.game.ClientboundAddEntityMotionPacket;
+import net.minecraft.server.network.ServerGamePacketListenerImpl;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
@@ -21,7 +23,6 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 import java.util.List;
-import java.util.Map;
 
 @Mixin(ServerExplosion.class)
 public abstract class ServerExplosionMixin {
@@ -163,33 +164,40 @@ public abstract class ServerExplosionMixin {
 		}
 	}
 
+	/**
+	 * 26.4 dropped the hitPlayers map: a player's knockback now goes straight out as a motion packet,
+	 * so the same scaling is applied to the packet's impulse before it is sent.
+	 */
 	@WrapOperation(
 		method = "hurtEntities()V",
 		at = @At(
 			value = "INVOKE",
-			target = "Ljava/util/Map;put(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;"
+			target = "Lnet/minecraft/server/network/ServerGamePacketListenerImpl;send(Lnet/minecraft/network/protocol/Packet;)V"
 		)
 	)
-	private Object realisticTnt$wrapHitPlayersPut(
-		Map<Player, Vec3> map,
-		Object key,
-		Object value,
-		Operation<Object> original
+	private void realisticTnt$wrapPlayerKnockbackPacket(
+		ServerGamePacketListenerImpl connection,
+		Packet<?> packet,
+		Operation<Void> original
 	) {
-		if (key instanceof Player player && value instanceof Vec3 vec) {
-			Vec3 scaled = BlastEngine.INSTANCE.scaleKnockback(
-				this.level,
-				this.center,
-				player,
-				vec,
-				this.realisticTnt$pendingYield,
-				this.realisticTnt$pendingDeferVanilla
-			);
-			if (scaled.equals(Vec3.ZERO)) {
-				return null;
+		if (packet instanceof ClientboundAddEntityMotionPacket motion) {
+			Entity hit = this.level.getEntity(motion.id());
+			if (hit != null) {
+				Vec3 scaled = BlastEngine.INSTANCE.scaleKnockback(
+					this.level,
+					this.center,
+					hit,
+					motion.impulse(),
+					this.realisticTnt$pendingYield,
+					this.realisticTnt$pendingDeferVanilla
+				);
+				if (scaled.equals(Vec3.ZERO)) {
+					return;
+				}
+				original.call(connection, new ClientboundAddEntityMotionPacket(motion.id(), scaled));
+				return;
 			}
-			return original.call(map, player, scaled);
 		}
-		return original.call(map, key, value);
+		original.call(connection, packet);
 	}
 }

@@ -8,7 +8,8 @@ import dev.realistictnt.core.ExploredMapCache
 import dev.realistictnt.core.LodMath
 import dev.realistictnt.core.StrikePreview
 import net.minecraft.client.Minecraft
-import net.minecraft.client.renderer.texture.DynamicTexture
+import net.minecraft.client.renderer.texture.ExternalTextureProvider
+import net.minecraft.client.renderer.texture.TextureResources
 import net.minecraft.resources.Identifier
 import net.minecraft.world.level.material.MapColor
 import kotlin.math.PI
@@ -21,7 +22,7 @@ import kotlin.math.roundToInt
 /**
  * Top-down map inside the notebook panel, drawn from [ExploredMap] in vanilla map colours. Left-drag
  * pans, a left click without dragging picks the target, +/- buttons zoom. Drawn into one shared
- * [DynamicTexture] that is redrawn only when the view or the explored data changes.
+ * GPU texture that is redrawn only when the view or the explored data changes.
  */
 class StrikeMapView(var centerX: Double, var centerZ: Double) {
 	/** Index into [ZOOMS]: blocks per map texel. */
@@ -218,7 +219,7 @@ class StrikeMapView(var centerX: Double, var centerZ: Double) {
 		val dataChanged = cache.revision != drawnRevision && tick - drawnTick >= 10
 		if (!viewChanged && !dataChanged) return
 		val tex = texture()
-		val image = tex.pixels ?: return
+		val image = tex.pixels
 		val bpt = blocksPerTexel
 		val minX = floor(centerX - TEX / 2.0 * bpt).toInt()
 		val minZ = floor(centerZ - TEX / 2.0 * bpt).toInt()
@@ -291,11 +292,41 @@ class StrikeMapView(var centerX: Double, var centerZ: Double) {
 		private val UNEXPLORED = 0xFF0B1118.toInt()
 		private val LOD_DIM = 0x600B1118
 		private val TEXTURE_ID: Identifier = Identifier.fromNamespaceAndPath(RealisticTnt.MOD_ID, "dynamic/notebook_map")
-		private var texture: DynamicTexture? = null
+		private var texture: MapTexture? = null
 
-		private fun texture(): DynamicTexture = texture ?: DynamicTexture({ "notebook_map" }, NativeImage(TEX, TEX, false)).also {
-			Minecraft.getInstance().textureManager.register(TEXTURE_ID, it)
-			texture = it
+		private fun texture(): MapTexture = texture ?: MapTexture(NativeImage(TEX, TEX, false)).also { texture = it }
+
+		/** Releases the shared CPU image and GPU texture on client shutdown (ExternalTextureProvider does not close them). */
+		fun close() {
+			texture?.close()
+			texture = null
+		}
+	}
+
+	/**
+	 * 26.4 removed DynamicTexture: keep the pixels on the CPU and push them into one GPU texture registered
+	 * with the texture manager under [TEXTURE_ID]. [ExternalTextureProvider.releaseTexture] is a no-op, so
+	 * [StrikeMapView.close] frees both [gpu] and [pixels] on client shutdown.
+	 */
+	private class MapTexture(val pixels: NativeImage) {
+		private var gpu: TextureResources? = null
+
+		/** Makes the GPU texture once, then rewrites its pixels on each redraw (a new one per frame leaked while dragging). */
+		fun upload() {
+			val res = gpu
+			if (res != null) {
+				pixels.writeToGpuTexture(com.mojang.blaze3d.systems.RenderSystem.getDevice().createCommandEncoder(), res.texture())
+				return
+			}
+			val made = TextureResources.from2dImage({ "notebook_map" }, pixels)
+			gpu = made
+			Minecraft.getInstance().textureManager.registerProvider(TEXTURE_ID, ExternalTextureProvider(made))
+		}
+
+		fun close() {
+			gpu?.close()
+			gpu = null
+			pixels.close()
 		}
 	}
 }

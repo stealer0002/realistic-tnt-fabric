@@ -22,7 +22,7 @@ import net.minecraft.world.item.Items
 import net.minecraft.world.level.block.Block
 import net.minecraft.world.level.block.Blocks
 import net.minecraft.world.level.block.RotatedPillarBlock
-import net.minecraft.world.level.block.SoundType
+import net.minecraft.world.level.block.sounds.BlockSoundSets
 import net.minecraft.world.level.block.state.BlockBehaviour
 import net.minecraft.world.level.material.MapColor
 
@@ -81,7 +81,7 @@ object ModContent {
 				.setId(key)
 				.strength(2.0f)
 				.noOcclusion()
-				.sound(SoundType.METAL)
+				.sound(BlockSoundSets.METAL)
 		)
 	}
 
@@ -115,7 +115,7 @@ object ModContent {
 				.setId(key)
 				.strength(3.5f)
 				.noOcclusion()
-				.sound(SoundType.METAL)
+				.sound(BlockSoundSets.METAL)
 		)
 	}
 
@@ -381,14 +381,14 @@ object ModContent {
 			.setId(key)
 			.mapColor(MapColor.COLOR_BLACK)
 			.strength(strength)
-			.sound(SoundType.WOOD)
+			.sound(BlockSoundSets.WOOD)
 
 	private fun ordnanceBlockProperties(key: ResourceKey<Block>, strength: Float): BlockBehaviour.Properties =
 		BlockBehaviour.Properties.of()
 			.setId(key)
 			.strength(strength)
 			.noOcclusion()
-			.sound(SoundType.METAL)
+			.sound(BlockSoundSets.METAL)
 
 	private fun <T : Entity> registerEntityType(
 		path: String,

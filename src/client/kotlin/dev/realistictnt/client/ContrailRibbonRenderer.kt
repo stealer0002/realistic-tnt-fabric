@@ -3,7 +3,7 @@ package dev.realistictnt.client
 import com.mojang.blaze3d.vertex.PoseStack
 import com.mojang.blaze3d.vertex.VertexConsumer
 import dev.realistictnt.RealisticTnt
-import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderContext
+import net.fabricmc.fabric.api.client.rendering.v1.level.LevelSubmitContext
 import net.minecraft.client.Minecraft
 import net.minecraft.client.renderer.rendertype.RenderTypes
 import net.minecraft.client.renderer.texture.OverlayTexture
@@ -87,7 +87,7 @@ object ContrailRibbonRenderer {
 		return t * t * (3.0 - 2.0 * t)
 	}
 
-	fun onCollectSubmits(ctx: LevelRenderContext) {
+	fun onCollectSubmits(ctx: LevelSubmitContext) {
 		if (trails.isEmpty()) return
 		val mc = Minecraft.getInstance()
 		val partial = mc.deltaTracker.getGameTimeDeltaPartialTick(false).toDouble()

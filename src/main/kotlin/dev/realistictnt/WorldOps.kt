@@ -14,8 +14,10 @@ import net.fabricmc.fabric.api.tag.convention.v2.ConventionalBlockTags
 import net.minecraft.core.BlockPos
 import net.minecraft.core.SectionPos
 import net.minecraft.core.registries.BuiltInRegistries
+import net.minecraft.network.protocol.game.ClientboundAddEntityMotionPacket
 import net.minecraft.resources.Identifier
 import net.minecraft.server.level.ServerLevel
+import net.minecraft.server.level.ServerPlayer
 import net.minecraft.sounds.SoundEvents
 import net.minecraft.sounds.SoundSource
 import net.minecraft.tags.BlockTags
@@ -35,6 +37,23 @@ import java.util.WeakHashMap
 import java.util.concurrent.ConcurrentHashMap
 
 object WorldOps {
+
+	/**
+	 * Applies an additive velocity impulse matching vanilla 26.4 ServerExplosion: sends
+	 * [ClientboundAddEntityMotionPacket] to the controlling player (avoiding server-side drift when the
+	 * server does not simulate that entity's movement) and pushes directly on the server otherwise.
+	 */
+	fun applyEntityImpulse(entity: Entity, vx: Double, vy: Double, vz: Double) {
+		val controller = entity.controllingPassengerOrSelf
+		if (controller is ServerPlayer) {
+			controller.connection.send(ClientboundAddEntityMotionPacket(entity.id, net.minecraft.world.phys.Vec3(vx, vy, vz)))
+			if (entity.canSimulateMovement()) {
+				entity.push(vx, vy, vz)
+			}
+		} else {
+			entity.push(vx, vy, vz)
+		}
+	}
 
 	/** Nearby solid terrain between the listener and the blast, sampled at eye height. */
 	fun hasBlastCover(entity: Entity, center: DoubleArray, optical: Boolean = false): Boolean {

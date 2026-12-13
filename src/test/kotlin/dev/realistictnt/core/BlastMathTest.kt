@@ -320,7 +320,7 @@ class BlastMathTest {
 		assertTrue(high >= 98)
 		assertNull(BlastMath.craterSpan(50.0, 40.0, 64.0, 0.5, -59))
 		assertEquals(-59, BlastMath.craterSpan(0.0, 1000.0, 64.0, 0.5, -59)!!.first)
-		assertEquals(-59, BlastMath.craterFloor("minecraft:overworld"))
+		assertEquals(-63, BlastMath.craterFloor(-64))
 
 		assertEquals(0.0, BlastMath.rimPeak(8.0))
 		assertTrue(BlastMath.rimPeak(9.0) < 0.5)

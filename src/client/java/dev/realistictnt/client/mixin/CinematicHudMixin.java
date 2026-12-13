@@ -2,7 +2,6 @@ package dev.realistictnt.client.mixin;
 
 import dev.realistictnt.client.CinematicClient;
 import dev.realistictnt.client.CinematicOverlayHud;
-import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.Hud;
 import org.spongepowered.asm.mixin.Mixin;
@@ -19,11 +18,10 @@ public abstract class CinematicHudMixin {
 	@Inject(method = "extractRenderState", at = @At("HEAD"), cancellable = true)
 	private void realisticTnt$onlyCinemaOverlay(
 		GuiGraphicsExtractor gui,
-		DeltaTracker deltaTracker,
 		CallbackInfo ci
 	) {
 		if (!CinematicClient.isActive()) return;
-		CinematicOverlayHud.INSTANCE.extractRenderState(gui, deltaTracker);
+		CinematicOverlayHud.INSTANCE.extractRenderState(gui);
 		ci.cancel();
 	}
 }

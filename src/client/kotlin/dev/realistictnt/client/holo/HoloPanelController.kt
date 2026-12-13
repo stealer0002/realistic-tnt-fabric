@@ -124,14 +124,14 @@ object HoloPanelController {
 		val hit = panel.hit(eye, dir, eye)
 		if (hit == null) {
 			panel.hoveredIndex = -1
-			panel.onPointer(null, client.mouseHandler.isLeftPressed)
+			panel.onPointer(null, isLeftHeld(client))
 			return
 		}
 
 		val index = panel.regionAt(hit.x, hit.y)
 		panel.hoveredIndex = index
 		// Before the clicks: a press this tick starts a drag that the next tick's pointer call follows.
-		panel.onPointer(hit, client.mouseHandler.isLeftPressed)
+		panel.onPointer(hit, isLeftHeld(client))
 		val options = client.options
 		while (options.keyAttack.consumeClick()) {
 			if (active === panel) activate(panel, index, 0)
@@ -151,3 +151,12 @@ object HoloPanelController {
 		region.onClick(button)
 	}
 }
+
+/**
+ * 26.4 dropped MouseHandler.isLeftPressed. keyAttack.isDown can't stand in for it: onStartTick clears it every
+ * tick (so the panel click doesn't also swing), which ended every map drag after one tick. Ask SDL for the
+ * real button state instead (bit 0 = SDL_BUTTON_LMASK).
+ */
+@Suppress("UNUSED_PARAMETER")
+private fun isLeftHeld(client: net.minecraft.client.Minecraft): Boolean =
+	(org.lwjgl.sdl.SDLMouse.SDL_GetMouseState(null, null) and 1) != 0

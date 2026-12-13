@@ -70,8 +70,8 @@ class RealisticTntConfigScreen(private val parent: Screen?) :
 		)
 	}
 
-	override fun extractRenderState(graphics: GuiGraphicsExtractor, mouseX: Int, mouseY: Int, delta: Float) {
-		super.extractRenderState(graphics, mouseX, mouseY, delta)
+	override fun extractRenderState(graphics: GuiGraphicsExtractor) {
+		super.extractRenderState(graphics)
 		centered(graphics, title, 14, 0xFFFFFFFF.toInt())
 		centered(graphics, Component.translatable("realistic_tnt.config.note"), height - 44, 0xFFA0A0A0.toInt())
 	}

@@ -1,13 +1,14 @@
 package dev.realistictnt
 
 import com.mojang.brigadier.CommandDispatcher
-import com.mojang.brigadier.arguments.FloatArgumentType
-import com.mojang.brigadier.arguments.DoubleArgumentType
-import com.mojang.brigadier.arguments.LongArgumentType
+import net.minecraft.commands.arguments.FloatArgument
+import net.minecraft.commands.arguments.DoubleArgument
+import net.minecraft.commands.arguments.LongArgument
 import dev.realistictnt.core.FalloutMath
 import dev.realistictnt.core.BlastConstants
 import dev.realistictnt.core.BlastMath
 import net.minecraft.commands.CommandSourceStack
+import net.minecraft.commands.CommandPermissionLevels
 import net.minecraft.commands.Commands
 import net.minecraft.core.BlockPos
 import net.minecraft.network.chat.Component
@@ -19,7 +20,7 @@ object TntCommand {
 	fun register(dispatcher: CommandDispatcher<CommandSourceStack>) {
 		dispatcher.register(
 			Commands.literal("tnt")
-				.requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
+				.requires(Commands.hasPermission(CommandPermissionLevels.LEVEL_GAMEMASTERS))
 				.then(
 					Commands.literal("winter")
 						.executes { ctx ->
@@ -35,8 +36,8 @@ object TntCommand {
 							}
 						)
 						.then(
-							Commands.argument("intensity", FloatArgumentType.floatArg(0.0f, 1.0f)).executes { ctx ->
-								val v = FloatArgumentType.getFloat(ctx, "intensity")
+							Commands.argument("intensity", FloatArgument.floatArg(0.0f, 1.0f)).executes { ctx ->
+								val v = FloatArgument.getFloat(ctx, "intensity")
 								NuclearWinter.set(ctx.source.level, v)
 								ctx.source.sendSuccess({ Component.literal("Nuclear winter set to %.0f%%".format(v * 100.0f)) }, true)
 								1
@@ -46,17 +47,17 @@ object TntCommand {
 				.then(
 					Commands.literal("air")
 						.then(
-							Commands.argument("n", LongArgumentType.longArg(1L, BlastConstants.COMMAND_MAX_YIELD))
+							Commands.argument("n", LongArgument.longArg(1L, BlastConstants.COMMAND_MAX_YIELD))
 								.executes { ctx ->
-									val n = LongArgumentType.getLong(ctx, "n")
+									val n = LongArgument.getLong(ctx, "n")
 									execute(ctx.source, n, airburst = true)
 								}
 						)
 				)
 				.then(
-					Commands.argument("n", LongArgumentType.longArg(1L, BlastConstants.COMMAND_MAX_YIELD))
+					Commands.argument("n", LongArgument.longArg(1L, BlastConstants.COMMAND_MAX_YIELD))
 						.executes { ctx ->
-							val n = LongArgumentType.getLong(ctx, "n")
+							val n = LongArgument.getLong(ctx, "n")
 							execute(ctx.source, n)
 						}
 				)
@@ -76,10 +77,10 @@ object TntCommand {
 						})
 						.then(
 							Commands.literal("test").then(
-								Commands.argument("megatons", DoubleArgumentType.doubleArg(0.001, 50.0))
+								Commands.argument("megatons", DoubleArgument.doubleArg(0.001, 50.0))
 									.executes { ctx ->
 										val player = ctx.source.player ?: return@executes 0
-										val mt = DoubleArgumentType.getDouble(ctx, "megatons")
+										val mt = DoubleArgument.getDouble(ctx, "megatons")
 										FalloutEngine.onNuclearBlast(
 											ctx.source.level,
 											doubleArrayOf(player.x, player.y, player.z),
