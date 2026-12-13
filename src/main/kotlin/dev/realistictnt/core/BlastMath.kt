@@ -237,12 +237,14 @@ object BlastMath {
 	fun liftDepth(airburst: Boolean, noCrater: Boolean): Int =
 		if (airburst && !noCrater) AIRBURST_TERRAIN_DEPTH else BlastConstants.LIFT_DEPTH
 
-	fun airburstSurfaceFloor(minBuildY: Int, surfaceHeight: Int): Int =
-		max(minBuildY, surfaceHeight - BlastMath.AIRBURST_TERRAIN_DEPTH)
+	// ChunkAccess.getHeight returns the top occupied Y, which counts as the first layer.
+	private fun airburstBottomY(topY: Int): Int = topY + 1 - AIRBURST_TERRAIN_DEPTH
 
-	/** Heightmap height is one above the top solid block; retain that block and one below it. */
-	fun keepsAirburstSurfaceBlock(blockY: Int, surfaceHeight: Int?): Boolean =
-		surfaceHeight != null && blockY >= surfaceHeight - AIRBURST_TERRAIN_DEPTH
+	fun airburstSurfaceFloor(minBuildY: Int, topY: Int): Int =
+		max(minBuildY, airburstBottomY(topY))
+
+	fun keepsAirburstSurfaceBlock(blockY: Int, topY: Int?): Boolean =
+		topY != null && blockY >= airburstBottomY(topY)
 
 	private const val TAU: Double = 2.0 * PI
 

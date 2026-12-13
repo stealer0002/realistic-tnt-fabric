@@ -27,17 +27,30 @@ class AirburstMathTest {
 	}
 
 	@Test
-	fun airburstKeepsTheTopTwoTerrainLayersAtAnyColumnHeight() {
-		assertEquals(62, BlastMath.airburstSurfaceFloor(minBuildY = -64, surfaceHeight = 64))
-		assertEquals(-62, BlastMath.airburstSurfaceFloor(minBuildY = -64, surfaceHeight = -60))
-		assertEquals(-64, BlastMath.airburstSurfaceFloor(minBuildY = -64, surfaceHeight = -66))
-		assertTrue(BlastMath.keepsAirburstSurfaceBlock(blockY = 63, surfaceHeight = 64))
-		assertTrue(BlastMath.keepsAirburstSurfaceBlock(blockY = 62, surfaceHeight = 64))
-		assertFalse(BlastMath.keepsAirburstSurfaceBlock(blockY = 61, surfaceHeight = 64))
+	fun superflatCraterReachesDirtButAirburstLeavesTheBottomDirtLayer() {
+		val floor = BlastMath.craterFloor(-64)
+		val radius = BlastMath.craterRadius(10_000f)
+		val span = requireNotNull(BlastMath.craterSpan(0.0, radius, -57.0, 0.5, floor))
+		assertEquals(-63, span.first)
+		assertTrue(span.second >= -61)
+		val surfaceFloor = BlastMath.airburstSurfaceFloor(-64, topY = -61)
+		assertEquals(-62, maxOf(span.first, surfaceFloor))
+		assertTrue(BlastMath.keepsAirburstSurfaceBlock(-62, topY = -61))
+		assertFalse(BlastMath.keepsAirburstSurfaceBlock(-63, topY = -61))
+	}
 
-		assertTrue(BlastMath.keepsAirburstSurfaceBlock(blockY = 119, surfaceHeight = 120))
-		assertTrue(BlastMath.keepsAirburstSurfaceBlock(blockY = 118, surfaceHeight = 120))
-		assertFalse(BlastMath.keepsAirburstSurfaceBlock(blockY = 117, surfaceHeight = 120))
-		assertFalse(BlastMath.keepsAirburstSurfaceBlock(blockY = 0, surfaceHeight = null))
+	@Test
+	fun airburstKeepsTheTopTwoTerrainLayersAtAnyColumnHeight() {
+		assertEquals(62, BlastMath.airburstSurfaceFloor(minBuildY = -64, topY = 63))
+		assertEquals(-62, BlastMath.airburstSurfaceFloor(minBuildY = -64, topY = -61))
+		assertEquals(-64, BlastMath.airburstSurfaceFloor(minBuildY = -64, topY = -65))
+		assertTrue(BlastMath.keepsAirburstSurfaceBlock(blockY = 63, topY = 63))
+		assertTrue(BlastMath.keepsAirburstSurfaceBlock(blockY = 62, topY = 63))
+		assertFalse(BlastMath.keepsAirburstSurfaceBlock(blockY = 61, topY = 63))
+
+		assertTrue(BlastMath.keepsAirburstSurfaceBlock(blockY = 119, topY = 119))
+		assertTrue(BlastMath.keepsAirburstSurfaceBlock(blockY = 118, topY = 119))
+		assertFalse(BlastMath.keepsAirburstSurfaceBlock(blockY = 117, topY = 119))
+		assertFalse(BlastMath.keepsAirburstSurfaceBlock(blockY = 0, topY = null))
 	}
 }
