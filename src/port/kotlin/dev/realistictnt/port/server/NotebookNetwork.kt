@@ -12,7 +12,6 @@ import net.minecraft.server.level.ServerPlayer
 import net.minecraft.world.InteractionHand
 import net.minecraft.world.item.ItemStack
 import net.minecraft.world.item.Item
-import net.minecraft.world.level.block.Block
 import net.minecraft.sounds.SoundEvents
 import net.minecraft.sounds.SoundSource
 import net.minecraft.network.chat.Component
@@ -43,9 +42,10 @@ object NotebookNetwork {
     fun handleAssembleOrdnance(player: net.minecraft.world.entity.player.Player, payload: AssembleOrdnancePayload) {
         val level = player.level() as? net.minecraft.server.level.ServerLevel ?: return
         val pos = payload.tablePos
-        if (!level.isInWorldBounds(pos)) return
-        if (player.distanceToSqr(pos.x + 0.5, pos.y + 0.5, pos.z + 0.5) > 64.0) return
-        if (!level.getBlockState(pos).`is`(ModContent.BOMB_ASSEMBLY_TABLE)) return
+        if (!player.isAlive || player.isSpectator || !level.isInWorldBounds(pos)) return
+        if (!level.worldBorder.isWithinBounds(pos) || !player.canInteractWithBlock(pos, 1.0)) return
+        val chunk = level.chunkSource.getChunkNow(pos.x shr 4, pos.z shr 4) ?: return
+        if (!chunk.getBlockState(pos).`is`(ModContent.BOMB_ASSEMBLY_TABLE)) return
 
         val recipe = OrdnanceRegistry.recipeById(payload.recipeId) ?: return
         val outputItem = resolveRegisteredItem(recipe.outputItemId) ?: run {
@@ -95,11 +95,9 @@ object NotebookNetwork {
         }
 
         val crafted = ItemStack(outputItem, 1)
-        // inv.add() empties the stack, so read the name first (it used to say "Assembled Air").
+        // Inventory handles overflow as a player drop independently of the doTileDrops rule.
         val craftedName = crafted.hoverName.string
-        if (!inv.add(crafted)) {
-            Block.popResource(level, player.blockPosition(), crafted)
-        }
+        inv.placeItemBackInInventory(crafted, false)
         inv.setChanged()
         player.inventoryMenu.broadcastChanges()
         level.playSound(null, pos, SoundEvents.ANVIL_USE, SoundSource.BLOCKS, 0.8f, 1.1f)

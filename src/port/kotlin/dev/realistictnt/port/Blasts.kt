@@ -2,6 +2,7 @@ package dev.realistictnt.port
 
 import dev.realistictnt.NuclearWinter
 import dev.realistictnt.ModAttachments
+import dev.realistictnt.ValuedTntBlock
 import dev.realistictnt.WorldOps
 import dev.realistictnt.core.*
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerChunkEvents
@@ -66,12 +67,19 @@ object Blasts {
                 val entries = tag.getList("jobs", Tag.TAG_COMPOUND.toInt())
                 for (index in entries.indices) {
                     val data = entries.getCompound(index)
+                    // CompoundTag getters silently substitute zero for absent or mistyped fields.
+                    // A truncated record must never restart an event at spawn or replay its first ring.
+                    if (!data.contains("x", Tag.TAG_DOUBLE.toInt()) || !data.contains("y", Tag.TAG_DOUBLE.toInt()) ||
+                        !data.contains("z", Tag.TAG_DOUBLE.toInt()) || !data.contains("front", Tag.TAG_DOUBLE.toInt())) continue
                     val origin = Vec3(data.getDouble("x"), data.getDouble("y"), data.getDouble("z"))
                     val mass = data.getFloat("mass")
-                    if (!mass.isFinite() || mass <= 0 || !origin.lengthSqr().isFinite()) continue
-                    val job = Job(level, origin, mass, data.getBoolean("air"), data.getLong("id"), data.getFloat("seed"))
-                    job.front = data.getDouble("front")
-                    job.throwsLeft = data.getInt("throws")
+                    val seed = data.getFloat("seed")
+                    val front = data.getDouble("front")
+                    if (!mass.isFinite() || mass <= 0 || mass > BlastConstants.MAX_YIELD_LONG.toFloat() ||
+                        !origin.lengthSqr().isFinite() || !seed.isFinite() || !front.isFinite() || front < 0.0) continue
+                    val job = Job(level, origin, mass, data.getBoolean("air"), data.getLong("id"), seed)
+                    job.front = min(front, job.reach)
+                    job.throwsLeft = data.getInt("throws").coerceIn(0, job.throwsLeft)
                     val xy = data.getIntArray("columns")
                     for (i in 0 until xy.size - 1 step 2) job.columns.addLast(Int2(xy[i], xy[i + 1]))
                     job.queued = data.getBoolean("queued")
@@ -79,8 +87,10 @@ object Blasts {
                     val deferred = data.getCompound("waiting")
                     for (key in deferred.allKeys) {
                         val chunk = key.toLongOrNull() ?: continue
-                        val bits = java.util.BitSet.valueOf(deferred.getLongArray(key))
-                        if (bits.length() in 1..256) work.waiting.getOrPut(chunk) { mutableMapOf() }[job] = bits
+                        val words = deferred.getLongArray(key)
+                        if (words.size !in 1..4) continue
+                        val bits = java.util.BitSet.valueOf(words)
+                        if (!bits.isEmpty) work.waiting.getOrPut(chunk) { mutableMapOf() }[job] = bits
                     }
                 }
                 return work
@@ -99,12 +109,16 @@ object Blasts {
 
     @JvmStatic fun fold(tnt: PrimedTnt): Boolean {
         val level = tnt.level() as? ServerLevel ?: return false
+        // Subclasses registered by other mods own their explosion behavior.
+        if (tnt.type != net.minecraft.world.entity.EntityType.TNT) return false
         val cell = tnt.blockPosition()
         val (cluster, _) = BlastMath.tntCluster(Int3(cell.x, cell.y, cell.z), BlastConfig.get().maxFold) { p ->
             val pos = BlockPos(p.x, p.y, p.z)
             if (level.worldBorder.isWithinBounds(pos)) WorldOps.blockName(level, p.x, p.y, p.z) else ""
         }
-        var mass = tnt.getAttached(ModAttachments.WORTH) ?: 1L
+        // 1.21.1 saves the primed entity's block_state separately from Fabric's attachment.
+        var mass = tnt.getAttached(ModAttachments.WORTH)?.takeIf { it in 1L..BlastConstants.MAX_YIELD_LONG }
+            ?: (tnt.blockState.block as? ValuedTntBlock)?.worth ?: 1L
         if (cluster.isEmpty() && mass == 1L) return false
         for (p in cluster) {
             val pos = BlockPos(p.x, p.y, p.z)

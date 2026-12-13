@@ -99,18 +99,39 @@ public class SystemsTest implements FabricGameTest {
         helper.assertTrue(primed.size() == 1, "Expected one primed TNT");
         var tnt = primed.getFirst();
         helper.assertTrue(Long.valueOf(2L).equals(tnt.getAttached(ModAttachments.WORTH)), "x2 lost its worth");
+        // A native 1.21.1 block_state can survive when the Fabric attachment is missing.
+        tnt.removeAttached(ModAttachments.WORTH);
+        var saved = tnt.saveWithoutId(new CompoundTag());
+        tnt.discard();
+        var restored = new net.minecraft.world.entity.item.PrimedTnt(
+            net.minecraft.world.entity.EntityType.TNT, level);
+        restored.load(saved);
+        restored.setUUID(java.util.UUID.randomUUID());
+        helper.assertTrue(restored.getBlockState().is(block), "Native TNT block_state failed to load");
+        helper.assertTrue(level.addFreshEntity(restored), "Failed to reload primed TNT");
         level.setBlock(pos.east(), block.defaultBlockState(), 2);
         int[] waves = new int[1];
         WaveEvent.EVENT.register((world, x, y, z, power) -> {
             if (world == level && Math.abs(y - pos.getY()) < 2 && Math.abs(power - 4 * Math.cbrt(4)) < 0.001)
                 waves[0]++;
         });
-        tnt.setFuse(1);
+        restored.setFuse(1);
         helper.runAfterDelay(6, () -> {
             helper.assertTrue(waves[0] == 1, "Two x2 blocks must give one wave of mass 4");
             helper.assertTrue(level.getBlockState(pos.east()).isAir(), "Folded block was left behind");
             helper.succeed();
         });
+    }
+
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void valuedFireProperties(GameTestHelper helper) {
+        var registry = net.fabricmc.fabric.api.registry.FlammableBlockRegistry.getDefaultInstance();
+        for (var block : ModContent.INSTANCE.getVALUED_BLOCKS()) {
+            var entry = registry.get(block);
+            helper.assertTrue(entry != null && entry.getBurnChance() == 15 && entry.getSpreadChance() == 100,
+                "Missing native TNT fire properties for " + block);
+        }
+        helper.succeed();
     }
 
     @GameTest(template = EMPTY_STRUCTURE)
@@ -159,9 +180,39 @@ public class SystemsTest implements FabricGameTest {
         NotebookNetwork.INSTANCE.handleAssembleOrdnance(player, request);
         helper.assertTrue(bag.countItem(Blocks.IRON_BLOCK.asItem()) == 2, "Incomplete craft spent materials");
         bag.add(new ItemStack(ModContent.INSTANCE.getDETONATOR()));
+        player.setPos(table.getX() + 7.5, table.getY(), table.getZ());
+        NotebookNetwork.INSTANCE.handleAssembleOrdnance(player, request);
+        helper.assertTrue(bag.countItem(Blocks.IRON_BLOCK.asItem()) == 2, "Out-of-reach craft spent materials");
+        player.setPos(table.getX() + 1, table.getY(), table.getZ());
         NotebookNetwork.INSTANCE.handleAssembleOrdnance(player, request);
         helper.assertTrue(bag.countItem(ModContent.INSTANCE.getTACTICAL_REMOTE()) == 1, "Notebook missing");
         helper.assertTrue(bag.countItem(Blocks.IRON_BLOCK.asItem()) == 0, "Ingredients not consumed");
+        helper.succeed();
+    }
+
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void damagedQueue(GameTestHelper helper) {
+        var level = helper.getLevel();
+        var entry = new Blasts.Job(level, new Vec3(32, 78, -24), 8f, false, 94L, 0.5f).snapshot();
+        var records = new net.minecraft.nbt.ListTag();
+        var missing = entry.copy();
+        missing.remove("x");
+        records.add(missing);
+        var corrupt = entry.copy();
+        corrupt.putDouble("front", Double.NEGATIVE_INFINITY);
+        records.add(corrupt);
+        var invalidMass = entry.copy();
+        invalidMass.putFloat("mass", Float.MAX_VALUE);
+        records.add(invalidMass);
+        entry.putInt("throws", -1);
+        entry.getCompound("waiting").putLongArray("12", new long[]{1, 0, 0, 0, 0});
+        records.add(entry);
+        var tag = new CompoundTag();
+        tag.put("jobs", records);
+        var restored = Blasts.Work.Companion.load(level, tag);
+        helper.assertTrue(restored.getQueue().size() == 1, "Damaged records should be isolated");
+        helper.assertTrue(restored.getQueue().get(0).getThrowsLeft() == 0, "Negative budget");
+        helper.assertTrue(restored.getWaiting().isEmpty(), "Oversized chunk column mask");
         helper.succeed();
     }
 

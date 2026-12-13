@@ -59,6 +59,8 @@ object ModContent {
             BlockBehaviour.Properties.ofFullCopy(net.minecraft.world.level.block.Blocks.TNT)))
     }
     fun init() {
+        val fire = net.fabricmc.fabric.api.registry.FlammableBlockRegistry.getDefaultInstance()
+        VALUED_BLOCKS.forEach { fire.add(it, 15, 100) }
         net.fabricmc.fabric.api.itemgroup.v1.ItemGroupEvents.modifyEntriesEvent(
             net.minecraft.world.item.CreativeModeTabs.REDSTONE_BLOCKS
         ).register { entries ->
