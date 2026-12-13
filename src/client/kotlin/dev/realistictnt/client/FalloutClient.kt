@@ -461,6 +461,7 @@ object RadiationOverlay : HudElement {
 		val stage = if (effect != null) effect.amplifier + 1 else 0
 		val w = gui.guiWidth()
 		val h = gui.guiHeight()
+		if (w <= 0 || h <= 0) return
 		if (stage > 0) {
 			val t = (player.tickCount + Minecraft.getInstance().deltaTracker.getGameTimeDeltaPartialTick(false)) / 20.0
 			val pulse = 0.65 + 0.35 * sin(t * (1.2 + stage * 0.5))
