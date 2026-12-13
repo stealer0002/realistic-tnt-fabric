@@ -144,4 +144,24 @@ public class SystemsTest implements FabricGameTest {
             buf.release();
         }
     }
+
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void assembly(GameTestHelper helper) {
+        var player = helper.makeMockPlayer(net.minecraft.world.level.GameType.SURVIVAL);
+        var table = helper.absolutePos(new BlockPos(1, 2, 1));
+        helper.getLevel().setBlock(table, ModContent.INSTANCE.getBOMB_ASSEMBLY_TABLE().defaultBlockState(), 2);
+        player.setPos(table.getX() + 1, table.getY(), table.getZ());
+        var bag = player.getInventory();
+        bag.add(new ItemStack(Blocks.IRON_BLOCK, 2));
+        bag.add(new ItemStack(Blocks.REDSTONE_BLOCK, 2));
+        bag.add(new ItemStack(net.minecraft.world.item.Items.COMPASS));
+        var request = new AssembleOrdnancePayload(table, "tactical_remote");
+        NotebookNetwork.INSTANCE.handleAssembleOrdnance(player, request);
+        helper.assertTrue(bag.countItem(Blocks.IRON_BLOCK.asItem()) == 2, "Incomplete craft spent materials");
+        bag.add(new ItemStack(ModContent.INSTANCE.getDETONATOR()));
+        NotebookNetwork.INSTANCE.handleAssembleOrdnance(player, request);
+        helper.assertTrue(bag.countItem(ModContent.INSTANCE.getTACTICAL_REMOTE()) == 1, "Notebook missing");
+        helper.assertTrue(bag.countItem(Blocks.IRON_BLOCK.asItem()) == 0, "Ingredients not consumed");
+        helper.succeed();
+    }
 }

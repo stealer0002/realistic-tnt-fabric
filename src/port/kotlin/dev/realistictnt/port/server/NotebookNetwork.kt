@@ -11,10 +11,23 @@ import net.minecraft.resources.ResourceLocation
 import net.minecraft.server.level.ServerPlayer
 import net.minecraft.world.InteractionHand
 import net.minecraft.world.item.ItemStack
+import net.minecraft.world.item.Item
+import net.minecraft.world.level.block.Block
+import net.minecraft.sounds.SoundEvents
+import net.minecraft.sounds.SoundSource
+import net.minecraft.network.chat.Component
+import net.minecraft.core.BlockPos
+import net.minecraft.core.registries.BuiltInRegistries
+import dev.realistictnt.core.OrdnanceRegistry
 
 object NotebookNetwork {
     fun init() {
         LodMap.init()
+        PayloadTypeRegistry.playS2C().register(OpenAssemblyScreenPayload.TYPE, OpenAssemblyScreenPayload.CODEC)
+        PayloadTypeRegistry.playC2S().register(AssembleOrdnancePayload.TYPE, AssembleOrdnancePayload.CODEC)
+        ServerPlayNetworking.registerGlobalReceiver(AssembleOrdnancePayload.TYPE) { payload, context ->
+            handleAssembleOrdnance(context.player(), payload)
+        }
         ServerLifecycleEvents.SERVER_STOPPING.register { LodMap.onServerStopping() }
         PayloadTypeRegistry.playS2C().register(OpenTacticalRemotePayload.TYPE, OpenTacticalRemotePayload.CODEC)
         PayloadTypeRegistry.playC2S().register(SaveTacticalRemotePayload.TYPE, SaveTacticalRemotePayload.CODEC)
@@ -25,6 +38,83 @@ object NotebookNetwork {
             player.inventory.setChanged()
             player.inventoryMenu.broadcastChanges()
         }
+    }
+
+    fun handleAssembleOrdnance(player: net.minecraft.world.entity.player.Player, payload: AssembleOrdnancePayload) {
+        val level = player.level() as? net.minecraft.server.level.ServerLevel ?: return
+        val pos = payload.tablePos
+        if (!level.isInWorldBounds(pos)) return
+        if (player.distanceToSqr(pos.x + 0.5, pos.y + 0.5, pos.z + 0.5) > 64.0) return
+        if (!level.getBlockState(pos).`is`(ModContent.BOMB_ASSEMBLY_TABLE)) return
+
+        val recipe = OrdnanceRegistry.recipeById(payload.recipeId) ?: return
+        val outputItem = resolveRegisteredItem(recipe.outputItemId) ?: run {
+            player.notice(Component.literal("This recipe is not available in the 1.21.1 port yet."))
+            return
+        }
+
+        val resolvedIngredients = ArrayList<Pair<Item, Int>>(recipe.ingredients.size)
+        for (ing in recipe.ingredients) {
+            if (ing.count <= 0) return
+            val item = resolveRegisteredItem(ing.itemId) ?: return
+            resolvedIngredients.add(item to ing.count)
+        }
+
+        val inv = player.inventory
+        if (!player.isCreative) {
+            for ((item, needed) in resolvedIngredients) {
+                var available = 0
+                for (slot in 0 until inv.containerSize) {
+                    val stack = inv.getItem(slot)
+                    if (!stack.isEmpty && stack.`is`(item)) {
+                        available += stack.count
+                        if (available >= needed) break
+                    }
+                }
+                if (available < needed) {
+                    player.notice(
+                        Component.literal("Missing ingredients for assembly")
+                            .withStyle { it.withColor(0xFF5555) }
+                    )
+                    return
+                }
+            }
+
+            for ((item, needed) in resolvedIngredients) {
+                var remaining = needed
+                for (slot in 0 until inv.containerSize) {
+                    if (remaining <= 0) break
+                    val stack = inv.getItem(slot)
+                    if (!stack.isEmpty && stack.`is`(item)) {
+                        val take = minOf(remaining, stack.count)
+                        inv.removeItem(slot, take)
+                        remaining -= take
+                    }
+                }
+            }
+        }
+
+        val crafted = ItemStack(outputItem, 1)
+        // inv.add() empties the stack, so read the name first (it used to say "Assembled Air").
+        val craftedName = crafted.hoverName.string
+        if (!inv.add(crafted)) {
+            Block.popResource(level, player.blockPosition(), crafted)
+        }
+        inv.setChanged()
+        player.inventoryMenu.broadcastChanges()
+        level.playSound(null, pos, SoundEvents.ANVIL_USE, SoundSource.BLOCKS, 0.8f, 1.1f)
+        player.notice(
+            Component.literal("Assembled $craftedName")
+                .withStyle { it.withColor(0x55FF55) }
+        )
+    }
+
+    private fun net.minecraft.world.entity.player.Player.notice(text: Component) = displayClientMessage(text, true)
+
+    private fun resolveRegisteredItem(itemId: String): Item? {
+        val id = ResourceLocation.tryParse(itemId) ?: return null
+        if (!BuiltInRegistries.ITEM.containsKey(id)) return null
+        return BuiltInRegistries.ITEM.get(id)
     }
 
     internal fun resolveRemoteStack(player: ServerPlayer, offHand: Boolean): ItemStack? {
@@ -104,6 +194,40 @@ data class SaveTacticalRemotePayload(
 				).sanitized()
 				SaveTacticalRemotePayload(offHand, state)
 			},
+		)
+	}
+}
+
+data class OpenAssemblyScreenPayload(val pos: BlockPos) : CustomPacketPayload {
+	override fun type(): CustomPacketPayload.Type<OpenAssemblyScreenPayload> = TYPE
+
+	companion object {
+		val TYPE: CustomPacketPayload.Type<OpenAssemblyScreenPayload> =
+			CustomPacketPayload.Type(ResourceLocation.fromNamespaceAndPath("realistic_tnt", "open_assembly_screen"))
+
+		val CODEC: StreamCodec<RegistryFriendlyByteBuf, OpenAssemblyScreenPayload> = StreamCodec.of(
+			{ buf, payload -> buf.writeBlockPos(payload.pos) },
+			{ buf -> OpenAssemblyScreenPayload(buf.readBlockPos()) },
+		)
+	}
+}
+
+data class AssembleOrdnancePayload(
+	val tablePos: BlockPos,
+	val recipeId: String,
+) : CustomPacketPayload {
+	override fun type(): CustomPacketPayload.Type<AssembleOrdnancePayload> = TYPE
+
+	companion object {
+		val TYPE: CustomPacketPayload.Type<AssembleOrdnancePayload> =
+			CustomPacketPayload.Type(ResourceLocation.fromNamespaceAndPath("realistic_tnt", "assemble_ordnance"))
+
+		val CODEC: StreamCodec<RegistryFriendlyByteBuf, AssembleOrdnancePayload> = StreamCodec.of(
+			{ buf, payload ->
+				buf.writeBlockPos(payload.tablePos)
+				buf.writeUtf(payload.recipeId, 64)
+			},
+			{ buf -> AssembleOrdnancePayload(buf.readBlockPos(), buf.readUtf(64)) },
 		)
 	}
 }

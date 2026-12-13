@@ -24,6 +24,7 @@ sourceSets {
         kotlin.include('dev/realistictnt/NuclearWinter.kt')
         kotlin.include('dev/realistictnt/FireEvents.kt')
         kotlin.include('dev/realistictnt/FireEngine.kt')
+        kotlin.include('dev/realistictnt/BombAssemblyBlock.kt')
         kotlin.include('dev/realistictnt/TntCommand.kt', 'dev/realistictnt/LodMap.kt')
         kotlin.include('dev/realistictnt/DetonatorItem.kt', 'dev/realistictnt/ValuedTntBlock.kt')
         kotlin.include('dev/realistictnt/TsunamiEngine.kt')
@@ -55,6 +56,7 @@ processResources {
     from('src/main/resources') {
         include 'assets/realistic_tnt/sounds/**', 'assets/realistic_tnt/sounds.json', 'assets/realistic_tnt/lang/**'
         include 'assets/realistic_tnt/textures/mob_effect/radiation_sickness.png'
+        include 'assets/realistic_tnt/**/bomb_assembly_*', 'data/realistic_tnt/loot_table/blocks/bomb_assembly_table.json'
         include 'assets/realistic_tnt/**/tnt_x*', 'data/realistic_tnt/loot_table/blocks/tnt_x*'
         include 'assets/realistic_tnt/models/item/detonator*.json', 'assets/realistic_tnt/textures/item/detonator*.png'
         include 'assets/realistic_tnt/particles/**', 'assets/realistic_tnt/textures/particle/**'
