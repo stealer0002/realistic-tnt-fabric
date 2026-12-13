@@ -38,3 +38,27 @@ processResources {
     filesMatching('fabric.mod.json') { expand(version: project.version) }
 }
 jar { from('LICENSE') }
+
+sourceSets {
+    gameTest {
+        compileClasspath += main.output + main.compileClasspath
+        runtimeClasspath += main.output + main.runtimeClasspath
+    }
+}
+
+loom {
+    mods {
+        realistic_tnt { sourceSet sourceSets.main }
+        realistic_tnt_tests { sourceSet sourceSets.gameTest }
+    }
+    runs {
+        gameTest {
+            server()
+            source sourceSets.gameTest
+            vmArg '-Dfabric-api.gametest'
+            vmArg '-Djava.awt.headless=true'
+            programArg 'nogui'
+            runDir 'run/gametest'
+        }
+    }
+}

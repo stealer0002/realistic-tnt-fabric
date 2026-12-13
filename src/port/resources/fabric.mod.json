@@ -5,6 +5,7 @@
   "version": "${version}",
   "license": "MIT",
   "environment": "*",
+  "mixins": ["realistic_tnt.port.mixins.json"],
   "depends": {
     "fabricloader": ">=0.20.1",
     "minecraft": "1.21.1",

@@ -1,0 +1,7 @@
+{
+  "required": true,
+  "package": "dev.realistictnt.port",
+  "compatibilityLevel": "JAVA_21",
+  "mixins": ["ExplosionMixin"],
+  "injectors": { "defaultRequire": 1 }
+}
