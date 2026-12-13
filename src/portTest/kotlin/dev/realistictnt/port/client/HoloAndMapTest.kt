@@ -26,6 +26,18 @@ class HoloAndMapTest {
 	}
 
 	@Test
+	fun strikeMapDebouncesBackgroundDataUpdatesButRedrawsImmediatelyOnViewChange() {
+		// Background LOD/Fallout/ExploredMap updates within the debounce window must not upload every tick.
+		assertEquals(false, StrikeMapView.shouldRedraw(viewChanged = false, dataChanged = true, tick = 101L, drawnTick = 100L))
+		assertEquals(false, StrikeMapView.shouldRedraw(viewChanged = false, dataChanged = true, tick = 109L, drawnTick = 100L))
+		assertEquals(true, StrikeMapView.shouldRedraw(viewChanged = false, dataChanged = true, tick = 110L, drawnTick = 100L))
+		// Interactive pan/zoom or initial texture creation redraws immediately regardless of tick delta.
+		assertEquals(true, StrikeMapView.shouldRedraw(viewChanged = true, dataChanged = false, tick = 100L, drawnTick = 100L))
+		// No changes -> never redraws.
+		assertEquals(false, StrikeMapView.shouldRedraw(viewChanged = false, dataChanged = false, tick = 500L, drawnTick = 100L))
+	}
+
+	@Test
 	fun holoPanelRayHitResolvesCenterAndRejectsBackface() {
 		val panel = object : HoloPanel("TEST", Vec3(0.0, 70.0, 2.0), Vec3(0.0, 0.0, -1.0)) {
 			override fun build(ui: HoloUi) = Unit

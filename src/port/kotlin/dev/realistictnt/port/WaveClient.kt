@@ -32,6 +32,7 @@ import dev.realistictnt.port.client.holo.HoloPanelController
 import dev.realistictnt.port.client.holo.HoloPanelRenderer
 import dev.realistictnt.port.client.holo.LodMapClient
 import dev.realistictnt.port.client.holo.StrikeLog
+import dev.realistictnt.port.client.holo.StrikeMapView
 import dev.realistictnt.port.client.holo.TacticalRemotePanel
 import net.fabricmc.api.ClientModInitializer
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientChunkEvents
@@ -153,6 +154,8 @@ class WaveClient : ClientModInitializer {
 		}
 		ClientLifecycleEvents.CLIENT_STOPPING.register {
 			HoloPanelController.close()
+			HoloPanelRenderer.close()
+			StrikeMapView.close()
 			ExploredMap.save()
 		}
 

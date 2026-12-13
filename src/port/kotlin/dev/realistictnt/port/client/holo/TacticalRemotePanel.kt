@@ -159,13 +159,12 @@ class TacticalRemotePanel(
 		if (mapMode && player != null && level != null) {
 			val radius = mc.options.renderDistance().get()
 			val span = 2 * radius + 1
-			repeat(8) {
+			repeat(4) {
 				refreshIndex = (refreshIndex + 1) % (span * span)
-				ExploredMap.refreshAround(
+				ExploredMap.enqueueIfLoaded(
 					level,
 					(player.blockX shr 4) + refreshIndex % span - radius,
 					(player.blockZ shr 4) + refreshIndex / span - radius,
-					0,
 				)
 			}
 		}
@@ -190,6 +189,7 @@ class TacticalRemotePanel(
 				falloutAskedZ = mapView.centerZ
 				falloutAskedZoom = mapView.zoom
 			}
+			mapView.prepareTexture(tick)
 		}
 		if (resetArmed && tick > resetDeadline) resetArmed = false
 		AnthemPlayer.ensure(anthemSoundId())

@@ -1,6 +1,7 @@
 package dev.realistictnt.port.client.holo
 
 import com.mojang.blaze3d.platform.NativeImage
+import com.mojang.blaze3d.systems.RenderSystem
 import dev.realistictnt.core.ExploredMapCache
 import dev.realistictnt.core.FalloutMath
 import dev.realistictnt.core.LodMath
@@ -10,6 +11,8 @@ import net.minecraft.client.Minecraft
 import net.minecraft.client.renderer.texture.DynamicTexture
 import net.minecraft.resources.ResourceLocation
 import net.minecraft.world.level.material.MapColor
+import org.lwjgl.opengl.GL11
+import org.lwjgl.opengl.GL13
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
@@ -99,7 +102,11 @@ class StrikeMapView(var centerX: Double, var centerZ: Double) {
 	}
 
 	fun draw(ui: HoloUi, tick: Long, x0: Int, y0: Int, playerX: Double, playerZ: Double, target: Pair<Int, Int>?) {
-		redraw(tick)
+		// Background data revisions are uploaded on client ticks via prepareTexture();
+		// only redraw mid-frame when the texture hasn't been initialized yet or the user is actively panning/zooming.
+		if (texture == null || isViewChanged()) {
+			redraw(tick, allowDataOnly = false)
+		}
 		ui.image(x0, y0, SIZE_PX, SIZE_PX, TEXTURE_ID)
 		ui.frameRect(x0 - 1, y0 - 1, SIZE_PX + 2, SIZE_PX + 2, 1, HoloColors.CYAN_DIM)
 		pixelOf(x0, y0, playerX, playerZ)?.let { (px, py) ->
@@ -185,13 +192,27 @@ class StrikeMapView(var centerX: Double, var centerZ: Double) {
 		}
 	}
 
-	private fun redraw(tick: Long) {
+	/**
+	 * Updates and uploads the map DynamicTexture during the client tick phase (outside world rendering),
+	 * debouncing background ExploredMap / LOD / Fallout updates to avoid 20 Hz GPU upload spikes.
+	 */
+	fun prepareTexture(tick: Long) {
+		redraw(tick, allowDataOnly = true)
+	}
+
+	private fun isViewChanged(): Boolean =
+		centerX != drawnCenterX || centerZ != drawnCenterZ || zoom != drawnZoom ||
+			ExploredMap.cache !== drawnCacheRef || texture == null
+
+	private fun redraw(tick: Long, allowDataOnly: Boolean) {
 		val cache = ExploredMap.cache
-		val viewChanged = centerX != drawnCenterX || centerZ != drawnCenterZ || zoom != drawnZoom ||
-			cache !== drawnCacheRef || texture == null || FalloutMapClient.revision != drawnFallout ||
-			LodMapClient.revision != drawnLod
-		val dataChanged = cache.revision != drawnRevision && tick - drawnTick >= 10
-		if (!viewChanged && !dataChanged) return
+		val viewChanged = isViewChanged()
+		val dataChanged = allowDataOnly && (
+			cache.revision != drawnRevision ||
+				FalloutMapClient.revision != drawnFallout ||
+				LodMapClient.revision != drawnLod
+			)
+		if (!shouldRedraw(viewChanged, dataChanged, tick, drawnTick)) return
 		val tex = texture()
 		val image = tex.pixels ?: return
 		val bpt = blocksPerTexel
@@ -217,7 +238,7 @@ class StrikeMapView(var centerX: Double, var centerZ: Double) {
 				image.setPixelRGBA(tx, ty, argbToAbgr(outArgb))
 			}
 		}
-		tex.upload()
+		uploadSafely(tex)
 		drawnCenterX = centerX
 		drawnCenterZ = centerZ
 		drawnZoom = zoom
@@ -231,7 +252,11 @@ class StrikeMapView(var centerX: Double, var centerZ: Double) {
 	companion object {
 		const val TEX = 128
 		const val SIZE_PX = 200
+		const val DATA_REDRAW_INTERVAL_TICKS = 10L
 		val ZOOMS = intArrayOf(1, 2, 4, 8, 16, 32, 64, 128)
+
+		internal fun shouldRedraw(viewChanged: Boolean, dataChanged: Boolean, tick: Long, drawnTick: Long): Boolean =
+			viewChanged || (dataChanged && tick - drawnTick >= DATA_REDRAW_INTERVAL_TICKS)
 
 		private const val DRAG_PX = 3f
 		private val PUFF_COLOR = 0xFFC060FF.toInt()
@@ -277,6 +302,22 @@ class StrikeMapView(var centerX: Double, var centerZ: Double) {
 		private fun texture(): DynamicTexture = texture ?: DynamicTexture(NativeImage(TEX, TEX, false)).also {
 			Minecraft.getInstance().textureManager.register(TEXTURE_ID, it)
 			texture = it
+		}
+
+		private fun uploadSafely(tex: DynamicTexture) {
+			val prevActive = GL11.glGetInteger(GL13.GL_ACTIVE_TEXTURE)
+			RenderSystem.activeTexture(GL13.GL_TEXTURE0)
+			try {
+				tex.upload()
+			} finally {
+				RenderSystem.activeTexture(prevActive)
+			}
+		}
+
+		fun close() {
+			val tex = texture ?: return
+			texture = null
+			tex.close()
 		}
 	}
 }

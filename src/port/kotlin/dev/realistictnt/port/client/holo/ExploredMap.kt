@@ -15,7 +15,7 @@ import java.nio.file.Path
 
 object ExploredMap {
 	private val LOGGER = LoggerFactory.getLogger("realistic_tnt")
-	private const val MAX_CHUNKS_PER_TICK = 8
+	private const val MAX_CHUNKS_PER_TICK = 4
 
 	var cache: ExploredMapCache = ExploredMapCache()
 		private set
@@ -65,6 +65,13 @@ object ExploredMap {
 		val k = ExploredMapCache.key(chunk.pos.x, chunk.pos.z)
 		pendingSet.remove(k)
 		sample(level, chunk)
+	}
+
+	fun enqueueIfLoaded(level: ClientLevel, chunkX: Int, chunkZ: Int) {
+		if (level !== Minecraft.getInstance().level) return
+		if (level.chunkSource.getChunk(chunkX, chunkZ, ChunkStatus.FULL, false) != null) {
+			enqueueChunk(level, chunkX, chunkZ)
+		}
 	}
 
 	fun refreshAround(level: ClientLevel, chunkX: Int, chunkZ: Int, radius: Int) {
