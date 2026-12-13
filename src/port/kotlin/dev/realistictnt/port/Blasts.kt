@@ -6,7 +6,11 @@ import dev.realistictnt.WorldOps
 import dev.realistictnt.core.*
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerChunkEvents
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents
-import net.fabricmc.fabric.api.event.lifecycle.v1.ServerWorldEvents
+import net.minecraft.core.HolderLookup
+import net.minecraft.nbt.CompoundTag
+import net.minecraft.nbt.ListTag
+import net.minecraft.nbt.Tag
+import net.minecraft.world.level.saveddata.SavedData
 import net.minecraft.core.BlockPos
 import net.minecraft.core.registries.BuiltInRegistries
 import net.minecraft.server.level.ServerLevel
@@ -23,30 +27,73 @@ import kotlin.math.*
 
 /** World mutations run only on the server thread. Keep each delayed chunk as a bit set of columns. */
 object Blasts {
-    private class Work {
+    // One SavedData per dimension. The chunk index references jobs, so save each job only once.
+    internal class Work : SavedData() {
         val queue = ArrayDeque<Job>()
         val baselines = RimBaselineTracker()
         val waiting = mutableMapOf<Long, MutableMap<Job, java.util.BitSet>>()
-    }
-    private val worlds = mutableMapOf<ServerLevel, Work>()
 
-    fun init() {
-        ServerWorldEvents.UNLOAD.register { _, level -> worlds.remove(level) }
-        ServerChunkEvents.CHUNK_LOAD.register { level, chunk ->
-            val work = worlds[level] ?: return@register
-            val pending = work.waiting.remove(chunk.pos.toLong()) ?: return@register
+        override fun save(tag: CompoundTag, registries: HolderLookup.Provider): CompoundTag {
+            val records = linkedMapOf<Job, CompoundTag>()
+            fun record(job: Job) = records.getOrPut(job) { job.snapshot() }
+            for (job in queue) record(job)
+            for ((key, pending) in waiting) for ((job, bits) in pending) {
+                record(job).getCompound("waiting").putLongArray(key.toString(), bits.toLongArray())
+            }
+            tag.put("jobs", ListTag().apply { addAll(records.values) })
+            return tag
+        }
+
+        fun claim(chunk: ChunkPos) {
+            val pending = waiting.remove(chunk.toLong()) ?: return
             for ((job, columns) in pending) {
                 var bit = columns.nextSetBit(0)
                 while (bit >= 0) {
-                    job.columns.addLast(Int2(chunk.pos.minBlockX + (bit and 15), chunk.pos.minBlockZ + (bit shr 4)))
+                    job.columns.addLast(Int2(chunk.minBlockX + (bit and 15), chunk.minBlockZ + (bit shr 4)))
                     bit = columns.nextSetBit(bit + 1)
                 }
                 if (!job.queued) {
                     job.queued = true
-                    work.queue.addLast(job)
+                    queue.addLast(job)
                 }
             }
+            setDirty()
         }
+
+        companion object {
+            fun load(level: ServerLevel, tag: CompoundTag): Work {
+                val work = Work()
+                val entries = tag.getList("jobs", Tag.TAG_COMPOUND.toInt())
+                for (index in entries.indices) {
+                    val data = entries.getCompound(index)
+                    val origin = Vec3(data.getDouble("x"), data.getDouble("y"), data.getDouble("z"))
+                    val mass = data.getFloat("mass")
+                    if (!mass.isFinite() || mass <= 0 || !origin.lengthSqr().isFinite()) continue
+                    val job = Job(level, origin, mass, data.getBoolean("air"), data.getLong("id"), data.getFloat("seed"))
+                    job.front = data.getDouble("front")
+                    job.throwsLeft = data.getInt("throws")
+                    val xy = data.getIntArray("columns")
+                    for (i in 0 until xy.size - 1 step 2) job.columns.addLast(Int2(xy[i], xy[i + 1]))
+                    job.queued = data.getBoolean("queued")
+                    if (job.queued) work.queue.addLast(job)
+                    val deferred = data.getCompound("waiting")
+                    for (key in deferred.allKeys) {
+                        val chunk = key.toLongOrNull() ?: continue
+                        val bits = java.util.BitSet.valueOf(deferred.getLongArray(key))
+                        if (bits.length() in 1..256) work.waiting.getOrPut(chunk) { mutableMapOf() }[job] = bits
+                    }
+                }
+                return work
+            }
+        }
+    }
+
+    private fun workFor(level: ServerLevel): Work = level.dataStorage.computeIfAbsent(
+        SavedData.Factory(::Work, { tag, _ -> Work.load(level, tag) }, net.minecraft.util.datafix.DataFixTypes.LEVEL), "realistic_tnt_pending"
+    )
+
+    fun init() {
+        ServerChunkEvents.CHUNK_LOAD.register { level, chunk -> workFor(level).claim(chunk.pos) }
         ServerTickEvents.END_WORLD_TICK.register(::tick)
     }
 
@@ -72,7 +119,8 @@ object Blasts {
 
     @JvmStatic fun start(level: ServerLevel, origin: Vec3, yieldTnt: Float, air: Boolean) {
         require(yieldTnt.isFinite() && yieldTnt > 0)
-        val work = worlds.getOrPut(level) { Work() }
+        val work = workFor(level)
+        work.setDirty()
         val job = Job(level, origin, yieldTnt, air)
         work.queue.addLast(job)
         NuclearWinter.onBlast(level, job.state)
@@ -81,7 +129,9 @@ object Blasts {
     }
 
     private fun tick(level: ServerLevel) {
-        val work = worlds[level] ?: return
+        val work = workFor(level)
+        if (work.queue.isEmpty()) return
+        work.setDirty()
         val deadline = GlobalBlastBudget.deadlineNs(System.nanoTime())
         var jobs = work.queue.size
         while (jobs-- > 0 && System.nanoTime() < deadline) {
@@ -90,12 +140,13 @@ object Blasts {
         }
     }
 
-    private class Job(level: ServerLevel, val origin: Vec3, val mass: Float, val air: Boolean) {
+    internal class Job(level: ServerLevel, val origin: Vec3, val mass: Float, val air: Boolean,
+                       id: Long = level.random.nextLong(), seed: Float = level.random.nextFloat()) {
         val tuning = BlastConfig.get()
         val size = BlastMath.visualSize(mass, tuning)
         val center = doubleArrayOf(origin.x, origin.y, origin.z)
-        val state = BlastState(level.random.nextLong(), WorldOps.dimensionId(level), center, null, 0,
-            4f * cbrt(mass), mass, size, mass > BlastConstants.BIG_YIELD, seed = level.random.nextFloat())
+        val state = BlastState(id, WorldOps.dimensionId(level), center, null, 0,
+            4f * cbrt(mass), mass, size, mass > BlastConstants.BIG_YIELD, seed = seed)
         val radius = BlastMath.craterRadius(mass, tuning)
         val range = BlastMath.destructionShockRange(mass, size, tuning = tuning)
         val glass = BlastMath.glassRange(mass, size, ShockProfile.STANDARD, tuning)
@@ -106,6 +157,26 @@ object Blasts {
         val columns = ArrayDeque<Int2>()
         var queued = true
         var front = 0.0
+
+        fun snapshot() = CompoundTag().apply {
+            putDouble("x", origin.x)
+            putDouble("y", origin.y)
+            putDouble("z", origin.z)
+            putFloat("mass", mass)
+            putBoolean("air", air)
+            putLong("id", state.id)
+            putFloat("seed", state.seed)
+            putDouble("front", front)
+            putInt("throws", throwsLeft)
+            putBoolean("queued", queued)
+            val coords = IntArray(columns.size * 2)
+            for ((index, point) in columns.withIndex()) {
+                coords[index * 2] = point.x
+                coords[index * 2 + 1] = point.z
+            }
+            putIntArray("columns", coords)
+            put("waiting", CompoundTag())
+        }
 
         fun step(level: ServerLevel, work: Work, deadline: Long): Boolean {
             if (columns.isEmpty() && front < reach) {

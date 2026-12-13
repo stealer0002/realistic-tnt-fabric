@@ -164,4 +164,28 @@ public class SystemsTest implements FabricGameTest {
         helper.assertTrue(bag.countItem(Blocks.IRON_BLOCK.asItem()) == 0, "Ingredients not consumed");
         helper.succeed();
     }
+
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void pendingChunks(GameTestHelper helper) {
+        var level = helper.getLevel();
+        var work = new Blasts.Work();
+        var chunk = new net.minecraft.world.level.ChunkPos(-11, 7);
+        var job = new Blasts.Job(level, new Vec3(-169, 75, 114), 8f, false, 42L, 0.75f);
+        job.setFront(job.getReach());
+        job.setQueued(false);
+        var bits = new java.util.BitSet(256);
+        bits.set(255);
+        bits.set(0);
+        work.getWaiting().put(chunk.toLong(), java.util.Map.of(job, bits));
+        var tag = work.save(new CompoundTag(), level.registryAccess());
+        var restored = Blasts.Work.Companion.load(level, tag);
+        restored.claim(chunk);
+        restored.claim(chunk);
+        helper.assertTrue(restored.getQueue().size() == 1 && restored.getWaiting().isEmpty(), "Chunk replayed twice");
+        var active = Blasts.Work.Companion.load(level, restored.save(new CompoundTag(), level.registryAccess()));
+        var resumed = active.getQueue().get(0);
+        helper.assertTrue(resumed.getColumns().size() == 2 && resumed.getState().getId() == 42L, "Lost wave identity or pending columns");
+        helper.assertTrue(resumed.getColumns().get(0).getX() == -176 && resumed.getColumns().get(1).getZ() == 127, "Incorrect world coordinates");
+        helper.succeed();
+    }
 }
