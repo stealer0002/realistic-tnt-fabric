@@ -159,6 +159,4 @@ object HoloPanelController {
  */
 @Suppress("UNUSED_PARAMETER")
 private fun isLeftHeld(client: net.minecraft.client.Minecraft): Boolean =
-	org.lwjgl.system.MemoryStack.stackPush().use { s ->
-		(org.lwjgl.sdl.SDLMouse.SDL_GetMouseState(s.mallocFloat(1), s.mallocFloat(1)) and 1) != 0
-	}
+	(org.lwjgl.sdl.SDLMouse.SDL_GetMouseState(null, null) and 1) != 0
