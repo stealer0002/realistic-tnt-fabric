@@ -100,7 +100,9 @@ object Blasts {
         val range = BlastMath.destructionShockRange(mass, size, tuning = tuning)
         val glass = BlastMath.glassRange(mass, size, ShockProfile.STANDARD, tuning)
         val fire = BlastMath.firesTo(mass, size, tuning)
-        val reach = maxOf(range, glass, fire, BlastMath.rimReach(mass, tuning))
+        val liftRange = BlastMath.liftsTo(mass, size, tuning)
+        var throwsLeft = min(tuning.liftThrows, tuning.maxFalling)
+        val reach = maxOf(range, glass, fire, liftRange, BlastMath.rimReach(mass, tuning))
         val columns = ArrayDeque<Int2>()
         var queued = true
         var front = 0.0
@@ -144,6 +146,49 @@ object Blasts {
             }
         }
 
+        private fun lift(level: ServerLevel, x: Int, z: Int, top: Int, r: Double) {
+            if (r < radius * 0.9 || r > liftRange || liftRange <= 0.0) return
+            val impulse = BlastMath.shockEffect(r, mass, size, tuning)?.second ?: return
+            val seed = BlastMath.mix(Int3(x, 13, z), state.id.toULong())
+            val push = impulse * (0.75 + 0.5 * BlastMath.unit(seed, 0uL))
+            if (push < BlastConstants.LIFT_PUSH) return
+            val bottom = max(level.minBuildHeight, top + 1 - BlastMath.liftDepth(air, false))
+            for (y in top downTo bottom) {
+                val pos = BlockPos(x, y, z)
+                val block = level.getBlockState(pos)
+                if (block.isAir) continue
+                if (!block.fluidState.isEmpty || block.getDestroySpeed(level, pos) < 0) break
+                val name = BuiltInRegistries.BLOCK.getKey(block.block).toString()
+                val cover = BlastMath.coverOf(name)
+                if (cover.kind != CoverKind.BREAKS || cover.breakTier == BlastConstants.SOIL ||
+                    push < tuning.breaksAt[cover.breakTier]) break
+                val roll = BlastMath.mix(Int3(x, y, z), state.id.toULong())
+                if (throwsLeft > 0 && !block.hasBlockEntity() && BlastMath.isLightBlock(name) &&
+                    !BlastMath.isFoliage(name) && BlastMath.shouldThrowDebris(mass, roll, tuning.debrisPercent) &&
+                    level.getNearestPlayer(x + 0.5, y.toDouble(), z + 0.5, BlastConstants.SEEN_FLYING, false) != null) {
+                    val velocity = BlastMath.debrisVelocity(center, Int3(x, y, z), push, roll, mass, tuning.maxThrowSpeed)
+                    val entity = net.minecraft.world.entity.item.FallingBlockEntity.fall(level, pos, block)
+                    entity.dropItem = false
+                    entity.setDeltaMovement(velocity[0], velocity[1], velocity[2])
+                    throwsLeft--
+                } else level.setBlock(pos, Blocks.AIR.defaultBlockState(), 18)
+            }
+        }
+
+        private fun bake(level: ServerLevel, pos: BlockPos.MutableBlockPos, x: Int, z: Int, low: Int, top: Int) {
+            for (y in max(low - 2, level.minBuildHeight + 1)..min(low - 1, top)) {
+                pos.set(x, y, z)
+                val old = level.getBlockState(pos)
+                if (old.isAir || old.hasBlockEntity() || old.getDestroySpeed(level, pos) < 0) continue
+                val name = BuiltInRegistries.BLOCK.getKey(old.block).toString()
+                val baked = BlastMath.baked(name)
+                if (baked == name) continue
+                val replacement = if (baked == null) Blocks.AIR
+                    else BuiltInRegistries.BLOCK.get(net.minecraft.resources.ResourceLocation.parse(baked))
+                level.setBlock(pos, replacement.defaultBlockState(), 18)
+            }
+        }
+
         private fun column(level: ServerLevel, work: Work, x: Int, z: Int) {
             val chunk = level.chunkSource.getChunkNow(x shr 4, z shr 4) ?: return
             val r = BlastMath.columnDistance(center, x, z)
@@ -179,15 +224,26 @@ object Blasts {
                 val dy = sqrt(max(0.0, glass * glass - r * r))
                 val lo = max(minY, floor(origin.y - dy).toInt())
                 val hi = min(top, floor(origin.y + dy).toInt())
-                for (y in lo..hi) {
-                    pos.set(x, y, z)
-                    val old = chunk.getBlockState(pos)
-                    if (old.isAir || !BlastMath.isWindowGlass(BuiltInRegistries.BLOCK.getKey(old.block).path)) continue
-                    val dist = sqrt(r * r + (y + 0.5 - origin.y).pow(2))
-                    if (old.getDestroySpeed(level, pos) >= 0 && BlastMath.glassShatters(Int3(x,y,z), state.seed, dist, glass))
-                        level.setBlock(pos, old.fluidState.createLegacyBlock(), 18)
+                if (lo <= hi) {
+                    for (index in chunk.getSectionIndex(lo)..chunk.getSectionIndex(hi)) {
+                        val section = chunk.sections[index]
+                        if (section.hasOnlyAir() || !section.maybeHas { state ->
+                            BlastMath.isWindowGlass(BuiltInRegistries.BLOCK.getKey(state.block).path)
+                        }) continue
+                        val bottom = chunk.getSectionYFromSectionIndex(index) shl 4
+                        for (y in max(lo, bottom)..min(hi, bottom + 15)) {
+                            val old = section.getBlockState(x and 15, y and 15, z and 15)
+                            if (old.isAir || !BlastMath.isWindowGlass(BuiltInRegistries.BLOCK.getKey(old.block).path)) continue
+                            pos.set(x, y, z)
+                            val dist = sqrt(r * r + (y + 0.5 - origin.y).pow(2))
+                            if (old.getDestroySpeed(level, pos) >= 0 && BlastMath.glassShatters(Int3(x, y, z), state.seed, dist, glass))
+                                level.setBlock(pos, old.fluidState.createLegacyBlock(), 18)
+                        }
+                    }
                 }
             }
+            if (span != null && !air) bake(level, pos, x, z, span.first, top)
+            lift(level, x, z, top, r)
             if (r < radius * 0.9) return
             val ground = chunk.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x and 15, z and 15)
             if (ground < minY || abs(ground - origin.y) > radius + 4) return
