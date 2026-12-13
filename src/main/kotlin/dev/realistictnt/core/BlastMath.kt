@@ -237,12 +237,14 @@ object BlastMath {
 	fun liftDepth(airburst: Boolean, noCrater: Boolean): Int =
 		if (airburst && !noCrater) AIRBURST_TERRAIN_DEPTH else BlastConstants.LIFT_DEPTH
 
-	fun airburstSurfaceFloor(minBuildY: Int, surfaceHeight: Int): Int =
-		max(minBuildY, surfaceHeight - BlastMath.AIRBURST_TERRAIN_DEPTH)
+	// ChunkAccess.getHeight returns the top occupied Y, which counts as the first layer.
+	private fun airburstBottomY(topY: Int): Int = topY + 1 - AIRBURST_TERRAIN_DEPTH
 
-	/** Heightmap height is one above the top solid block; retain that block and one below it. */
-	fun keepsAirburstSurfaceBlock(blockY: Int, surfaceHeight: Int?): Boolean =
-		surfaceHeight != null && blockY >= surfaceHeight - AIRBURST_TERRAIN_DEPTH
+	fun airburstSurfaceFloor(minBuildY: Int, topY: Int): Int =
+		max(minBuildY, airburstBottomY(topY))
+
+	fun keepsAirburstSurfaceBlock(blockY: Int, topY: Int?): Boolean =
+		topY != null && blockY >= airburstBottomY(topY)
 
 	private const val TAU: Double = 2.0 * PI
 
@@ -578,11 +580,8 @@ object BlastMath {
 		return if (high >= low) (low to high) else null
 	}
 
-	fun craterFloor(dimension: String): Int = when (dimension) {
-		"minecraft:the_nether" -> 5
-		"minecraft:the_end" -> 1
-		else -> -59
-	}
+	// One above the world's real bottom: a fixed -59 left superflat ground (-63..-61) with no crater at all.
+	fun craterFloor(minY: Int): Int = minY + 1
 
 	fun shockDamage(dist: Double, yieldTnt: Float, maxRange: Double): Float {
 		if (dist < 0.0 || dist > maxRange || maxRange <= 0.0) return 0.0f
