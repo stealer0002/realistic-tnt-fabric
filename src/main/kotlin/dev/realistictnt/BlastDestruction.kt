@@ -26,8 +26,8 @@ import net.minecraft.core.registries.BuiltInRegistries
 import net.minecraft.world.level.block.Block
 import net.minecraft.world.level.block.DoorBlock
 import net.minecraft.world.level.block.LevelEvent
+import net.minecraft.network.protocol.game.ClientboundAddEntityMotionPacket
 import net.minecraft.network.protocol.game.ClientboundLightUpdatePacket
-import net.minecraft.network.protocol.game.ClientboundSetEntityMotionPacket
 import net.minecraft.server.level.ServerLevel
 import net.minecraft.server.level.ServerPlayer
 import net.minecraft.tags.BlockTags
@@ -41,6 +41,7 @@ import net.minecraft.world.level.block.state.properties.DoubleBlockHalf
 import net.minecraft.world.level.chunk.LevelChunk
 import net.minecraft.world.level.levelgen.Heightmap
 import net.minecraft.world.phys.AABB
+import net.minecraft.world.phys.Vec3
 import java.util.EnumSet
 import kotlin.math.PI
 import kotlin.math.ceil
@@ -1833,19 +1834,18 @@ object BlastDestruction {
 			val dy = blast.center[1] - entity.y
 			val dz = blast.center[2] - entity.z
 			val dist = sqrt(dx * dx + dy * dy + dz * dz)
-			if (impulse > 0.0 && dist > 1.0) {
+			val flyingCreative = entity is net.minecraft.world.entity.player.Player && entity.isCreative && entity.abilities.flying
+			if (impulse > 0.0 && dist > 1.0 && !flyingCreative) {
 				val ux = dx / dist
 				val uy = max(dy / dist, 0.0) * 0.35
 				val uz = dz / dist
 				val s = impulse
-				entity.push(
+				applyImpulse(
+					entity,
 					(ux * s).coerceIn(-0.5, 0.5),
 					(uy * s).coerceIn(-0.5, 0.5),
 					(uz * s).coerceIn(-0.5, 0.5),
 				)
-				if (entity is ServerPlayer) {
-					entity.connection.send(ClientboundSetEntityMotionPacket(entity))
-				}
 			}
 			target.ticksLeft -= 1
 			if (target.ticksLeft <= 0) {
@@ -1944,18 +1944,36 @@ object BlastDestruction {
 			}
 			// Like vanilla explosions: a creative player flying is not knocked back.
 			val flyingCreative = entity is net.minecraft.world.entity.player.Player && entity.isCreative && entity.abilities.flying
-			val v = BlastMath.throwVec(blast.center, at, push)
-			if (!flyingCreative) entity.push(v[0], v[1], v[2])
-			if (!flyingCreative && blast.profile == BlastProfile.THERMOBARIC && push > 0.0) {
-				enqueueSuction(blast, id, push)
-			}
-			if (entity is ServerPlayer) {
-				entity.connection.send(ClientboundSetEntityMotionPacket(entity))
-				if (!entity.isSpectator && net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking.canSend(entity, ShockImpactPayload.TYPE)) {
-					net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking.send(entity, ShockImpactPayload((push / 3.9).toFloat().coerceIn(0f, 1f)))
+			if (!flyingCreative) {
+				val v = BlastMath.throwVec(blast.center, at, push)
+				applyImpulse(entity, v[0], v[1], v[2])
+				if (blast.profile == BlastProfile.THERMOBARIC && push > 0.0) {
+					enqueueSuction(blast, id, push)
 				}
+			}
+			if (entity is ServerPlayer && !entity.isSpectator &&
+				net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking.canSend(entity, ShockImpactPayload.TYPE)
+			) {
+				net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking.send(entity, ShockImpactPayload((push / 3.9).toFloat().coerceIn(0f, 1f)))
 			}
 		}
 		return reached
+	}
+
+	/**
+	 * Applies an additive velocity impulse matching vanilla 26.4 ServerExplosion: sends
+	 * [ClientboundAddEntityMotionPacket] to the controlling player (avoiding server-side drift when the
+	 * server does not simulate that entity's movement) and pushes directly on the server otherwise.
+	 */
+	private fun applyImpulse(entity: Entity, vx: Double, vy: Double, vz: Double) {
+		val controller = entity.controllingPassengerOrSelf
+		if (controller is ServerPlayer) {
+			controller.connection.send(ClientboundAddEntityMotionPacket(entity.id, Vec3(vx, vy, vz)))
+			if (entity.canSimulateMovement()) {
+				entity.push(vx, vy, vz)
+			}
+		} else {
+			entity.push(vx, vy, vz)
+		}
 	}
 }
