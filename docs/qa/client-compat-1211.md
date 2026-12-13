@@ -34,4 +34,3 @@ share at most 48 slots across new events, with plumes and trails consuming
 the remainder. Ordinary addParticle lets the engine apply distance and
 particle preferences. Compare Minimal and All during concurrent events,
 including the Iris fallback. Distant particles may be culled by vanilla.
-

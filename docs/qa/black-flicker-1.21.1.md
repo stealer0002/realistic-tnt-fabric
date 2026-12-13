@@ -48,3 +48,11 @@ same idle view for 90 s with and without the mod. Enable only the panel, then
 only post, then HUD separately. Record the game region and match timestamps
 to pre-swap samples. Repeat windowed and fullscreen with VSync held constant.
 Do not declare the flicker fixed without a clean capture. Live checks pending.
+
+## Baseline for the compatibility pass
+
+A 106-second 1080p 60 fps game recording at 14:36:16 on 4a4de88 contained
+128 frames matching FFmpeg blackframe=amount=100:threshold=32. The first
+matches were frames 208 and 218, before the later fireball. The filter
+counts dark images, not the source of a display failure. Repeat the same
+measurement and check surrounding frames on the updated client.
