@@ -4,7 +4,9 @@
   "compatibilityLevel": "JAVA_21",
   "client": [
     "SoundEngineMixin",
-    "CameraShakeMixin"
+    "CameraShakeMixin",
+    "GameRendererMixin",
+    "OpaqueDepthMixin"
   ],
   "injectors": {
     "defaultRequire": 1

@@ -20,6 +20,7 @@ import dev.realistictnt.port.client.FalloutMapClient
 import dev.realistictnt.port.client.GeigerHud
 import dev.realistictnt.port.client.NuclearWinterClient
 import dev.realistictnt.port.client.RadiationOverlay
+import dev.realistictnt.port.client.ShockwaveRenderer
 import net.fabricmc.api.ClientModInitializer
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientWorldEvents
@@ -43,6 +44,7 @@ class WaveClient : ClientModInitializer {
 	private val active = linkedMapOf<UUID, Active>()
 
 	override fun onInitializeClient() {
+		ClientBlastManager.shaderActiveProvider = ShockwaveRenderer::isShaderActive
 		ClientPlayNetworking.registerGlobalReceiver(Wave.TYPE) { wave, context ->
 			context.client().execute {
 				val world = context.client().level ?: return@execute
