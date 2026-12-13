@@ -1,6 +1,6 @@
 package dev.realistictnt.port.client.holo
 
-import com.mojang.blaze3d.platform.NativeImage
+import com.mojang.blaze3d.platform.GlStateManager
 import com.mojang.blaze3d.systems.RenderSystem
 import dev.realistictnt.core.ExploredMapCache
 import dev.realistictnt.core.FalloutMath
@@ -11,7 +11,6 @@ import net.minecraft.client.Minecraft
 import net.minecraft.client.renderer.texture.DynamicTexture
 import net.minecraft.resources.ResourceLocation
 import net.minecraft.world.level.material.MapColor
-import org.lwjgl.opengl.GL11
 import org.lwjgl.opengl.GL13
 import kotlin.math.PI
 import kotlin.math.abs
@@ -101,12 +100,9 @@ class StrikeMapView(var centerX: Double, var centerZ: Double) {
 		return if (dragged) null else pressX to pressY
 	}
 
-	fun draw(ui: HoloUi, tick: Long, x0: Int, y0: Int, playerX: Double, playerZ: Double, target: Pair<Int, Int>?) {
-		// Background data revisions are uploaded on client ticks via prepareTexture();
-		// only redraw mid-frame when the texture hasn't been initialized yet or the user is actively panning/zooming.
-		if (texture == null || isViewChanged()) {
-			redraw(tick, allowDataOnly = false)
-		}
+	fun draw(ui: HoloUi, x0: Int, y0: Int, playerX: Double, playerZ: Double, target: Pair<Int, Int>?) {
+		// Input, allocation and texture writes belong to ticks, never to world rendering.
+		if (isViewChanged()) return
 		ui.image(x0, y0, SIZE_PX, SIZE_PX, TEXTURE_ID)
 		ui.frameRect(x0 - 1, y0 - 1, SIZE_PX + 2, SIZE_PX + 2, 1, HoloColors.CYAN_DIM)
 		pixelOf(x0, y0, playerX, playerZ)?.let { (px, py) ->
@@ -197,17 +193,23 @@ class StrikeMapView(var centerX: Double, var centerZ: Double) {
 	 * debouncing background ExploredMap / LOD / Fallout updates to avoid 20 Hz GPU upload spikes.
 	 */
 	fun prepareTexture(tick: Long) {
-		redraw(tick, allowDataOnly = true)
+		val unit = GlStateManager._getActiveTexture()
+		RenderSystem.activeTexture(GL13.GL_TEXTURE0)
+		try {
+			redraw(tick)
+		} finally {
+			RenderSystem.activeTexture(unit)
+		}
 	}
 
 	private fun isViewChanged(): Boolean =
 		centerX != drawnCenterX || centerZ != drawnCenterZ || zoom != drawnZoom ||
 			ExploredMap.cache !== drawnCacheRef || texture == null
 
-	private fun redraw(tick: Long, allowDataOnly: Boolean) {
+	private fun redraw(tick: Long) {
 		val cache = ExploredMap.cache
 		val viewChanged = isViewChanged()
-		val dataChanged = allowDataOnly && (
+		val dataChanged = (
 			cache.revision != drawnRevision ||
 				FalloutMapClient.revision != drawnFallout ||
 				LodMapClient.revision != drawnLod
@@ -238,7 +240,7 @@ class StrikeMapView(var centerX: Double, var centerZ: Double) {
 				image.setPixelRGBA(tx, ty, argbToAbgr(outArgb))
 			}
 		}
-		uploadSafely(tex)
+		tex.upload()
 		drawnCenterX = centerX
 		drawnCenterZ = centerZ
 		drawnZoom = zoom
@@ -299,25 +301,15 @@ class StrikeMapView(var centerX: Double, var centerZ: Double) {
 		private val TEXTURE_ID: ResourceLocation = ResourceLocation.fromNamespaceAndPath("realistic_tnt", "dynamic/notebook_map")
 		private var texture: DynamicTexture? = null
 
-		private fun texture(): DynamicTexture = texture ?: DynamicTexture(NativeImage(TEX, TEX, false)).also {
+		private fun texture(): DynamicTexture = texture ?: DynamicTexture(TEX, TEX, false).also {
 			Minecraft.getInstance().textureManager.register(TEXTURE_ID, it)
 			texture = it
 		}
 
-		private fun uploadSafely(tex: DynamicTexture) {
-			val prevActive = GL11.glGetInteger(GL13.GL_ACTIVE_TEXTURE)
-			RenderSystem.activeTexture(GL13.GL_TEXTURE0)
-			try {
-				tex.upload()
-			} finally {
-				RenderSystem.activeTexture(prevActive)
-			}
-		}
-
 		fun close() {
-			val tex = texture ?: return
+			if (texture == null) return
 			texture = null
-			tex.close()
+			Minecraft.getInstance().textureManager.release(TEXTURE_ID)
 		}
 	}
 }

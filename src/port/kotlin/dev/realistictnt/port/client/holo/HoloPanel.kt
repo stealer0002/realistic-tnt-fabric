@@ -106,6 +106,8 @@ abstract class HoloPanel(open val title: String, val origin: Vec3, facing: Vec3)
 
 	open fun onTick() {}
 
+	open fun prepareRender() {}
+
 	open fun onPointer(hit: HoloHit?, leftDown: Boolean) {}
 
 	open fun onClose() {}

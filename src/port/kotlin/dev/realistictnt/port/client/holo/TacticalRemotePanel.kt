@@ -152,6 +152,10 @@ class TacticalRemotePanel(
 		lastTargets[targetKey] = bx to bz
 	}
 
+	override fun prepareRender() {
+		if (mapMode) mapView.prepareTexture(tick)
+	}
+
 	override fun onTick() {
 		val mc = Minecraft.getInstance()
 		val player = mc.player
@@ -189,7 +193,6 @@ class TacticalRemotePanel(
 				falloutAskedZ = mapView.centerZ
 				falloutAskedZoom = mapView.zoom
 			}
-			mapView.prepareTexture(tick)
 		}
 		if (resetArmed && tick > resetDeadline) resetArmed = false
 		AnthemPlayer.ensure(anthemSoundId())
@@ -270,7 +273,7 @@ class TacticalRemotePanel(
 		val pz = player?.z ?: 0.0
 		val preview = preview()
 		val t = target
-		mapView.draw(ui, tick, MAP_X, MAP_Y, px, pz, t)
+		mapView.draw(ui, MAP_X, MAP_Y, px, pz, t)
 		if (showOverlay) {
 			mapView.drawHistory(ui, MAP_X, MAP_Y, StrikeLog.of(targetKey))
 			if (t != null) {

@@ -54,6 +54,9 @@ java { withSourcesJar() }
 test { useJUnitPlatform() }
 processResources {
     from('src/main/resources') {
+        // 1.21.1 uses baked model overrides, not 1.21.4+ item definitions.
+        exclude 'assets/realistic_tnt/items/**', 'assets/realistic_tnt/models/item/detonator.json'
+        include 'assets/realistic_tnt/textures/item/detonator*.png.mcmeta'
         include 'assets/realistic_tnt/sounds/**', 'assets/realistic_tnt/sounds.json', 'assets/realistic_tnt/lang/**'
         include 'assets/realistic_tnt/textures/mob_effect/radiation_sickness.png'
         include 'assets/realistic_tnt/**/bomb_assembly_*', 'data/realistic_tnt/loot_table/blocks/bomb_assembly_table.json'

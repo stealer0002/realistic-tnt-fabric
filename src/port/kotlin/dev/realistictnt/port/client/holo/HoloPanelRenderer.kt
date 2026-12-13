@@ -27,6 +27,7 @@ object HoloPanelRenderer {
 	fun onAfterTranslucent(ctx: WorldRenderContext) {
 		val panel = HoloPanelController.current ?: return
 		val mc = Minecraft.getInstance()
+		if (mc.screen != null || mc.isPaused) return
 		val player = mc.player ?: return
 		val pose = ctx.matrixStack() ?: return
 		val consumers = buffers()
