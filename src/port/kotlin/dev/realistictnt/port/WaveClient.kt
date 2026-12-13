@@ -18,6 +18,7 @@ import dev.realistictnt.port.client.FalloutAshParticle
 import dev.realistictnt.port.client.FalloutClient
 import dev.realistictnt.port.client.FalloutMapClient
 import dev.realistictnt.port.client.GeigerHud
+import dev.realistictnt.port.client.IrisCloudCompat
 import dev.realistictnt.port.client.NuclearWinterClient
 import dev.realistictnt.port.client.RadiationOverlay
 import dev.realistictnt.port.client.ShockwaveRenderer
@@ -45,6 +46,14 @@ class WaveClient : ClientModInitializer {
 
 	override fun onInitializeClient() {
 		ClientBlastManager.shaderActiveProvider = ShockwaveRenderer::isShaderActive
+		ClientBlastManager.irisActiveProvider = IrisCloudCompat::active
+		ShockwaveRenderer.irisActiveProvider = IrisCloudCompat::active
+		ShockwaveRenderer.irisSunPathRotationProvider = IrisCloudCompat::sunPathRotation
+		ShockwaveRenderer.irisOpaqueDepthTexIdProvider = IrisCloudCompat::opaqueDepthTextureId
+		ShockwaveRenderer.irisCloudLayerProvider = { height, overworld ->
+			val snap = IrisCloudCompat.snapshot(height, overworld)
+			snap.layer to snap.nativePatched
+		}
 		ClientPlayNetworking.registerGlobalReceiver(Wave.TYPE) { wave, context ->
 			context.client().execute {
 				val world = context.client().level ?: return@execute

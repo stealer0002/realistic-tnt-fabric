@@ -1,12 +1,16 @@
 {
   "required": true,
   "package": "dev.realistictnt.port.client.mixin",
+  "plugin": "dev.realistictnt.port.client.mixin.IrisMixinPlugin",
   "compatibilityLevel": "JAVA_21",
   "client": [
     "SoundEngineMixin",
     "CameraShakeMixin",
     "GameRendererMixin",
-    "OpaqueDepthMixin"
+    "OpaqueDepthMixin",
+    "CloudWaveMixin",
+    "IrisCommonUniformsMixin",
+    "IrisTransformPatcherMixin"
   ],
   "injectors": {
     "defaultRequire": 1
