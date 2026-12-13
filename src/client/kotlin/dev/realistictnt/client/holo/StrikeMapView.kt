@@ -22,7 +22,7 @@ import kotlin.math.roundToInt
 /**
  * Top-down map inside the notebook panel, drawn from [ExploredMap] in vanilla map colours. Left-drag
  * pans, a left click without dragging picks the target, +/- buttons zoom. Drawn into one shared
- * [DynamicTexture] that is redrawn only when the view or the explored data changes.
+ * GPU texture that is redrawn only when the view or the explored data changes.
  */
 class StrikeMapView(var centerX: Double, var centerZ: Double) {
 	/** Index into [ZOOMS]: blocks per map texel. */
@@ -219,7 +219,7 @@ class StrikeMapView(var centerX: Double, var centerZ: Double) {
 		val dataChanged = cache.revision != drawnRevision && tick - drawnTick >= 10
 		if (!viewChanged && !dataChanged) return
 		val tex = texture()
-		val image = tex.pixels ?: return
+		val image = tex.pixels
 		val bpt = blocksPerTexel
 		val minX = floor(centerX - TEX / 2.0 * bpt).toInt()
 		val minZ = floor(centerZ - TEX / 2.0 * bpt).toInt()
@@ -295,11 +295,18 @@ class StrikeMapView(var centerX: Double, var centerZ: Double) {
 		private var texture: MapTexture? = null
 
 		private fun texture(): MapTexture = texture ?: MapTexture(NativeImage(TEX, TEX, false)).also { texture = it }
+
+		/** Releases the shared CPU image and GPU texture on client shutdown (ExternalTextureProvider does not close them). */
+		fun close() {
+			texture?.close()
+			texture = null
+		}
 	}
 
 	/**
 	 * 26.4 removed DynamicTexture: keep the pixels on the CPU and push them into one GPU texture registered
-	 * with the texture manager under [TEXTURE_ID] (which owns and closes it).
+	 * with the texture manager under [TEXTURE_ID]. [ExternalTextureProvider.releaseTexture] is a no-op, so
+	 * [StrikeMapView.close] frees both [gpu] and [pixels] on client shutdown.
 	 */
 	private class MapTexture(val pixels: NativeImage) {
 		private var gpu: TextureResources? = null
@@ -314,6 +321,12 @@ class StrikeMapView(var centerX: Double, var centerZ: Double) {
 			val made = TextureResources.from2dImage({ "notebook_map" }, pixels)
 			gpu = made
 			Minecraft.getInstance().textureManager.registerProvider(TEXTURE_ID, ExternalTextureProvider(made))
+		}
+
+		fun close() {
+			gpu?.close()
+			gpu = null
+			pixels.close()
 		}
 	}
 }

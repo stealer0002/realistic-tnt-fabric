@@ -27,6 +27,7 @@ import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientChunkEvents
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents
 import dev.realistictnt.client.holo.ExploredMap
+import dev.realistictnt.client.holo.StrikeMapView
 import dev.realistictnt.client.holo.TacticalRemotePanel
 import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents
@@ -39,7 +40,6 @@ import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderEvents
 import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry
 import net.fabricmc.fabric.api.client.rendering.v1.hud.VanillaHudElements
 import net.minecraft.client.KeyMapping
-import net.minecraft.client.renderer.item.properties.numeric.RangeSelectItemModelProperties
 import net.minecraft.resources.Identifier
 
 object RealisticTntClient : ClientModInitializer {
@@ -200,7 +200,10 @@ object RealisticTntClient : ClientModInitializer {
 		}
 		ClientChunkEvents.CHUNK_LOAD.register { level, chunk -> ExploredMap.onChunkLoad(level, chunk) }
 		ClientChunkEvents.CHUNK_UNLOAD.register { level, chunk -> ExploredMap.onChunkUnload(level, chunk) }
-		ClientLifecycleEvents.CLIENT_STOPPING.register { _ -> ExploredMap.save() }
+		ClientLifecycleEvents.CLIENT_STOPPING.register { _ ->
+			ExploredMap.save()
+			StrikeMapView.close()
+		}
 		ClientPlayConnectionEvents.DISCONNECT.register { _, _ ->
 			ExploredMap.disconnect()
 			TacticalRemotePanel.clearTargets()
