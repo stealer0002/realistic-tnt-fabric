@@ -7,7 +7,7 @@ import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking
 import net.minecraft.network.RegistryFriendlyByteBuf
 import net.minecraft.network.codec.StreamCodec
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload
-import net.minecraft.resources.Identifier
+import net.minecraft.resources.ResourceLocation
 import net.minecraft.server.level.ServerLevel
 import net.minecraft.server.level.ServerPlayer
 import net.minecraft.world.level.levelgen.Heightmap
@@ -23,7 +23,7 @@ data class LodTileRequestPayload(val dimension: String, val step: Int, val tx: I
 
 	companion object {
 		val TYPE: CustomPacketPayload.Type<LodTileRequestPayload> =
-			CustomPacketPayload.Type(Identifier.fromNamespaceAndPath(RealisticTnt.MOD_ID, "lod_tile_request"))
+			CustomPacketPayload.Type(ResourceLocation.fromNamespaceAndPath("realistic_tnt", "lod_tile_request"))
 
 		val CODEC: StreamCodec<RegistryFriendlyByteBuf, LodTileRequestPayload> = StreamCodec.of(
 			{ buf, p ->
@@ -45,7 +45,7 @@ class LodTilePayload(val dimension: String, val step: Int, val tx: Int, val tz: 
 		private const val BYTES = LodMath.TILE * LodMath.TILE
 
 		val TYPE: CustomPacketPayload.Type<LodTilePayload> =
-			CustomPacketPayload.Type(Identifier.fromNamespaceAndPath(RealisticTnt.MOD_ID, "lod_tile"))
+			CustomPacketPayload.Type(ResourceLocation.fromNamespaceAndPath("realistic_tnt", "lod_tile"))
 
 		val CODEC: StreamCodec<RegistryFriendlyByteBuf, LodTilePayload> = StreamCodec.of(
 			{ buf, p ->
@@ -87,21 +87,22 @@ object LodMap {
 			priority = Thread.MIN_PRIORITY
 		}
 	}
+	@Volatile private var generation = 0L
 	private val pending = ConcurrentHashMap<UUID, AtomicInteger>()
 	private val cache = object : LinkedHashMap<String, ByteArray>(256, 0.75f, true) {
 		override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, ByteArray>): Boolean = size > CACHE_TILES
 	}
 
 	fun init() {
-		PayloadTypeRegistry.serverboundPlay().register(LodTileRequestPayload.TYPE, LodTileRequestPayload.CODEC)
-		PayloadTypeRegistry.clientboundPlay().register(LodTilePayload.TYPE, LodTilePayload.CODEC)
+		PayloadTypeRegistry.playC2S().register(LodTileRequestPayload.TYPE, LodTileRequestPayload.CODEC)
+		PayloadTypeRegistry.playS2C().register(LodTilePayload.TYPE, LodTilePayload.CODEC)
 		ServerPlayNetworking.registerGlobalReceiver(LodTileRequestPayload.TYPE) { payload, context ->
 			context.server().execute { request(context.player(), payload) }
 		}
 	}
 
 	private fun request(player: ServerPlayer, p: LodTileRequestPayload) {
-		val level = player.level()
+		val level = player.serverLevel()
 		if (p.dimension != WorldOps.dimensionId(level) || p.step !in LodMath.STEPS) return
 		// Nether-like dimensions have a roof, so the noise height says nothing useful about the surface.
 		if (level.dimensionType().hasCeiling()) return
@@ -109,7 +110,7 @@ object LodMap {
 		val cx = (p.tx + 0.5) * span
 		val cz = (p.tz + 0.5) * span
 		if (!StrikeTargeting.coordsValid(cx, cz) || !level.worldBorder.isWithinBounds(cx, cz)) return
-		ModNetworking.resolveRemoteStack(player, false) ?: return
+		NotebookNetwork.resolveRemoteStack(player, false) ?: return
 		val key = "${p.dimension}|${p.step}|${p.tx}|${p.tz}"
 		synchronized(cache) { cache[key] }?.let {
 			ServerPlayNetworking.send(player, LodTilePayload(p.dimension, p.step, p.tx, p.tz, it))
@@ -120,18 +121,20 @@ object LodMap {
 			count.decrementAndGet()
 			return
 		}
+		val epoch = generation
 		val server = level.server
 		val uuid = player.uuid
 		worker.execute {
 			try {
 				val colors = sample(level, p.step, p.tx, p.tz)
-				synchronized(cache) { cache[key] = colors }
+				synchronized(cache) { if (epoch != generation) return@execute else cache[key] = colors }
 				server.execute {
 					val target = server.playerList.getPlayer(uuid) ?: return@execute
+					if (generation != epoch || target.serverLevel() !== level || NotebookNetwork.resolveRemoteStack(target, false) == null) return@execute
 					ServerPlayNetworking.send(target, LodTilePayload(p.dimension, p.step, p.tx, p.tz, colors))
 				}
 			} catch (e: Exception) {
-				RealisticTnt.LOGGER.warn("LOD tile ${p.tx},${p.tz} failed: ${e.message}")
+				org.slf4j.LoggerFactory.getLogger("realistic_tnt").warn("LOD tile ${p.tx},${p.tz} failed: ${e.message}")
 			} finally {
 				count.decrementAndGet()
 			}
@@ -170,7 +173,7 @@ object LodMap {
 	}
 
 	fun onServerStopping() {
-		synchronized(cache) { cache.clear() }
+		synchronized(cache) { generation++; cache.clear() }
 		pending.clear()
 	}
 }

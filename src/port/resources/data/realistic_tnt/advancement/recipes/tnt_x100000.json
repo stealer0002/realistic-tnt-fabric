@@ -1,0 +1,15 @@
+{
+  "parent": "minecraft:recipes/root",
+  "criteria": {
+    "has_ingredient": {
+      "trigger": "minecraft:inventory_changed",
+      "conditions": {"items": [{"items": "realistic_tnt:tnt_x10000"}]}
+    },
+    "has_the_recipe": {
+      "trigger": "minecraft:recipe_unlocked",
+      "conditions": {"recipe": "realistic_tnt:tnt_x100000"}
+    }
+  },
+  "requirements": [["has_the_recipe", "has_ingredient"]],
+  "rewards": {"recipes": ["realistic_tnt:tnt_x100000"]}
+}

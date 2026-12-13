@@ -1,0 +1,15 @@
+{
+  "parent": "minecraft:recipes/root",
+  "criteria": {
+    "has_ingredient": {
+      "trigger": "minecraft:inventory_changed",
+      "conditions": {"items": [{"items": "minecraft:redstone_torch"}]}
+    },
+    "has_the_recipe": {
+      "trigger": "minecraft:recipe_unlocked",
+      "conditions": {"recipe": "realistic_tnt:detonator"}
+    }
+  },
+  "requirements": [["has_the_recipe", "has_ingredient"]],
+  "rewards": {"recipes": ["realistic_tnt:detonator"]}
+}

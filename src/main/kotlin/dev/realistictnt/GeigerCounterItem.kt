@@ -10,15 +10,15 @@ import net.minecraft.server.level.ServerPlayer
 import net.minecraft.sounds.SoundEvents
 import net.minecraft.sounds.SoundSource
 import net.minecraft.world.InteractionHand
-import net.minecraft.world.InteractionResult
+import net.minecraft.world.InteractionResultHolder
 import net.minecraft.world.entity.player.Player
 import net.minecraft.world.item.Item
 import net.minecraft.world.item.ItemStack
 import net.minecraft.world.item.TooltipFlag
 import net.minecraft.world.item.component.CustomData
-import net.minecraft.world.item.component.TooltipDisplay
+
 import net.minecraft.world.level.Level
-import java.util.function.Consumer
+
 
 /**
  * Geiger counter. Held in either hand it clicks with the local dose rate and shows a log dial, the
@@ -31,29 +31,28 @@ class GeigerCounterItem(properties: Properties) : Item(properties) {
 	override fun appendHoverText(
 		stack: ItemStack,
 		context: TooltipContext,
-		tooltipDisplay: TooltipDisplay,
-		tooltipAdder: Consumer<Component>,
+		tooltipAdder: MutableList<Component>,
 		flag: TooltipFlag,
 	) {
-		tooltipAdder.accept(Component.translatable("item.realistic_tnt.geiger_counter.tip1").withStyle { it.withColor(0xAAAAAA) })
-		tooltipAdder.accept(Component.translatable("item.realistic_tnt.geiger_counter.tip2").withStyle { it.withColor(0x666666) })
-		tooltipAdder.accept(Component.translatable("item.realistic_tnt.geiger_counter.tip3").withStyle { it.withColor(0x666666) })
-		tooltipAdder.accept(alarmLabel(alarmOf(stack)).withStyle { it.withColor(0xFFAA00) })
+		tooltipAdder.add(Component.translatable("item.realistic_tnt.geiger_counter.tip1").withStyle { it.withColor(0xAAAAAA) })
+		tooltipAdder.add(Component.translatable("item.realistic_tnt.geiger_counter.tip2").withStyle { it.withColor(0x666666) })
+		tooltipAdder.add(Component.translatable("item.realistic_tnt.geiger_counter.tip3").withStyle { it.withColor(0x666666) })
+		tooltipAdder.add(alarmLabel(alarmOf(stack)).withStyle { it.withColor(0xFFAA00) })
 	}
 
-	override fun use(level: Level, player: Player, hand: InteractionHand): InteractionResult {
-		if (level !is ServerLevel) return InteractionResult.SUCCESS
-		val sp = player as? ServerPlayer ?: return InteractionResult.FAIL
+	override fun use(level: Level, player: Player, hand: InteractionHand): InteractionResultHolder<ItemStack> {
+		if (level !is ServerLevel) return InteractionResultHolder.sidedSuccess(player.getItemInHand(hand), level.isClientSide)
+		val sp = player as? ServerPlayer ?: return InteractionResultHolder.fail(player.getItemInHand(hand))
 		val stack = player.getItemInHand(hand)
 		if (player.isShiftKeyDown) {
 			val next = RadiationMath.nextAlarm(alarmOf(stack))
 			setAlarm(stack, next)
 			sp.sendOverlayMessage(alarmLabel(next).withStyle { it.withColor(0xFFAA00) })
 			level.playSound(null, player.x, player.y, player.z, SoundEvents.UI_BUTTON_CLICK.value(), SoundSource.PLAYERS, 0.5f, if (next == 0) 0.7f else 1.3f)
-			return InteractionResult.SUCCESS
+			return InteractionResultHolder.sidedSuccess(player.getItemInHand(hand), level.isClientSide)
 		}
 		survey(level, sp)
-		return InteractionResult.SUCCESS
+		return InteractionResultHolder.sidedSuccess(player.getItemInHand(hand), level.isClientSide)
 	}
 
 	private fun survey(level: ServerLevel, sp: ServerPlayer) {
@@ -137,8 +136,8 @@ class GeigerCounterItem(properties: Properties) : Item(properties) {
 
 		fun alarmOf(stack: ItemStack): Int {
 			val root = stack.get(DataComponents.CUSTOM_DATA)?.copyTag() ?: return RadiationMath.DEFAULT_ALARM
-			val tag = root.getCompound(TAG).orElse(null) ?: return RadiationMath.DEFAULT_ALARM
-			return tag.getIntOr(KEY_ALARM, RadiationMath.DEFAULT_ALARM).coerceIn(0, RadiationMath.ALARM_USVH.size - 1)
+			val tag = root.getCompound(TAG)
+			return (if (tag.contains(KEY_ALARM)) tag.getInt(KEY_ALARM) else RadiationMath.DEFAULT_ALARM).coerceIn(0, RadiationMath.ALARM_USVH.size - 1)
 		}
 
 		fun setAlarm(stack: ItemStack, alarm: Int) {

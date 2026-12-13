@@ -19,7 +19,7 @@ object TntCommand {
 	fun register(dispatcher: CommandDispatcher<CommandSourceStack>) {
 		dispatcher.register(
 			Commands.literal("tnt")
-				.requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
+				.requires { it.hasPermission(2) }
 				.then(
 					Commands.literal("winter")
 						.executes { ctx ->
@@ -149,18 +149,11 @@ object TntCommand {
 				return 0
 			}
 		}
-		val explode = {
-			level.explode(
-				null,
-				loc.x,
-				y,
-				loc.z,
-				radius,
-				false,
-				Level.ExplosionInteraction.TNT
-			)
+		if (n == 1L && !airburst) {
+			level.explode(null, loc.x, y, loc.z, radius, false, Level.ExplosionInteraction.TNT)
+		} else {
+			dev.realistictnt.port.Blasts.start(level, net.minecraft.world.phys.Vec3(loc.x, y, loc.z), n.toFloat(), airburst)
 		}
-		if (airburst) BlastEngine.withAirburst(explode) else explode()
 		return 1
 	}
 }

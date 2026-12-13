@@ -1,0 +1,37 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "redstone",
+  "ingredients": [
+    {
+      "item": "realistic_tnt:tnt_x100000"
+    },
+    {
+      "item": "realistic_tnt:tnt_x100000"
+    },
+    {
+      "item": "realistic_tnt:tnt_x100000"
+    },
+    {
+      "item": "realistic_tnt:tnt_x100000"
+    },
+    {
+      "item": "realistic_tnt:tnt_x100000"
+    },
+    {
+      "item": "realistic_tnt:tnt_x100000"
+    },
+    {
+      "item": "realistic_tnt:tnt_x100000"
+    },
+    {
+      "item": "realistic_tnt:tnt_x100000"
+    },
+    {
+      "item": "realistic_tnt:tnt_x100000"
+    }
+  ],
+  "result": {
+    "id": "realistic_tnt:tnt_x1000000",
+    "count": 1
+  }
+}

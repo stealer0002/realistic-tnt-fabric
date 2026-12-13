@@ -5,11 +5,13 @@ import com.mojang.serialization.codecs.RecordCodecBuilder
 import dev.realistictnt.core.FalloutEvent
 import dev.realistictnt.core.FalloutField
 import dev.realistictnt.core.FalloutPuff
-import net.minecraft.resources.Identifier
+import net.minecraft.resources.ResourceLocation
 import net.minecraft.server.level.ServerLevel
-import net.minecraft.util.datafix.DataFixTypes
+
 import net.minecraft.world.level.saveddata.SavedData
-import net.minecraft.world.level.saveddata.SavedDataType
+import net.minecraft.core.HolderLookup
+import net.minecraft.nbt.CompoundTag
+import net.minecraft.nbt.NbtOps
 import java.util.stream.IntStream
 import java.util.stream.LongStream
 
@@ -19,6 +21,9 @@ import java.util.stream.LongStream
  * nobody has visited, and they are just as hot when someone walks in days later.
  */
 class FalloutData(val field: FalloutField = FalloutField()) : SavedData() {
+	override fun save(tag: CompoundTag, registries: HolderLookup.Provider): CompoundTag =
+		tag.merge(CODEC.encodeStart(NbtOps.INSTANCE, this).orThrow as CompoundTag)
+
 	fun markChanged() = setDirty()
 
 	companion object {
@@ -77,13 +82,12 @@ class FalloutData(val field: FalloutField = FalloutField()) : SavedData() {
 			}
 		}
 
-		val TYPE: SavedDataType<FalloutData> = SavedDataType(
-			Identifier.fromNamespaceAndPath(RealisticTnt.MOD_ID, "fallout"),
+		val TYPE = SavedData.Factory<FalloutData>(
 			{ FalloutData() },
-			CODEC,
-			DataFixTypes.LEVEL,
+			{ tag, _ -> CODEC.parse(NbtOps.INSTANCE, tag).orThrow },
+			net.minecraft.util.datafix.DataFixTypes.LEVEL,
 		)
 
-		fun get(level: ServerLevel): FalloutData = level.dataStorage.computeIfAbsent(TYPE)
+		fun get(level: ServerLevel): FalloutData = level.dataStorage.computeIfAbsent(TYPE, "realistic_tnt_fallout")
 	}
 }

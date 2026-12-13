@@ -1,0 +1,24 @@
+{
+  "parent": "minecraft:item/generated",
+  "textures": {"layer0": "realistic_tnt:item/detonator_idle"},
+  "overrides": [
+    {"predicate": {"realistic_tnt:detonator_gps": 0.02777778}, "model": "realistic_tnt:item/detonator_nosignal"},
+    {"predicate": {"realistic_tnt:detonator_gps": 0.08333333}, "model": "realistic_tnt:item/detonator_gps_here"},
+    {"predicate": {"realistic_tnt:detonator_gps": 0.13888889}, "model": "realistic_tnt:item/detonator_gps_00"},
+    {"predicate": {"realistic_tnt:detonator_gps": 0.19444444}, "model": "realistic_tnt:item/detonator_gps_01"},
+    {"predicate": {"realistic_tnt:detonator_gps": 0.25000000}, "model": "realistic_tnt:item/detonator_gps_02"},
+    {"predicate": {"realistic_tnt:detonator_gps": 0.30555556}, "model": "realistic_tnt:item/detonator_gps_03"},
+    {"predicate": {"realistic_tnt:detonator_gps": 0.36111111}, "model": "realistic_tnt:item/detonator_gps_04"},
+    {"predicate": {"realistic_tnt:detonator_gps": 0.41666667}, "model": "realistic_tnt:item/detonator_gps_05"},
+    {"predicate": {"realistic_tnt:detonator_gps": 0.47222222}, "model": "realistic_tnt:item/detonator_gps_06"},
+    {"predicate": {"realistic_tnt:detonator_gps": 0.52777778}, "model": "realistic_tnt:item/detonator_gps_07"},
+    {"predicate": {"realistic_tnt:detonator_gps": 0.58333333}, "model": "realistic_tnt:item/detonator_gps_08"},
+    {"predicate": {"realistic_tnt:detonator_gps": 0.63888889}, "model": "realistic_tnt:item/detonator_gps_09"},
+    {"predicate": {"realistic_tnt:detonator_gps": 0.69444444}, "model": "realistic_tnt:item/detonator_gps_10"},
+    {"predicate": {"realistic_tnt:detonator_gps": 0.75000000}, "model": "realistic_tnt:item/detonator_gps_11"},
+    {"predicate": {"realistic_tnt:detonator_gps": 0.80555556}, "model": "realistic_tnt:item/detonator_gps_12"},
+    {"predicate": {"realistic_tnt:detonator_gps": 0.86111111}, "model": "realistic_tnt:item/detonator_gps_13"},
+    {"predicate": {"realistic_tnt:detonator_gps": 0.91666667}, "model": "realistic_tnt:item/detonator_gps_14"},
+    {"predicate": {"realistic_tnt:detonator_gps": 0.97222222}, "model": "realistic_tnt:item/detonator_gps_15"}
+  ]
+}

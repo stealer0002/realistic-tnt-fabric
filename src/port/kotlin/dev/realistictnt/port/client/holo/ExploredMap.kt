@@ -1,0 +1,204 @@
+package dev.realistictnt.port.client.holo
+
+import dev.realistictnt.core.ExploredMapCache
+import net.minecraft.client.Minecraft
+import net.minecraft.client.multiplayer.ClientLevel
+import net.minecraft.core.BlockPos
+import net.minecraft.world.level.chunk.LevelChunk
+import net.minecraft.world.level.chunk.status.ChunkStatus
+import net.minecraft.world.level.levelgen.Heightmap
+import net.minecraft.world.level.material.MapColor
+import net.minecraft.world.level.storage.LevelResource
+import org.slf4j.LoggerFactory
+import java.nio.file.Files
+import java.nio.file.Path
+
+object ExploredMap {
+	private val LOGGER = LoggerFactory.getLogger("realistic_tnt")
+	private const val MAX_CHUNKS_PER_TICK = 4
+
+	var cache: ExploredMapCache = ExploredMapCache()
+		private set
+	private var file: Path? = null
+	private var savedRevision: Long = 0L
+	private var lastLevel: ClientLevel? = null
+
+	private val scratchHeights = IntArray(ExploredMapCache.CHUNK_BYTES)
+	private val scratchColors = ByteArray(ExploredMapCache.CHUNK_BYTES)
+	private val pendingChunks = ArrayDeque<Long>()
+	private val pendingSet = HashSet<Long>()
+	private var pendingLevel: ClientLevel? = null
+
+	val key: String get() = file?.let { "${it.parent.fileName}/${it.fileName}" } ?: ""
+
+	fun forLevel(level: ClientLevel): ExploredMapCache {
+		if (level === lastLevel) return cache
+		lastLevel = level
+		val next = fileFor(level)
+		if (next != file) {
+			save()
+			file = next
+			cache = load(next)
+			savedRevision = cache.revision
+		}
+		return cache
+	}
+
+	fun disconnect() {
+		clearPending()
+		save()
+		lastLevel = null
+		file = null
+		cache = ExploredMapCache()
+	}
+
+	fun onLevelChange() {
+		clearPending()
+	}
+
+	fun onChunkLoad(level: ClientLevel, chunk: LevelChunk) {
+		if (level !== Minecraft.getInstance().level) return
+		enqueueChunk(level, chunk.pos.x, chunk.pos.z)
+	}
+
+	fun onChunkUnload(level: ClientLevel, chunk: LevelChunk) {
+		val k = ExploredMapCache.key(chunk.pos.x, chunk.pos.z)
+		pendingSet.remove(k)
+		sample(level, chunk)
+	}
+
+	fun enqueueIfLoaded(level: ClientLevel, chunkX: Int, chunkZ: Int) {
+		if (level !== Minecraft.getInstance().level) return
+		if (level.chunkSource.getChunk(chunkX, chunkZ, ChunkStatus.FULL, false) != null) {
+			enqueueChunk(level, chunkX, chunkZ)
+		}
+	}
+
+	fun refreshAround(level: ClientLevel, chunkX: Int, chunkZ: Int, radius: Int) {
+		if (level !== Minecraft.getInstance().level) return
+		if (radius <= 0) {
+			val chunk = level.chunkSource.getChunk(chunkX, chunkZ, ChunkStatus.FULL, false)
+			if (chunk != null) sample(level, chunk)
+			return
+		}
+		for (dx in -radius..radius) {
+			for (dz in -radius..radius) {
+				enqueueChunk(level, chunkX + dx, chunkZ + dz)
+			}
+		}
+		drainQueue(level, MAX_CHUNKS_PER_TICK)
+	}
+
+	fun onClientTick(client: Minecraft) {
+		val level = client.level ?: return
+		if (pendingChunks.isEmpty()) return
+		if (pendingLevel !== level) {
+			clearPending()
+			return
+		}
+		drainQueue(level, MAX_CHUNKS_PER_TICK)
+	}
+
+	private fun enqueueChunk(level: ClientLevel, chunkX: Int, chunkZ: Int) {
+		if (pendingLevel !== level) {
+			clearPending()
+			pendingLevel = level
+		}
+		val k = ExploredMapCache.key(chunkX, chunkZ)
+		if (pendingSet.add(k)) {
+			pendingChunks.addLast(k)
+		}
+	}
+
+	private fun drainQueue(level: ClientLevel, budget: Int) {
+		var processed = 0
+		while (processed < budget && pendingChunks.isNotEmpty()) {
+			val k = pendingChunks.removeFirst()
+			if (!pendingSet.remove(k)) continue
+			val cx = (k and 0xFFFFFFFFL).toInt()
+			val cz = (k ushr 32).toInt()
+			val chunk = level.chunkSource.getChunk(cx, cz, ChunkStatus.FULL, false)
+			if (chunk != null) {
+				sample(level, chunk)
+				processed++
+			}
+		}
+	}
+
+	private fun clearPending() {
+		pendingChunks.clear()
+		pendingSet.clear()
+		pendingLevel = null
+	}
+
+	private fun sample(level: ClientLevel, chunk: LevelChunk) {
+		if (level !== Minecraft.getInstance().level) return
+		val target = forLevel(level)
+		val baseX = chunk.pos.minBlockX
+		val baseZ = chunk.pos.minBlockZ
+		val heights = scratchHeights
+		val colors = scratchColors
+		colors.fill(0)
+		val pos = BlockPos.MutableBlockPos()
+
+		for (z in 0 until 16) {
+			for (x in 0 until 16) {
+				val i = z * 16 + x
+				val y = chunk.getHeight(Heightmap.Types.WORLD_SURFACE, x, z)
+				heights[i] = y
+				if (y < level.minBuildHeight) continue
+				pos.set(baseX + x, y, baseZ + z)
+				val color = chunk.getBlockState(pos).getMapColor(level, pos)
+				if (color == MapColor.NONE) continue
+				val north = if (z > 0) heights[i - 16] else y
+				val brightness = when {
+					y > north -> MapColor.Brightness.HIGH
+					y < north -> MapColor.Brightness.LOW
+					else -> MapColor.Brightness.NORMAL
+				}
+				colors[i] = color.getPackedId(brightness)
+			}
+		}
+		target.put(chunk.pos.x, chunk.pos.z, colors)
+	}
+
+	fun save() {
+		val path = file ?: return
+		if (cache.revision == savedRevision) return
+		try {
+			Files.createDirectories(path.parent)
+			val tmp = path.resolveSibling(path.fileName.toString() + ".tmp")
+			Files.newOutputStream(tmp).use { cache.encode(it) }
+			Files.move(tmp, path, java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+			savedRevision = cache.revision
+		} catch (e: Exception) {
+			LOGGER.warn("Could not save the notebook map to $path: ${e.message}")
+		}
+	}
+
+	private fun load(path: Path): ExploredMapCache {
+		if (!Files.isRegularFile(path)) return ExploredMapCache()
+		return try {
+			Files.newInputStream(path).use { ExploredMapCache.decode(it) }
+		} catch (_: Exception) {
+			ExploredMapCache()
+		}
+	}
+
+	private fun fileFor(level: ClientLevel): Path {
+		val mc = Minecraft.getInstance()
+		val world = mc.singleplayerServer
+			?.getWorldPath(LevelResource.ROOT)?.toAbsolutePath()?.normalize()?.fileName?.toString()
+			?.let { "save:$it" }
+			?: mc.currentServer?.ip?.let { "server:$it" }
+			?: "unknown"
+		val dim = level.dimension().location().toString()
+		return mc.gameDirectory.toPath()
+			.resolve("realistic_tnt").resolve("map_cache")
+			.resolve(clean(world)).resolve(clean(dim) + ".bin")
+	}
+
+	private fun clean(s: String): String = java.util.HexFormat.of().formatHex(
+		java.security.MessageDigest.getInstance("SHA-256").digest(s.toByteArray(Charsets.UTF_8))
+	)
+}

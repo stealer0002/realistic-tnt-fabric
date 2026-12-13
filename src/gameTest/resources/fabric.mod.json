@@ -1,0 +1,6 @@
+{
+  "schemaVersion": 1,
+  "id": "realistic_tnt_tests",
+  "version": "1.0.0",
+  "entrypoints": { "fabric-gametest": ["dev.realistictnt.port.WaveTest", "dev.realistictnt.port.SystemsTest"] }
+}

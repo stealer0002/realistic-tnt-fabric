@@ -1,97 +1,99 @@
 plugins {
-	id 'net.fabricmc.fabric-loom' version "${loom_version}"
-	id 'org.jetbrains.kotlin.jvm' version "${kotlin_version}"
-	id 'maven-publish'
+    id 'net.fabricmc.fabric-loom-remap' version "${loom_version}"
+    id 'org.jetbrains.kotlin.jvm' version "${kotlin_version}"
 }
 
 version = project.version
 group = project.group
 
-base {
-	archivesName = project.name
-}
-
-repositories {
-	maven {
-		name = "TerraformersMC"
-		url = "https://maven.terraformersmc.com/releases/"
-		content {
-			includeGroup "com.terraformersmc"
-		}
-	}
-}
-
-loom {
-	splitEnvironmentSourceSets()
-
-	mods {
-		"realistic_tnt" {
-			sourceSet sourceSets.main
-			sourceSet sourceSets.client
-		}
-	}
+// Keep the 26.3 sources intact until each subsystem has been ported.
+sourceSets {
+    main {
+        java.setSrcDirs(['src/port/java'])
+        kotlin.setSrcDirs(['src/port/kotlin', 'src/main/kotlin'])
+        kotlin.include('dev/realistictnt/port/**', 'dev/realistictnt/core/**')
+        kotlin.include('dev/realistictnt/PortContent.kt')
+        kotlin.include('dev/realistictnt/ModSoundEvents.kt')
+        kotlin.include('dev/realistictnt/ModAttachments.kt')
+        kotlin.include('dev/realistictnt/GeigerCounterItem.kt')
+        kotlin.include('dev/realistictnt/DosimeterItem.kt')
+        kotlin.include('dev/realistictnt/RadiationPillItem.kt')
+        kotlin.include('dev/realistictnt/FalloutEngine.kt')
+        kotlin.include('dev/realistictnt/FalloutData.kt')
+        kotlin.include('dev/realistictnt/FalloutPayloads.kt')
+        kotlin.include('dev/realistictnt/NuclearWinter.kt')
+        kotlin.include('dev/realistictnt/FireEvents.kt')
+        kotlin.include('dev/realistictnt/FireEngine.kt')
+        kotlin.include('dev/realistictnt/BombAssemblyBlock.kt')
+        kotlin.include('dev/realistictnt/TntCommand.kt', 'dev/realistictnt/LodMap.kt')
+        kotlin.include('dev/realistictnt/DetonatorItem.kt', 'dev/realistictnt/ValuedTntBlock.kt')
+        kotlin.include('dev/realistictnt/TsunamiEngine.kt')
+        kotlin.include('dev/realistictnt/RadiationEffects.kt')
+        resources.setSrcDirs(['src/port/resources'])
+    }
+    test {
+        kotlin.setSrcDirs(['src/portTest/kotlin', 'src/test/kotlin'])
+        kotlin.include('dev/realistictnt/port/**', 'dev/realistictnt/core/**')
+        resources.setSrcDirs(['src/test/resources'])
+    }
 }
 
 dependencies {
-	minecraft "com.mojang:minecraft:${project.minecraft_version}"
-	implementation "net.fabricmc:fabric-loader:${project.loader_version}"
-
-	implementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_api_version}"
-	implementation "net.fabricmc:fabric-language-kotlin:${project.fabric_kotlin_version}"
-
-	// Optional: only the API interface is needed to compile; Mod Menu itself stays an optional mod.
-	compileOnly("com.terraformersmc:modmenu:${project.modmenu_version}") {
-		transitive = false
-	}
-
-	testImplementation "org.junit.jupiter:junit-jupiter:5.12.1"
-	testImplementation "org.jetbrains.kotlin:kotlin-test-junit5:${project.kotlin_version}"
-	testRuntimeOnly "org.junit.platform:junit-platform-launcher"
+    minecraft "com.mojang:minecraft:${project.minecraft_version}"
+    mappings loom.officialMojangMappings()
+    modImplementation "net.fabricmc:fabric-loader:${project.loader_version}"
+    modImplementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_api_version}"
+    modImplementation "net.fabricmc:fabric-language-kotlin:${project.fabric_kotlin_version}"
+    testImplementation 'org.junit.jupiter:junit-jupiter:5.12.1'
+    testImplementation "org.jetbrains.kotlin:kotlin-test-junit5:${project.kotlin_version}"
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
 }
 
+kotlin { jvmToolchain(21) }
+java { withSourcesJar() }
+test { useJUnitPlatform() }
 processResources {
-	def modVersion = project.version.toString()
-	inputs.property "version", modVersion
+    from('src/main/resources') {
+        // 1.21.1 uses baked model overrides, not 1.21.4+ item definitions.
+        exclude 'assets/realistic_tnt/items/**', 'assets/realistic_tnt/models/item/detonator.json'
+        include 'assets/realistic_tnt/textures/item/detonator*.png.mcmeta'
+        include 'assets/realistic_tnt/sounds/**', 'assets/realistic_tnt/sounds.json', 'assets/realistic_tnt/lang/**'
+        include 'assets/realistic_tnt/textures/mob_effect/radiation_sickness.png'
+        include 'assets/realistic_tnt/**/bomb_assembly_*', 'data/realistic_tnt/loot_table/blocks/bomb_assembly_table.json'
+        include 'assets/realistic_tnt/**/tnt_x*', 'data/realistic_tnt/loot_table/blocks/tnt_x*'
+        include 'assets/realistic_tnt/models/item/detonator*.json', 'assets/realistic_tnt/textures/item/detonator*.png'
+        include 'assets/realistic_tnt/particles/**', 'assets/realistic_tnt/textures/particle/**'
+        include 'assets/realistic_tnt/**/charred_*', 'data/realistic_tnt/loot_table/blocks/charred_*'
+        include 'data/realistic_tnt/damage_type/radiation.json', 'data/minecraft/tags/damage_type/*.json'
+        ['tactical_remote', 'geiger_counter', 'dosimeter', 'potassium_iodide', 'prussian_blue'].each { name ->
+            include "assets/realistic_tnt/models/item/${name}.json", "assets/realistic_tnt/textures/item/${name}.png"
+        }
+    }
+    inputs.property 'version', project.version
+    filesMatching('fabric.mod.json') { expand(version: project.version) }
+}
+jar { from('LICENSE') }
 
-	filesMatching("fabric.mod.json") {
-		expand "version": modVersion
-	}
+sourceSets {
+    gameTest {
+        compileClasspath += main.output + main.compileClasspath
+        runtimeClasspath += main.output + main.runtimeClasspath
+    }
 }
 
-tasks.withType(JavaCompile).configureEach {
-	it.options.release = 25
-}
-
-kotlin {
-	jvmToolchain(25)
-}
-
-java {
-	withSourcesJar()
-
-	sourceCompatibility = JavaVersion.VERSION_25
-	targetCompatibility = JavaVersion.VERSION_25
-}
-
-test {
-	useJUnitPlatform()
-}
-
-jar {
-	def projectName = project.name
-	inputs.property "projectName", projectName
-
-	from("LICENSE") {
-		rename { "${it}_$projectName" }
-	}
-}
-
-publishing {
-	publications {
-		create("mavenJava", MavenPublication) {
-			from components.java
-		}
-	}
-	repositories {
-	}
+loom {
+    mods {
+        realistic_tnt { sourceSet sourceSets.main }
+        realistic_tnt_tests { sourceSet sourceSets.gameTest }
+    }
+    runs {
+        gameTest {
+            server()
+            source sourceSets.gameTest
+            vmArg '-Dfabric-api.gametest'
+            vmArg '-Djava.awt.headless=true'
+            programArg 'nogui'
+            runDir 'run/gametest'
+        }
+    }
 }

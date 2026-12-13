@@ -54,7 +54,10 @@ class BombAssemblyBlock(properties: Properties) : HorizontalDirectionalBlock(pro
 		return InteractionResult.SUCCESS
 	}
 
+	override fun codec() = CODEC
+
 	companion object {
+		private val CODEC = simpleCodec(::BombAssemblyBlock)
 		private val SHAPE: VoxelShape = Shapes.or(
 			box(0.0, 0.0, 0.0, 16.0, 4.0, 16.0),
 			box(1.0, 4.0, 1.0, 15.0, 14.0, 15.0),
