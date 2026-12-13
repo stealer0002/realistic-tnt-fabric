@@ -10,12 +10,14 @@ group = project.group
 sourceSets {
     main {
         java.setSrcDirs(['src/port/java'])
-        kotlin.setSrcDirs(['src/port/kotlin'])
+        kotlin.setSrcDirs(['src/port/kotlin', 'src/main/kotlin'])
+        kotlin.include('dev/realistictnt/port/**', 'dev/realistictnt/core/**')
         resources.setSrcDirs(['src/port/resources'])
     }
     test {
-        kotlin.setSrcDirs(['src/portTest/kotlin'])
-        resources.setSrcDirs([])
+        kotlin.setSrcDirs(['src/portTest/kotlin', 'src/test/kotlin'])
+        kotlin.include('dev/realistictnt/port/**', 'dev/realistictnt/core/**')
+        resources.setSrcDirs(['src/test/resources'])
     }
 }
 
