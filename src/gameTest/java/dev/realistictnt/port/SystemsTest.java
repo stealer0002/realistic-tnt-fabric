@@ -188,4 +188,32 @@ public class SystemsTest implements FabricGameTest {
         helper.assertTrue(resumed.getColumns().get(0).getX() == -176 && resumed.getColumns().get(1).getZ() == 127, "Incorrect world coordinates");
         helper.succeed();
     }
+
+    @GameTest(template = EMPTY_STRUCTURE)
+    public void savedDataOnDisk(GameTestHelper helper) throws java.io.IOException {
+        var folder = java.nio.file.Files.createTempDirectory(java.nio.file.Path.of("."), "rtnt-test-");
+        var registries = helper.getLevel().registryAccess();
+        var fixer = net.minecraft.util.datafix.DataFixers.getDataFixer();
+        try {
+            var first = new net.minecraft.world.level.storage.DimensionDataStorage(folder.toFile(), fixer, registries);
+            var winter = new NuclearWinterData(0.875f, 0.125f);
+            var fallout = new FalloutData();
+            fallout.getField().setNextId(83);
+            first.set("winter", winter);
+            first.set("fallout", fallout);
+            winter.setDirty();
+            fallout.setDirty();
+            first.save();
+            var second = new net.minecraft.world.level.storage.DimensionDataStorage(folder.toFile(), fixer, registries);
+            var restored = second.get(NuclearWinterData.Companion.getTYPE(), "winter");
+            var field = second.get(FalloutData.Companion.getTYPE(), "fallout");
+            helper.assertTrue(restored != null && restored.getIntensity() == 0.875f, "Winter reset after disk load");
+            helper.assertTrue(field != null && field.getField().getNextId() == 83, "Fallout reset after disk load");
+            helper.succeed();
+        } finally {
+            java.nio.file.Files.deleteIfExists(folder.resolve("winter.dat"));
+            java.nio.file.Files.deleteIfExists(folder.resolve("fallout.dat"));
+            java.nio.file.Files.deleteIfExists(folder);
+        }
+    }
 }

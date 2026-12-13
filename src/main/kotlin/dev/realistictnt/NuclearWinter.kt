@@ -46,10 +46,10 @@ class NuclearWinterData(
 			).apply(instance) { intensity, pending -> NuclearWinterData(intensity, pending) }
 		}
 
-		private val TYPE = SavedData.Factory<NuclearWinterData>(
+		val TYPE = SavedData.Factory<NuclearWinterData>(
 			{ NuclearWinterData() },
 			{ tag, _ -> CODEC.parse(NbtOps.INSTANCE, tag).orThrow },
-			null,
+			net.minecraft.util.datafix.DataFixTypes.LEVEL,
 		)
 
 		fun get(level: ServerLevel): NuclearWinterData = level.dataStorage.computeIfAbsent(TYPE, "realistic_tnt_nuclear_winter")

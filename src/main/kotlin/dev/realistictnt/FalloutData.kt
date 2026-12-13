@@ -82,10 +82,10 @@ class FalloutData(val field: FalloutField = FalloutField()) : SavedData() {
 			}
 		}
 
-		private val TYPE = SavedData.Factory<FalloutData>(
+		val TYPE = SavedData.Factory<FalloutData>(
 			{ FalloutData() },
 			{ tag, _ -> CODEC.parse(NbtOps.INSTANCE, tag).orThrow },
-			null,
+			net.minecraft.util.datafix.DataFixTypes.LEVEL,
 		)
 
 		fun get(level: ServerLevel): FalloutData = level.dataStorage.computeIfAbsent(TYPE, "realistic_tnt_fallout")
