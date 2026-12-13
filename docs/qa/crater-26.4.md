@@ -2,9 +2,9 @@
 
 Bug seen in game (2026-12-13, 26.4 port): blasts show their visuals but leave no crater.
 
-Status: cause not found yet. Compared the 26.3 and 26.4 game jars for every class the server code uses:
-`ServerExplosion` only changed the player knockback (already ported); chunk/section/heightmap writes,
-`getChunkNow`, `blockChanged`, saved data and the tick event are the same. Need a log to find it.
+Cause: the crater floor was a fixed y=-59 in the overworld, above superflat ground (-63..-61), so big blasts on a
+superflat world carved nothing (small ones still broke blocks through vanilla). Not 26.4-specific. Fix: floor = world minY + 1.
+Checked on a 26.4 dedicated server: superflat and normal terrain both get a crater.
 
 ## Steps
 1. Creative world, flat area. (Optional, more detail: start the game with the env var `REALISTIC_TNT_DEBUG=1`, then the log gets `carve ... dug=` lines.)

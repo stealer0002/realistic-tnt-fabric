@@ -359,7 +359,7 @@ object BlastDestruction {
 	 */
 	fun carve(level: ServerLevel, dimension: String, blast: BlastState, from: Double, to: Double) {
 		val radius = BlastMath.craterRadius(blast.yieldTnt, BlastConfig.get(), blast.profile)
-		val floorY = BlastMath.craterFloor(dimension)
+		val floorY = BlastMath.craterFloor(level.minY)
 		val blastId = blast.id.toULong()
 		val fused = blast.yieldTnt >= BlastConstants.GLASS_YIELD
 		val center = blast.center
@@ -1019,7 +1019,7 @@ object BlastDestruction {
 		val center = record.centerArray()
 		val radius = record.radius()
 		val maxR = radius * 1.1
-		val floorY = BlastMath.craterFloor(dimension)
+		val floorY = BlastMath.craterFloor(level.minY)
 		val blastId = record.blastId.toULong()
 		val fused = record.yieldTnt >= BlastConstants.GLASS_YIELD
 
