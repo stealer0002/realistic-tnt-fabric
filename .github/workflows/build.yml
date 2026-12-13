@@ -17,7 +17,7 @@ jobs:
       - name: setup jdk
         uses: actions/setup-java@v5
         with:
-          java-version: '25'
+          java-version: '21'
           distribution: 'microsoft'
       - name: setup gradle (caches plugins and dependencies between runs)
         uses: gradle/actions/setup-gradle@v6

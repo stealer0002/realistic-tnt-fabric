@@ -1,97 +1,40 @@
 plugins {
-	id 'net.fabricmc.fabric-loom' version "${loom_version}"
-	id 'org.jetbrains.kotlin.jvm' version "${kotlin_version}"
-	id 'maven-publish'
+    id 'net.fabricmc.fabric-loom-remap' version "${loom_version}"
+    id 'org.jetbrains.kotlin.jvm' version "${kotlin_version}"
 }
 
 version = project.version
 group = project.group
 
-base {
-	archivesName = project.name
-}
-
-repositories {
-	maven {
-		name = "TerraformersMC"
-		url = "https://maven.terraformersmc.com/releases/"
-		content {
-			includeGroup "com.terraformersmc"
-		}
-	}
-}
-
-loom {
-	splitEnvironmentSourceSets()
-
-	mods {
-		"realistic_tnt" {
-			sourceSet sourceSets.main
-			sourceSet sourceSets.client
-		}
-	}
+// Keep the 26.3 sources intact until each subsystem has been ported.
+sourceSets {
+    main {
+        java.setSrcDirs(['src/port/java'])
+        kotlin.setSrcDirs(['src/port/kotlin'])
+        resources.setSrcDirs(['src/port/resources'])
+    }
+    test {
+        kotlin.setSrcDirs(['src/portTest/kotlin'])
+        resources.setSrcDirs([])
+    }
 }
 
 dependencies {
-	minecraft "com.mojang:minecraft:${project.minecraft_version}"
-	implementation "net.fabricmc:fabric-loader:${project.loader_version}"
-
-	implementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_api_version}"
-	implementation "net.fabricmc:fabric-language-kotlin:${project.fabric_kotlin_version}"
-
-	// Optional: only the API interface is needed to compile; Mod Menu itself stays an optional mod.
-	compileOnly("com.terraformersmc:modmenu:${project.modmenu_version}") {
-		transitive = false
-	}
-
-	testImplementation "org.junit.jupiter:junit-jupiter:5.12.1"
-	testImplementation "org.jetbrains.kotlin:kotlin-test-junit5:${project.kotlin_version}"
-	testRuntimeOnly "org.junit.platform:junit-platform-launcher"
+    minecraft "com.mojang:minecraft:${project.minecraft_version}"
+    mappings loom.officialMojangMappings()
+    modImplementation "net.fabricmc:fabric-loader:${project.loader_version}"
+    modImplementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_api_version}"
+    modImplementation "net.fabricmc:fabric-language-kotlin:${project.fabric_kotlin_version}"
+    testImplementation 'org.junit.jupiter:junit-jupiter:5.12.1'
+    testImplementation "org.jetbrains.kotlin:kotlin-test-junit5:${project.kotlin_version}"
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
 }
 
+kotlin { jvmToolchain(21) }
+java { withSourcesJar() }
+test { useJUnitPlatform() }
 processResources {
-	def modVersion = project.version.toString()
-	inputs.property "version", modVersion
-
-	filesMatching("fabric.mod.json") {
-		expand "version": modVersion
-	}
+    inputs.property 'version', project.version
+    filesMatching('fabric.mod.json') { expand(version: project.version) }
 }
-
-tasks.withType(JavaCompile).configureEach {
-	it.options.release = 25
-}
-
-kotlin {
-	jvmToolchain(25)
-}
-
-java {
-	withSourcesJar()
-
-	sourceCompatibility = JavaVersion.VERSION_25
-	targetCompatibility = JavaVersion.VERSION_25
-}
-
-test {
-	useJUnitPlatform()
-}
-
-jar {
-	def projectName = project.name
-	inputs.property "projectName", projectName
-
-	from("LICENSE") {
-		rename { "${it}_$projectName" }
-	}
-}
-
-publishing {
-	publications {
-		create("mavenJava", MavenPublication) {
-			from components.java
-		}
-	}
-	repositories {
-	}
-}
+jar { from('LICENSE') }
