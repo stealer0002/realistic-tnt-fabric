@@ -41,5 +41,11 @@ object ModContent {
         "potassium_iodide", { ModAttachments.IODINE_UNTIL }, RadiationMath.IODINE_TICKS))
     val PRUSSIAN_BLUE = item("prussian_blue", RadiationPillItem(Item.Properties().stacksTo(16),
         "prussian_blue", { ModAttachments.PRUSSIAN_UNTIL }, RadiationMath.PRUSSIAN_TICKS))
+    private fun particle(name: String) = Registry.register(BuiltInRegistries.PARTICLE_TYPE, id(name),
+        net.fabricmc.fabric.api.particle.v1.FabricParticleTypes.simple())
+    val BLACK_RAIN_PARTICLE = particle("black_rain")
+    val FALLOUT_ASH_PARTICLE = particle("fallout_ash")
+    val SOOTY_SNOW_PARTICLE = particle("sooty_snow")
+    val CONTRAIL_PARTICLE = particle("contrail")
     fun init() = Unit
 }

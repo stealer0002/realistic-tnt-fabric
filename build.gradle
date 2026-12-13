@@ -25,6 +25,7 @@ sourceSets {
         kotlin.include('dev/realistictnt/FireEvents.kt')
         kotlin.include('dev/realistictnt/FireEngine.kt')
         kotlin.include('dev/realistictnt/TntCommand.kt')
+        kotlin.include('dev/realistictnt/TsunamiEngine.kt')
         kotlin.include('dev/realistictnt/RadiationEffects.kt')
         resources.setSrcDirs(['src/port/resources'])
     }
@@ -53,6 +54,7 @@ processResources {
     from('src/main/resources') {
         include 'assets/realistic_tnt/sounds/**', 'assets/realistic_tnt/sounds.json', 'assets/realistic_tnt/lang/**'
         include 'assets/realistic_tnt/textures/mob_effect/radiation_sickness.png'
+        include 'assets/realistic_tnt/particles/**', 'assets/realistic_tnt/textures/particle/**'
         include 'assets/realistic_tnt/**/charred_*', 'data/realistic_tnt/loot_table/blocks/charred_*'
         include 'data/realistic_tnt/damage_type/radiation.json', 'data/minecraft/tags/damage_type/*.json'
         ['geiger_counter', 'dosimeter', 'potassium_iodide', 'prussian_blue'].each { name ->

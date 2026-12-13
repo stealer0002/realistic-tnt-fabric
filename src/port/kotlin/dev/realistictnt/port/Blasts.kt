@@ -75,6 +75,7 @@ object Blasts {
         val job = Job(level, origin, yieldTnt, air)
         work.queue.addLast(job)
         NuclearWinter.onBlast(level, job.state)
+        dev.realistictnt.TsunamiEngine.trySpawnFromBlast(level, job.state)
         WaveEvent.EVENT.invoker().onWave(level, origin.x, origin.y, origin.z, job.state.power)
     }
 
