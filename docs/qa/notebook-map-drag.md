@@ -5,7 +5,7 @@ Bug seen in game (2026-12-13, 26.4 port): in the Tactical Notebook, dragging the
 Cause: 26.4 removed `MouseHandler.isLeftPressed`. The port read `keyAttack.isDown` instead, but
 `HoloPanelController.onStartTick` clears `keyAttack` every tick (so a panel click doesn't also swing),
 so the "button held" flag was only true for one tick and every drag ended at once.
-Fix: `isLeftHeld` asks SDL for the real left button state (`SDL_GetMouseState`, bit 0).
+Fix: `isLeftHeld` asks SDL for the real left button state (`SDL_GetMouseState(null, null)`, bit 0 — zero per-tick buffer allocation; `HoloPanelController.kt:160-163`, commits `2a86091`, `746490e`).
 
 ## Steps
 1. Creative world, give yourself the Tactical Notebook and open it (right click).
