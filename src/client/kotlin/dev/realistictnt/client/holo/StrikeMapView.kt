@@ -298,17 +298,22 @@ class StrikeMapView(var centerX: Double, var centerZ: Double) {
 	}
 
 	/**
-	 * 26.4 removed DynamicTexture. Same approach as vanilla's FaviconTexture: keep the pixels on the CPU and,
-	 * on each redraw, upload them as a fresh GPU texture handed to the texture manager under [TEXTURE_ID].
+	 * 26.4 removed DynamicTexture: keep the pixels on the CPU and push them into one GPU texture registered
+	 * with the texture manager under [TEXTURE_ID] (which owns and closes it).
 	 */
 	private class MapTexture(val pixels: NativeImage) {
 		private var gpu: TextureResources? = null
 
+		/** Makes the GPU texture once, then rewrites its pixels on each redraw (a new one per frame leaked while dragging). */
 		fun upload() {
-			gpu?.close()
-			val res = TextureResources.from2dImage({ "notebook_map" }, pixels)
-			gpu = res
-			Minecraft.getInstance().textureManager.registerProvider(TEXTURE_ID, ExternalTextureProvider(res))
+			val res = gpu
+			if (res != null) {
+				pixels.writeToGpuTexture(com.mojang.blaze3d.systems.RenderSystem.getDevice().createCommandEncoder(), res.texture())
+				return
+			}
+			val made = TextureResources.from2dImage({ "notebook_map" }, pixels)
+			gpu = made
+			Minecraft.getInstance().textureManager.registerProvider(TEXTURE_ID, ExternalTextureProvider(made))
 		}
 	}
 }
