@@ -152,5 +152,13 @@ object HoloPanelController {
 	}
 }
 
-/** 26.4 dropped MouseHandler.isLeftPressed; the attack key (left click by default) tracks the same button. */
-private fun isLeftHeld(client: net.minecraft.client.Minecraft): Boolean = client.options.keyAttack.isDown
+/**
+ * 26.4 dropped MouseHandler.isLeftPressed. keyAttack.isDown can't stand in for it: onStartTick clears it every
+ * tick (so the panel click doesn't also swing), which ended every map drag after one tick. Ask SDL for the
+ * real button state instead (bit 0 = SDL_BUTTON_LMASK).
+ */
+@Suppress("UNUSED_PARAMETER")
+private fun isLeftHeld(client: net.minecraft.client.Minecraft): Boolean =
+	org.lwjgl.system.MemoryStack.stackPush().use { s ->
+		(org.lwjgl.sdl.SDLMouse.SDL_GetMouseState(s.mallocFloat(1), s.mallocFloat(1)) and 1) != 0
+	}

@@ -7,6 +7,7 @@ import com.mojang.renderpearl.api.GpuFormat
 import com.mojang.renderpearl.api.buffers.GpuBuffer
 import com.mojang.renderpearl.api.pipeline.BindGroupLayout
 import com.mojang.renderpearl.api.pipeline.ColorTargetState
+import com.mojang.renderpearl.api.pipeline.PrimitiveTopology
 import com.mojang.renderpearl.api.pipeline.CompiledRenderPipeline
 import com.mojang.blaze3d.pipeline.RenderPipeline
 import com.mojang.renderpearl.api.pipeline.UniformType
@@ -22,6 +23,7 @@ import net.minecraft.client.Minecraft
 import net.minecraft.client.renderer.GameRenderer
 import net.minecraft.client.renderer.MappableRingBuffer
 import net.minecraft.client.renderer.RenderPassLayouts
+import net.minecraft.client.renderer.pipeline.RenderPipelines
 import net.minecraft.client.renderer.state.level.LevelRenderState
 import net.minecraft.resources.Identifier
 import net.minecraft.world.level.dimension.DimensionType
@@ -31,13 +33,16 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 object ShockwaveRenderer {
-	private val PIPELINE: RenderPipeline = RenderPipeline.builder()
+	// 26.4: a pipeline must name its primitive topology (no POST_PROCESSING_SNIPPET to inherit it from), or
+	// compiling it on shader reload throws "Missing primitive topology" and the whole pass (heat haze, winter) is lost.
+	private val PIPELINE: RenderPipeline = RenderPipeline.builder(RenderPipelines.GLOBALS_SNIPPET)
 		.withLocation(Identifier.fromNamespaceAndPath(RealisticTnt.MOD_ID, "pipeline/shockwave"))
 		.withVertexShader(Identifier.withDefaultNamespace("core/screentriangle"))
 		.withFragmentShader(Identifier.fromNamespaceAndPath(RealisticTnt.MOD_ID, "post/shockwave"))
 		.withColorTargetState(ColorTargetState.DEFAULT)
 		.withDepthStencilState(Optional.empty())
 		.withCull(false)
+		.withPrimitiveTopology(PrimitiveTopology.TRIANGLES)
 		.withBindGroupLayout(
 			BindGroupLayout.builder()
 				.withUniform("InSampler", UniformType.COMBINED_IMAGE_SAMPLER)
