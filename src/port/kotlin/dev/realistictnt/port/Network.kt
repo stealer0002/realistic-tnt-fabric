@@ -66,6 +66,10 @@ class WaveServer : ModInitializer {
 
     override fun onInitialize() {
         BlastConfig.load(FabricLoader.getInstance().configDir) { log.warn(it) }
+        Blasts.init()
+        net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback.EVENT.register { dispatcher, _, _ ->
+            TntCommand.register(dispatcher)
+        }
         ModAttachments.init()
         ModContent.init()
         RadiationEffects.init()

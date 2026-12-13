@@ -1,0 +1,219 @@
+package dev.realistictnt.port
+
+import dev.realistictnt.NuclearWinter
+import dev.realistictnt.WorldOps
+import dev.realistictnt.core.*
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerChunkEvents
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerWorldEvents
+import net.minecraft.core.BlockPos
+import net.minecraft.core.registries.BuiltInRegistries
+import net.minecraft.server.level.ServerLevel
+import net.minecraft.tags.BlockTags
+import net.minecraft.world.entity.LivingEntity
+import net.minecraft.world.entity.item.PrimedTnt
+import net.minecraft.world.level.ChunkPos
+import net.minecraft.world.level.GameRules
+import net.minecraft.world.level.block.Blocks
+import net.minecraft.world.level.levelgen.Heightmap
+import net.minecraft.world.phys.AABB
+import net.minecraft.world.phys.Vec3
+import kotlin.math.*
+
+/** World mutations run only on the server thread. Keep each delayed chunk as a bit set of columns. */
+object Blasts {
+    private class Work {
+        val queue = ArrayDeque<Job>()
+        val baselines = RimBaselineTracker()
+        val waiting = mutableMapOf<Long, MutableMap<Job, java.util.BitSet>>()
+    }
+    private val worlds = mutableMapOf<ServerLevel, Work>()
+
+    fun init() {
+        ServerWorldEvents.UNLOAD.register { _, level -> worlds.remove(level) }
+        ServerChunkEvents.CHUNK_LOAD.register { level, chunk ->
+            val work = worlds[level] ?: return@register
+            val pending = work.waiting.remove(chunk.pos.toLong()) ?: return@register
+            for ((job, columns) in pending) {
+                var bit = columns.nextSetBit(0)
+                while (bit >= 0) {
+                    job.columns.addLast(Int2(chunk.pos.minBlockX + (bit and 15), chunk.pos.minBlockZ + (bit shr 4)))
+                    bit = columns.nextSetBit(bit + 1)
+                }
+                if (!job.queued) {
+                    job.queued = true
+                    work.queue.addLast(job)
+                }
+            }
+        }
+        ServerTickEvents.END_WORLD_TICK.register(::tick)
+    }
+
+    @JvmStatic fun fold(tnt: PrimedTnt): Boolean {
+        val level = tnt.level() as? ServerLevel ?: return false
+        val cell = tnt.blockPosition()
+        val (cluster, _) = BlastMath.tntCluster(Int3(cell.x, cell.y, cell.z), BlastConfig.get().maxFold) { p ->
+            val pos = BlockPos(p.x, p.y, p.z)
+            val chunk = level.chunkSource.getChunkNow(p.x shr 4, p.z shr 4)
+            if (chunk != null && level.worldBorder.isWithinBounds(pos) && chunk.getBlockState(pos).`is`(Blocks.TNT))
+                "minecraft:tnt" else "minecraft:air"
+        }
+        if (cluster.isEmpty()) return false
+        var mass = 1L
+        for (p in cluster) {
+            val pos = BlockPos(p.x, p.y, p.z)
+            if (level.getBlockState(pos).`is`(Blocks.TNT) && level.setBlock(pos, Blocks.AIR.defaultBlockState(), 18)) mass++
+        }
+        if (mass == 1L) return false
+        start(level, tnt.position(), mass.toFloat(), false)
+        return true
+    }
+
+    @JvmStatic fun start(level: ServerLevel, origin: Vec3, yieldTnt: Float, air: Boolean) {
+        require(yieldTnt.isFinite() && yieldTnt > 0)
+        val work = worlds.getOrPut(level) { Work() }
+        val job = Job(level, origin, yieldTnt, air)
+        work.queue.addLast(job)
+        NuclearWinter.onBlast(level, job.state)
+        WaveEvent.EVENT.invoker().onWave(level, origin.x, origin.y, origin.z, job.state.power)
+    }
+
+    private fun tick(level: ServerLevel) {
+        val work = worlds[level] ?: return
+        val deadline = GlobalBlastBudget.deadlineNs(System.nanoTime())
+        var jobs = work.queue.size
+        while (jobs-- > 0 && System.nanoTime() < deadline) {
+            val job = work.queue.removeFirst()
+            if (job.step(level, work, deadline)) work.queue.addLast(job) else job.queued = false
+        }
+    }
+
+    private class Job(level: ServerLevel, val origin: Vec3, val mass: Float, val air: Boolean) {
+        val tuning = BlastConfig.get()
+        val size = BlastMath.visualSize(mass, tuning)
+        val center = doubleArrayOf(origin.x, origin.y, origin.z)
+        val state = BlastState(level.random.nextLong(), WorldOps.dimensionId(level), center, null, 0,
+            4f * cbrt(mass), mass, size, mass > BlastConstants.BIG_YIELD, seed = level.random.nextFloat())
+        val radius = BlastMath.craterRadius(mass, tuning)
+        val range = BlastMath.destructionShockRange(mass, size, tuning = tuning)
+        val glass = BlastMath.glassRange(mass, size, ShockProfile.STANDARD, tuning)
+        val fire = BlastMath.firesTo(mass, size, tuning)
+        val reach = maxOf(range, glass, fire, BlastMath.rimReach(mass, tuning))
+        val columns = ArrayDeque<Int2>()
+        var queued = true
+        var front = 0.0
+
+        fun step(level: ServerLevel, work: Work, deadline: Long): Boolean {
+            if (columns.isEmpty() && front < reach) {
+                val next = min(reach, front + min(BlastMath.shockSpeed(size) / 20.0, 4.0))
+                BlastMath.forEachRingColumn(center, front, next) { x, z -> columns.addLast(Int2(x, z)) }
+                if (front < range) shock(level, min(range, next))
+                front = next
+            }
+            while (columns.isNotEmpty() && System.nanoTime() < deadline) {
+                val (x, z) = columns.removeFirst()
+                if (!level.worldBorder.isWithinBounds(BlockPos(x, level.minBuildHeight, z))) continue
+                if (level.chunkSource.getChunkNow(x shr 4, z shr 4) == null) {
+                    if (tuning.deferredChunks) {
+                        val key = ChunkPos.asLong(x shr 4, z shr 4)
+                        val pending = work.waiting.getOrPut(key) { mutableMapOf() }
+                        pending.getOrPut(this) { java.util.BitSet(256) }.set((x and 15) + 16 * (z and 15))
+                    }
+                } else column(level, work, x, z)
+            }
+            return columns.isNotEmpty() || front < reach
+        }
+
+        private fun shock(level: ServerLevel, next: Double) {
+            val box = AABB.ofSize(origin, next * 2, next * 2, next * 2)
+            for (e in level.getEntitiesOfClass(LivingEntity::class.java, box)) {
+                if (e.isSpectator || e.id in state.hit) continue
+                val delta = e.boundingBox.center.subtract(origin)
+                val dist = delta.length()
+                if (dist > next || (front > 0 && dist <= front)) continue
+                val (damage, push) = BlastMath.shockEffect(dist, mass, size, tuning) ?: continue
+                state.hit.add(e.id)
+                e.hurt(level.damageSources().explosion(null, null), damage)
+                if (!e.isInvulnerable) {
+                    val impulse = delta.normalize().scale(push * tuning.knockback)
+                    e.push(impulse.x, impulse.y, impulse.z)
+                    e.hurtMarked = true
+                }
+            }
+        }
+
+        private fun column(level: ServerLevel, work: Work, x: Int, z: Int) {
+            val chunk = level.chunkSource.getChunkNow(x shr 4, z shr 4) ?: return
+            val r = BlastMath.columnDistance(center, x, z)
+            val minY = level.minBuildHeight
+            val top = chunk.getHeight(Heightmap.Types.WORLD_SURFACE, x and 15, z and 15)
+            if (top < minY) return
+            val id = state.id.toULong()
+            val rough = BlastMath.unit(BlastMath.mix(Int3(x, 7, z), id), 0uL)
+            val floorY = if (air) max(minY + 1, top + 1 - BlastMath.AIRBURST_TERRAIN_DEPTH) else minY + 1
+            val span = BlastMath.craterSpan(r, radius, origin.y, rough, floorY)
+            val pos = BlockPos.MutableBlockPos()
+            if (span != null) {
+                for (y in span.first..min(span.second, top)) {
+                    pos.set(x, y, z)
+                    val old = chunk.getBlockState(pos)
+                    if (!old.isAir && old.getDestroySpeed(level, pos) >= 0)
+                        level.setBlock(pos, Blocks.AIR.defaultBlockState(), 18)
+                }
+                if (!air && r < radius * 0.3 && span.first <= top + 1) {
+                    pos.set(x, span.first - 1, z)
+                    val old = chunk.getBlockState(pos)
+                    val roll = BlastMath.unit(BlastMath.mix(Int3(x, 8, z), id), 0uL)
+                    val core = when {
+                        roll < ScorchMath.magmaChance(r, radius) -> Blocks.MAGMA_BLOCK
+                        mass >= BlastConstants.GLASS_YIELD && roll < 0.5 -> Blocks.OBSIDIAN
+                        else -> null
+                    }
+                    if (core != null && old.`is`(BlockTags.BASE_STONE_OVERWORLD) && old.getDestroySpeed(level, pos) >= 0)
+                        level.setBlock(pos, core.defaultBlockState(), 18)
+                }
+            }
+            if (r <= glass) {
+                val dy = sqrt(max(0.0, glass * glass - r * r))
+                val lo = max(minY, floor(origin.y - dy).toInt())
+                val hi = min(top, floor(origin.y + dy).toInt())
+                for (y in lo..hi) {
+                    pos.set(x, y, z)
+                    val old = chunk.getBlockState(pos)
+                    if (old.isAir || !BlastMath.isWindowGlass(BuiltInRegistries.BLOCK.getKey(old.block).path)) continue
+                    val dist = sqrt(r * r + (y + 0.5 - origin.y).pow(2))
+                    if (old.getDestroySpeed(level, pos) >= 0 && BlastMath.glassShatters(Int3(x,y,z), state.seed, dist, glass))
+                        level.setBlock(pos, old.fluidState.createLegacyBlock(), 18)
+                }
+            }
+            if (r < radius * 0.9) return
+            val ground = chunk.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x and 15, z and 15)
+            if (ground < minY || abs(ground - origin.y) > radius + 4) return
+            val base = chunk.getBlockState(pos.set(x, ground, z))
+            if (!base.fluidState.isEmpty || base.getDestroySpeed(level, pos) < 0) return
+            if (tuning.scorch && r <= BlastMath.scorchEnd(mass, tuning) && base.`is`(BlockTags.DIRT))
+                level.setBlock(pos, Blocks.COARSE_DIRT.defaultBlockState(), 18)
+            val raw = BlastMath.rimColumnRaw(x + 0.5 - origin.x, z + 0.5 - origin.z, radius, id)
+            val seed = BlastMath.mix(Int3(x, 21, z), id)
+            val wanted = raw.toInt() + if (raw >= 0.1 && BlastMath.unit(seed, 3uL) < raw % 1) 1 else 0
+            var surface = ground
+            if (wanted > 0) {
+                val baseline = work.baselines.recordIfAbsent(x, z, ground)
+                val count = BlastMath.cappedRimDeposit(ground, baseline, wanted, BlastMath.maxSingleRimHeight(radius))
+                for (i in 1..count) {
+                    pos.set(x, ground + i, z)
+                    if (pos.y >= level.maxBuildHeight || !chunk.getBlockState(pos).isAir) break
+                    val block = if (i == count) Blocks.COARSE_DIRT else Blocks.DIRT
+                    if (level.setBlock(pos, block.defaultBlockState(), 18)) surface++
+                }
+            }
+            if (r <= fire && fire > 0 && level.gameRules.getBoolean(GameRules.RULE_DOFIRETICK) &&
+                BlastMath.unit(BlastMath.mix(Int3(x, 41, z), id), 0uL) < ScorchMath.fireChance(r, fire)) {
+                pos.set(x, surface + 1, z)
+                val flame = Blocks.FIRE.defaultBlockState()
+                if (pos.y < level.maxBuildHeight && chunk.getBlockState(pos).isAir && flame.canSurvive(level, pos))
+                    level.setBlock(pos, flame, 3)
+            }
+        }
+    }
+}
