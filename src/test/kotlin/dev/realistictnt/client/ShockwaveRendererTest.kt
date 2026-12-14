@@ -1,0 +1,84 @@
+package dev.realistictnt.client
+
+import org.joml.Matrix4f
+import org.junit.jupiter.api.Test
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.nio.file.Files
+import java.nio.file.Path
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+
+class ShockwaveRendererTest {
+	@Test
+	fun uboLayoutMatchesShockwaveUniformsBlock() {
+		assertEquals(4, ShockwaveRenderer.UBO_MAT4S)
+		assertEquals(39, ShockwaveRenderer.UBO_VEC4S)
+		assertEquals(880, ShockwaveRenderer.UBO_SIZE)
+
+		val m = Matrix4f(
+			1f, 2f, 3f, 4f,
+			5f, 6f, 7f, 8f,
+			9f, 10f, 11f, 12f,
+			13f, 14f, 15f, 16f,
+		)
+		// Heap ByteBuffer verifies putMat4 never invokes JOML MemUtilUnsafe on a non-direct buffer.
+		val buf = ByteBuffer.allocate(ShockwaveRenderer.UBO_SIZE).order(ByteOrder.nativeOrder())
+		repeat(ShockwaveRenderer.UBO_MAT4S) { ShockwaveRenderer.putMat4(buf, m) }
+		repeat(ShockwaveRenderer.UBO_VEC4S) { i -> ShockwaveRenderer.putVec4(buf, i.toFloat(), 1f, 2f, 3f) }
+		assertEquals(ShockwaveRenderer.UBO_SIZE, buf.position())
+		buf.flip()
+		for (expected in 1..16) {
+			assertEquals(expected.toFloat(), buf.getFloat(), "column-major float #$expected")
+		}
+	}
+
+	@Test
+	fun shockwaveShaderUsesGlsl330CoreAndStandardZHelpers() {
+		val vsh = Files.readString(Path.of("src/client/resources/assets/realistic_tnt/shaders/post/shockwave.vsh"))
+		val fsh = Files.readString(Path.of("src/client/resources/assets/realistic_tnt/shaders/post/shockwave.fsh"))
+		assertTrue(vsh.startsWith("#version 330 core"))
+		assertTrue(fsh.startsWith("#version 330 core"))
+		assertFalse(fsh.contains("GL_ARB_separate_shader_objects"))
+		assertTrue(fsh.contains("bool tnt_is_geometry(float d)"))
+		assertTrue(fsh.contains("bool tnt_is_closer(float a, float b)"))
+		assertFalse(fsh.contains("TNT_SKY_DEPTH"))
+
+		val blockStart = fsh.indexOf("layout(std140) uniform ShockwaveUniforms {")
+		val blockEnd = fsh.indexOf("};", blockStart)
+		assertTrue(blockStart >= 0 && blockEnd > blockStart)
+		val block = fsh.substring(blockStart, blockEnd)
+		val mat4Count = Regex("""\bmat4\s+\w+\s*;""").findAll(block).count()
+		val vec4Count = Regex("""\bvec4\s+\w+\s*;""").findAll(block).count()
+		assertEquals(ShockwaveRenderer.UBO_MAT4S, mat4Count)
+		assertEquals(ShockwaveRenderer.UBO_VEC4S, vec4Count)
+	}
+
+	@Test
+	fun opaqueDepthFboDoesNotMutateMainReadBufferToNone() {
+		val src = Files.readString(Path.of("src/client/kotlin/dev/realistictnt/client/ShockwaveRenderer.kt"))
+		val copyStart = src.indexOf("private fun copyOpaqueDepth")
+		val copyEnd = src.indexOf("private fun depthFormatSpec", copyStart)
+		assertTrue(copyStart >= 0 && copyEnd > copyStart)
+		val copyBody = src.substring(copyStart, copyEnd)
+
+		// Regression guard: glReadBuffer(GL_NONE) affects GL_READ_FRAMEBUFFER, so opaqueDepthFboId
+		// must be bound to GL_FRAMEBUFFER (not only GL_DRAW_FRAMEBUFFER) beforehand or it permanently
+		// sets mainRenderTarget's GL_READ_BUFFER to GL_NONE and turns the screen black on color blit.
+		val bindBothIdx = copyBody.indexOf("GL30.glBindFramebuffer(GL30.GL_FRAMEBUFFER, fbo)")
+		val readNoneIdx = copyBody.indexOf("GL11.glReadBuffer(GL11.GL_NONE)")
+		assertTrue(bindBothIdx >= 0 && readNoneIdx > bindBothIdx, "opaque FBO must bind GL_FRAMEBUFFER before glReadBuffer(GL_NONE)")
+		assertFalse(copyBody.contains("GL30.glBindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, fbo)"))
+
+		// Color blit in renderInternal must also explicitly ensure GL_READ_BUFFER = GL_COLOR_ATTACHMENT0,
+		// scissor disabled, and color writemask enabled before glBlitFramebuffer.
+		val renderStart = src.indexOf("private fun renderInternal")
+		val blitIdx = src.indexOf("GL30.glBlitFramebuffer(0, 0, w, h, 0, 0, w, h, GL11.GL_COLOR_BUFFER_BIT", renderStart)
+		assertTrue(blitIdx > renderStart)
+		val beforeBlit = src.substring(renderStart, blitIdx)
+		assertTrue(beforeBlit.contains("GL11.glDisable(GL11.GL_SCISSOR_TEST)"))
+		assertTrue(beforeBlit.contains("GL11.glColorMask(true, true, true, true)"))
+		assertTrue(beforeBlit.contains("GL11.glReadBuffer(GL30.GL_COLOR_ATTACHMENT0)"))
+	}
+}

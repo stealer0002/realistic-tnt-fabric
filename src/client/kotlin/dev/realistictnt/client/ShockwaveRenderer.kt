@@ -37,9 +37,9 @@ object ShockwaveRenderer {
 	private val FRAG_ID = ResourceLocation.fromNamespaceAndPath(RealisticTnt.MOD_ID, "shaders/post/shockwave.fsh")
 
 	// 4x mat4 (256 B) + 39x vec4 (624 B) = 880 bytes, std140 layout matching ShockwaveUniforms in shockwave.fsh.
-	internal const val UBO_MAT4S: Int = 4
-	internal const val UBO_VEC4S: Int = 39
-	internal const val UBO_SIZE: Int = UBO_MAT4S * 64 + UBO_VEC4S * 16
+	const val UBO_MAT4S: Int = 4
+	const val UBO_VEC4S: Int = 39
+	const val UBO_SIZE: Int = UBO_MAT4S * 64 + UBO_VEC4S * 16
 
 	private const val UBO_BINDING_POINT: Int = 0
 	private const val DEFAULT_CLOUD_HEIGHT: Float = 192.33f
@@ -114,6 +114,7 @@ object ShockwaveRenderer {
 		val prevDrawFbo = GL11.glGetInteger(GL30.GL_DRAW_FRAMEBUFFER_BINDING)
 		val prevReadFbo = GL11.glGetInteger(GL30.GL_READ_FRAMEBUFFER_BINDING)
 		val prevActiveTex = GL11.glGetInteger(GL13.GL_ACTIVE_TEXTURE)
+		val prevScissor = GL11.glIsEnabled(GL11.GL_SCISSOR_TEST)
 		GL13.glActiveTexture(GL13.GL_TEXTURE0)
 		val prevTex = GL11.glGetInteger(GL11.GL_TEXTURE_BINDING_2D)
 		try {
@@ -134,11 +135,13 @@ object ShockwaveRenderer {
 				GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL14.GL_TEXTURE_COMPARE_MODE, GL11.GL_NONE)
 
 				val fbo = GL30.glGenFramebuffers()
-				GL30.glBindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, fbo)
-				GL30.glFramebufferTexture2D(GL30.GL_DRAW_FRAMEBUFFER, attachment, GL11.GL_TEXTURE_2D, tex, 0)
+				// Must bind GL_FRAMEBUFFER (both READ and DRAW) so glReadBuffer(GL_NONE) configures
+				// this depth-only FBO and NEVER mutates mainRenderTarget's GL_READ_BUFFER to GL_NONE!
+				GL30.glBindFramebuffer(GL30.GL_FRAMEBUFFER, fbo)
+				GL30.glFramebufferTexture2D(GL30.GL_FRAMEBUFFER, attachment, GL11.GL_TEXTURE_2D, tex, 0)
 				GL11.glDrawBuffer(GL11.GL_NONE)
 				GL11.glReadBuffer(GL11.GL_NONE)
-				val status = GL30.glCheckFramebufferStatus(GL30.GL_DRAW_FRAMEBUFFER)
+				val status = GL30.glCheckFramebufferStatus(GL30.GL_FRAMEBUFFER)
 				if (status != GL30.GL_FRAMEBUFFER_COMPLETE) {
 					GL30.glDeleteFramebuffers(fbo)
 					GL11.glDeleteTextures(tex)
@@ -151,11 +154,13 @@ object ShockwaveRenderer {
 				opaqueDepthFormat = internalFmt
 			}
 
+			GL11.glDisable(GL11.GL_SCISSOR_TEST)
 			GL30.glBindFramebuffer(GL30.GL_READ_FRAMEBUFFER, target.frameBufferId)
 			GL30.glBindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, opaqueDepthFboId)
 			GL30.glBlitFramebuffer(0, 0, w, h, 0, 0, w, h, GL11.GL_DEPTH_BUFFER_BIT, GL11.GL_NEAREST)
 			capturedThisFrame = true
 		} finally {
+			if (prevScissor) GL11.glEnable(GL11.GL_SCISSOR_TEST) else GL11.glDisable(GL11.GL_SCISSOR_TEST)
 			GL13.glActiveTexture(GL13.GL_TEXTURE0)
 			GL11.glBindTexture(GL11.GL_TEXTURE_2D, prevTex)
 			GL13.glActiveTexture(prevActiveTex)
@@ -348,6 +353,7 @@ object ShockwaveRenderer {
 		val prevProg = GL11.glGetInteger(GL20.GL_CURRENT_PROGRAM)
 		val prevVao = GL11.glGetInteger(GL30.GL_VERTEX_ARRAY_BINDING)
 		val prevUbo = GL11.glGetInteger(GL31.GL_UNIFORM_BUFFER_BINDING)
+		val prevUboBinding0 = GL30.glGetIntegeri(GL31.GL_UNIFORM_BUFFER_BINDING, UBO_BINDING_POINT)
 		val prevActiveTex = GL11.glGetInteger(GL13.GL_ACTIVE_TEXTURE)
 		GL13.glActiveTexture(GL13.GL_TEXTURE0)
 		val prevTex0 = GL11.glGetInteger(GL11.GL_TEXTURE_BINDING_2D)
@@ -369,6 +375,7 @@ object ShockwaveRenderer {
 		val prevMaskA = colorMaskBuf.get(3).toInt() != 0
 		val prevDepthTest = GL11.glIsEnabled(GL11.GL_DEPTH_TEST)
 		val prevDepthMask = GL11.glGetBoolean(GL11.GL_DEPTH_WRITEMASK)
+		val prevStencil = GL11.glIsEnabled(GL11.GL_STENCIL_TEST)
 		val prevCull = GL11.glIsEnabled(GL11.GL_CULL_FACE)
 		val prevBlend = GL11.glIsEnabled(GL11.GL_BLEND)
 		val prevScissor = GL11.glIsEnabled(GL11.GL_SCISSOR_TEST)
@@ -378,8 +385,13 @@ object ShockwaveRenderer {
 			if (scratchTexId == 0 || scratchFboId == 0 || vaoId == 0 || uboId == 0) return
 
 			// 1. Copy current scene color from mainRenderTarget into scratch texture.
+			// Scissor test and color writemask affect glBlitFramebuffer, and GL_READ_BUFFER must be COLOR_ATTACHMENT0.
+			GL11.glDisable(GL11.GL_SCISSOR_TEST)
+			GL11.glColorMask(true, true, true, true)
 			GL30.glBindFramebuffer(GL30.GL_READ_FRAMEBUFFER, target.frameBufferId)
+			GL11.glReadBuffer(GL30.GL_COLOR_ATTACHMENT0)
 			GL30.glBindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, scratchFboId)
+			GL11.glDrawBuffer(GL30.GL_COLOR_ATTACHMENT0)
 			GL30.glBlitFramebuffer(0, 0, w, h, 0, 0, w, h, GL11.GL_COLOR_BUFFER_BIT, GL11.GL_NEAREST)
 
 			// 2. Assemble ShockwaveUniforms (exact 880-byte std140 layout).
@@ -505,10 +517,12 @@ object ShockwaveRenderer {
 
 			// 3. Draw fullscreen triangle back into mainRenderTarget.
 			GL30.glBindFramebuffer(GL30.GL_FRAMEBUFFER, target.frameBufferId)
+			GL11.glDrawBuffer(GL30.GL_COLOR_ATTACHMENT0)
 			GL11.glViewport(0, 0, w, h)
 			GL11.glColorMask(true, true, true, true)
 			GL11.glDisable(GL11.GL_DEPTH_TEST)
 			GL11.glDepthMask(false)
+			GL11.glDisable(GL11.GL_STENCIL_TEST)
 			GL11.glDisable(GL11.GL_CULL_FACE)
 			GL11.glDisable(GL11.GL_BLEND)
 			GL11.glDisable(GL11.GL_SCISSOR_TEST)
@@ -526,6 +540,7 @@ object ShockwaveRenderer {
 		} finally {
 			GL30.glBindVertexArray(prevVao)
 			GL20.glUseProgram(prevProg)
+			GL30.glBindBufferBase(GL31.GL_UNIFORM_BUFFER, UBO_BINDING_POINT, prevUboBinding0)
 			GL15.glBindBuffer(GL31.GL_UNIFORM_BUFFER, prevUbo)
 			GL13.glActiveTexture(GL13.GL_TEXTURE2)
 			GL11.glBindTexture(GL11.GL_TEXTURE_2D, prevTex2)
@@ -540,6 +555,7 @@ object ShockwaveRenderer {
 			GL11.glColorMask(prevMaskR, prevMaskG, prevMaskB, prevMaskA)
 			GL11.glDepthMask(prevDepthMask)
 			if (prevDepthTest) GL11.glEnable(GL11.GL_DEPTH_TEST) else GL11.glDisable(GL11.GL_DEPTH_TEST)
+			if (prevStencil) GL11.glEnable(GL11.GL_STENCIL_TEST) else GL11.glDisable(GL11.GL_STENCIL_TEST)
 			if (prevCull) GL11.glEnable(GL11.GL_CULL_FACE) else GL11.glDisable(GL11.GL_CULL_FACE)
 			if (prevBlend) GL11.glEnable(GL11.GL_BLEND) else GL11.glDisable(GL11.GL_BLEND)
 			if (prevScissor) GL11.glEnable(GL11.GL_SCISSOR_TEST) else GL11.glDisable(GL11.GL_SCISSOR_TEST)
@@ -575,9 +591,11 @@ object ShockwaveRenderer {
 			GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_WRAP_T, GL12.GL_CLAMP_TO_EDGE)
 
 			val fbo = GL30.glGenFramebuffers()
-			GL30.glBindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, fbo)
-			GL30.glFramebufferTexture2D(GL30.GL_DRAW_FRAMEBUFFER, GL30.GL_COLOR_ATTACHMENT0, GL11.GL_TEXTURE_2D, tex, 0)
-			val status = GL30.glCheckFramebufferStatus(GL30.GL_DRAW_FRAMEBUFFER)
+			GL30.glBindFramebuffer(GL30.GL_FRAMEBUFFER, fbo)
+			GL30.glFramebufferTexture2D(GL30.GL_FRAMEBUFFER, GL30.GL_COLOR_ATTACHMENT0, GL11.GL_TEXTURE_2D, tex, 0)
+			GL11.glDrawBuffer(GL30.GL_COLOR_ATTACHMENT0)
+			GL11.glReadBuffer(GL30.GL_COLOR_ATTACHMENT0)
+			val status = GL30.glCheckFramebufferStatus(GL30.GL_FRAMEBUFFER)
 			if (status != GL30.GL_FRAMEBUFFER_COMPLETE) {
 				GL30.glDeleteFramebuffers(fbo)
 				GL11.glDeleteTextures(tex)
@@ -599,14 +617,14 @@ object ShockwaveRenderer {
 		}
 	}
 
-	internal fun putMat4(buf: ByteBuffer, m: Matrix4f) {
+	fun putMat4(buf: ByteBuffer, m: Matrix4f) {
 		buf.putFloat(m.m00()).putFloat(m.m01()).putFloat(m.m02()).putFloat(m.m03())
 		buf.putFloat(m.m10()).putFloat(m.m11()).putFloat(m.m12()).putFloat(m.m13())
 		buf.putFloat(m.m20()).putFloat(m.m21()).putFloat(m.m22()).putFloat(m.m23())
 		buf.putFloat(m.m30()).putFloat(m.m31()).putFloat(m.m32()).putFloat(m.m33())
 	}
 
-	internal fun putVec4(buf: ByteBuffer, x: Float, y: Float, z: Float, w: Float) {
+	fun putVec4(buf: ByteBuffer, x: Float, y: Float, z: Float, w: Float) {
 		buf.putFloat(x)
 		buf.putFloat(y)
 		buf.putFloat(z)
