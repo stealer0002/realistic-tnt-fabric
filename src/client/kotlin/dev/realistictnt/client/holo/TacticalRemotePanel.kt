@@ -17,29 +17,22 @@ import dev.realistictnt.core.OrdnanceRegistry
 import dev.realistictnt.core.TacticalRemoteState
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking
 import net.minecraft.client.Minecraft
+import net.minecraft.client.multiplayer.ClientLevel
 import net.minecraft.network.chat.Component
 import net.minecraft.resources.ResourceLocation
+import net.minecraft.world.entity.player.Inventory
 import net.minecraft.world.entity.player.Player
 import net.minecraft.world.item.ItemStack
 import net.minecraft.world.phys.Vec3
 import java.util.Locale
 import kotlin.math.roundToInt
 
-/** Finds the Tactical Notebook the player is using, the same way the old screen did. */
+/** Resolves strictly the Tactical Notebook held in the opened hand (no inventory or opposite-hand fallback). */
 internal object RemoteAccess {
-	/** Preferred hand first, then the other hand, then the first remote in the inventory. */
-	fun resolve(offHand: Boolean): ItemStack? {
-		val player: Player = Minecraft.getInstance().player ?: return null
-		val primary = if (offHand) player.offhandItem else player.mainHandItem
-		if (primary.item is TacticalRemoteItem) return primary
-		val secondary = if (offHand) player.mainHandItem else player.offhandItem
-		if (secondary.item is TacticalRemoteItem) return secondary
-		val inv = player.inventory
-		for (slot in 0 until inv.containerSize) {
-			val stack = inv.getItem(slot)
-			if (!stack.isEmpty && stack.item is TacticalRemoteItem) return stack
-		}
-		return null
+	fun resolve(offHand: Boolean, player: Player? = Minecraft.getInstance().player): ItemStack? {
+		val p = player ?: return null
+		val stack = if (offHand) p.offhandItem else p.mainHandItem
+		return if (!stack.isEmpty && stack.item is TacticalRemoteItem) stack else null
 	}
 }
 
@@ -53,6 +46,11 @@ class TacticalRemotePanel(
 	origin: Vec3,
 	facing: Vec3,
 	initial: TacticalRemoteState,
+	private val openedSlot: Int = if (offHand) {
+		Inventory.SLOT_OFFHAND
+	} else {
+		Minecraft.getInstance().player?.inventory?.selected ?: -1
+	},
 ) : HoloPanel("IVY MIKE — TACTICAL NOTEBOOK", origin, facing) {
 
 	companion object {
@@ -86,7 +84,23 @@ class TacticalRemotePanel(
 
 	private var state: TacticalRemoteState = initial.sanitized()
 
+	/**
+	 * Recent states written by this panel instance. Server inventory sync replaces the client [ItemStack]
+	 * instance on every save, so comparing stack references would false-close on save; checking slot +
+	 * strict hand + expected state catches hotbar switches and swaps to a different notebook stack.
+	 */
+	private val expectedStates: ArrayDeque<TacticalRemoteState> = ArrayDeque<TacticalRemoteState>(8).apply {
+		addLast(state)
+	}
+
 	private val powerMemory = PowerMemory()
+
+	override fun stillValid(level: ClientLevel): Boolean {
+		val player = Minecraft.getInstance().player ?: return false
+		if (!offHand && player.inventory.selected != openedSlot) return false
+		val held = RemoteAccess.resolve(offHand, player) ?: return false
+		return TacticalRemoteItem.readState(held).sanitized() in expectedStates
+	}
 
 	/** True between the first and second click of the reset button. */
 	var resetArmed: Boolean = false
@@ -640,9 +654,22 @@ class TacticalRemotePanel(
 	}
 
 	private fun applyState(newState: TacticalRemoteState) {
+		val level = Minecraft.getInstance().level
+		if (level == null || !stillValid(level)) {
+			HoloPanelController.close()
+			return
+		}
+		val held = RemoteAccess.resolve(offHand) ?: run {
+			HoloPanelController.close()
+			return
+		}
 		state = newState.sanitized()
+		if (expectedStates.lastOrNull() != state) {
+			expectedStates.addLast(state)
+			while (expectedStates.size > 8) expectedStates.removeFirst()
+		}
 		powerMemory.remember(state.selectedId, state.powerMult)
-		RemoteAccess.resolve(offHand)?.let { TacticalRemoteItem.writeState(it, state) }
+		TacticalRemoteItem.writeState(held, state)
 		if (ClientPlayNetworking.canSend(SaveTacticalRemotePayload.TYPE)) {
 			ClientPlayNetworking.send(SaveTacticalRemotePayload(offHand, state))
 		}
@@ -651,7 +678,13 @@ class TacticalRemotePanel(
 	/** Saves the configuration, sends the strike onto the map target and closes the panel. */
 	private fun launch() {
 		val t = target ?: return
+		val level = Minecraft.getInstance().level
+		if (level == null || !stillValid(level)) {
+			HoloPanelController.close()
+			return
+		}
 		applyState(state)
+		if (HoloPanelController.current !== this) return
 		val entry = selectedEntry()
 		StrikeLog.expect(targetKey, StrikeLog.Entry(t.first, t.second, entry.code, BlastMath.formatYield(state.effectiveYield())))
 		if (ClientPlayNetworking.canSend(FireTacticalStrikePayload.TYPE)) {

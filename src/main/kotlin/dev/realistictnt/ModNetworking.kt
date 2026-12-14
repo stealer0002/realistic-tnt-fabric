@@ -723,7 +723,7 @@ object ModNetworking {
 				val level = player.serverLevel()
 				if (payload.dimension != WorldOps.dimensionId(level)) return@execute
 				if (!StrikeTargeting.coordsValid(payload.x, payload.z) || !level.worldBorder.isWithinBounds(payload.x, payload.z)) return@execute
-				resolveRemoteStack(player, false) ?: return@execute
+				heldRemote(player) ?: return@execute
 				if (!StrikeRules.mayTarget(player)) return@execute
 				TargetPreload.request(player, level, payload.x, payload.z)
 			}
@@ -740,20 +740,13 @@ object ModNetworking {
 		}
 	}
 
-	internal fun resolveRemoteStack(player: ServerPlayer, offHand: Boolean): ItemStack? {
+	internal fun heldRemote(player: ServerPlayer): ItemStack? =
+		resolveRemoteStack(player, false) ?: resolveRemoteStack(player, true)
+
+	private fun resolveRemoteStack(player: ServerPlayer, offHand: Boolean): ItemStack? {
 		val primaryHand = if (offHand) InteractionHand.OFF_HAND else InteractionHand.MAIN_HAND
 		val primary = player.getItemInHand(primaryHand)
 		if (primary.`is`(ModContent.TACTICAL_REMOTE)) return primary
-		val secondaryHand = if (offHand) InteractionHand.MAIN_HAND else InteractionHand.OFF_HAND
-		val secondary = player.getItemInHand(secondaryHand)
-		if (secondary.`is`(ModContent.TACTICAL_REMOTE)) return secondary
-		val inv = player.inventory
-		for (slot in 0 until inv.containerSize) {
-			val stack = inv.getItem(slot)
-			if (!stack.isEmpty && stack.`is`(ModContent.TACTICAL_REMOTE)) {
-				return stack
-			}
-		}
 		return null
 	}
 
@@ -762,7 +755,7 @@ object ModNetworking {
 		val pos = payload.tablePos
 		if (!player.isAlive || player.isSpectator) return
 		if (!level.isInWorldBounds(pos) || !level.worldBorder.isWithinBounds(pos)) return
-		if (player.distanceToSqr(pos.x + 0.5, pos.y + 0.5, pos.z + 0.5) > 64.0) return
+		if (!player.canInteractWithBlock(pos, 1.0)) return
 		val chunk = level.chunkSource.getChunkNow(pos.x shr 4, pos.z shr 4) ?: return
 		if (!chunk.getBlockState(pos).`is`(ModContent.BOMB_ASSEMBLY_TABLE)) return
 

@@ -22,6 +22,7 @@ import net.minecraft.sounds.SoundSource
 import net.minecraft.tags.BlockTags
 import net.minecraft.world.entity.Entity
 import net.minecraft.world.entity.EntityType
+import net.minecraft.world.entity.ai.village.poi.PoiTypes
 import net.minecraft.world.entity.item.FallingBlockEntity
 import net.minecraft.world.entity.item.PrimedTnt
 import net.minecraft.world.level.block.Block
@@ -134,6 +135,17 @@ object WorldOps {
 		chunk.removeBlockEntity(immutable)
 	}
 
+	/**
+	 * Direct chunk-section writes bypass [ServerLevel.setBlock], which normally updates the POI manager.
+	 * [PoiTypes.forState] is an O(1) static map lookup, so non-POI blocks incur zero allocation or overhead.
+	 */
+	fun notifyPoiIfChanged(level: ServerLevel, x: Int, y: Int, z: Int, old: BlockState, state: BlockState) {
+		if (old == state) return
+		if (PoiTypes.forState(old).isPresent || PoiTypes.forState(state).isPresent) {
+			level.onBlockStateChange(BlockPos(x, y, z), old, state)
+		}
+	}
+
 	fun writeSectionBlockBulk(
 		level: ServerLevel,
 		chunk: LevelChunk,
@@ -153,6 +165,7 @@ object WorldOps {
 		}
 		val secIdx = chunk.getSectionIndex(y)
 		chunk.sections[secIdx].setBlockState(lx, ly, lz, state, false)
+		notifyPoiIfChanged(level, x, y, z, old, state)
 		// The batch relight only adds light: a destroyed torch or glowstone needs its own check or its glow stays.
 		if (old.lightEmission > state.lightEmission) level.chunkSource.lightEngine.checkBlock(BlockPos(x, y, z))
 	}
@@ -185,6 +198,7 @@ object WorldOps {
 		}
 		val secIdx = chunk.getSectionIndex(y)
 		chunk.sections[secIdx].setBlockState(lx, ly, lz, state, false)
+		notifyPoiIfChanged(level, x, y, z, old, state)
 		level.chunkSource.blockChanged(mutablePos)
 		// The batch relight only adds light: a destroyed torch or glowstone needs its own check or its glow stays.
 		if (old.lightEmission > state.lightEmission) level.chunkSource.lightEngine.checkBlock(mutablePos.immutable())

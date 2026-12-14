@@ -18,6 +18,8 @@ import java.util.UUID
 object StrikeRules {
 	private val lastStrike = HashMap<UUID, Long>()
 
+	fun clear() = lastStrike.clear()
+
 	private fun isHost(player: ServerPlayer): Boolean =
 		player.serverLevel().server.isSingleplayerOwner(player.gameProfile)
 

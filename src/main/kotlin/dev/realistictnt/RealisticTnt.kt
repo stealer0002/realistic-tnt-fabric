@@ -116,6 +116,7 @@ object RealisticTnt : ModInitializer {
 			StructuralCollapse.onLevelUnload(level)
 		}
 		ServerLifecycleEvents.SERVER_STOPPING.register { server ->
+			StrikeRules.clear()
 			CinematicSessions.onServerStopping()
 			LodMap.onServerStopping()
 			StrikeChunkHolds.onServerStopping()

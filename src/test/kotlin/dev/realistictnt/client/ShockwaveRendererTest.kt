@@ -1,5 +1,7 @@
 package dev.realistictnt.client
 
+import dev.realistictnt.core.BlastMath
+import dev.realistictnt.core.SyncClock
 import org.joml.Matrix4f
 import org.junit.jupiter.api.Test
 import java.nio.ByteBuffer
@@ -141,5 +143,83 @@ class ShockwaveRendererTest {
 		// Cleanup and MainTarget depth upload type match.
 		assertTrue(src.contains("GL30.glDeleteFramebuffers(outputFboId)"))
 		assertTrue(src.contains("GL30.GL_DEPTH_COMPONENT32F, GL11.GL_DEPTH_COMPONENT -> Triple(GL11.GL_DEPTH_COMPONENT, GL11.GL_FLOAT, GL30.GL_DEPTH_ATTACHMENT)"))
+	}
+
+	@Test
+	fun uboIndexedRangeStateIsSavedAndRestoredBeforeGenericBinding() {
+		val src = Files.readString(Path.of("src/client/kotlin/dev/realistictnt/client/ShockwaveRenderer.kt"))
+		val renderStart = src.indexOf("private fun renderInternal")
+		val ensureStart = src.indexOf("private fun ensureResources", renderStart)
+		assertTrue(renderStart >= 0 && ensureStart > renderStart)
+		val renderBody = src.substring(renderStart, ensureStart)
+
+		// Must save indexed binding, start offset, and size for UBO slot 0.
+		assertTrue(renderBody.contains("GL30.glGetIntegeri(GL31.GL_UNIFORM_BUFFER_BINDING, UBO_BINDING_POINT)"))
+		assertTrue(renderBody.contains("GL32.glGetInteger64i(GL31.GL_UNIFORM_BUFFER_START, UBO_BINDING_POINT)"))
+		assertTrue(renderBody.contains("GL32.glGetInteger64i(GL31.GL_UNIFORM_BUFFER_SIZE, UBO_BINDING_POINT)"))
+
+		// In finally, restore range when size > 0, base otherwise, strictly BEFORE restoring generic GL_UNIFORM_BUFFER.
+		val finallyStart = renderBody.indexOf("} finally {")
+		assertTrue(finallyStart > 0)
+		val finallyBody = renderBody.substring(finallyStart)
+		val rangeIdx = finallyBody.indexOf("GL30.glBindBufferRange(GL31.GL_UNIFORM_BUFFER, UBO_BINDING_POINT, prevUboBinding0, prevUboStart0, prevUboSize0)")
+		val baseIdx = finallyBody.indexOf("GL30.glBindBufferBase(GL31.GL_UNIFORM_BUFFER, UBO_BINDING_POINT, prevUboBinding0)")
+		val genericIdx = finallyBody.indexOf("GL15.glBindBuffer(GL31.GL_UNIFORM_BUFFER, prevUbo)")
+		assertTrue(rangeIdx >= 0 && baseIdx > rangeIdx && genericIdx > baseIdx)
+	}
+
+	@Test
+	fun lateJoinBlastAndTsunamiSyncPreserveAgeWithoutStaleDropOrSpike() {
+		val now = 1_000_000_000_000L
+		val ageTicks = 1300 // 65s old (> LOST_NANOS = 60s), e.g. huge nuke seen on late join / dimension change
+		val size = 180.0f
+		val blast = ClientBlastManager.ClientBlast(
+			id = 42L,
+			dimension = "minecraft:overworld",
+			center = doubleArrayOf(100.0, 70.0, 200.0),
+			ground = 64.0,
+			power = 200.0f,
+			yieldTnt = 50_000.0f,
+			size = size,
+			seed = 0.5f,
+			bornNanos = now - ageTicks.toLong() * 50_000_000L,
+			ticks = ageTicks,
+			lateTicks = ageTicks,
+			clock = SyncClock(ageTicks, now),
+			lastSyncNanos = now,
+		)
+		assertFalse(blast.isStale(now), "Late-joined blast must anchor lastSyncNanos to receipt time, not bornNanos")
+		assertTrue(blast.isStillActive(now), "Late-joined active nuke must stay active on arrival")
+		assertEquals(65.0f, blast.ageSecs(now), 0.001f, "Late-joined SyncClock must start at exact ageTicks without +2.5t jump")
+		val expectedFront = BlastMath.shockSpeed(size).toDouble() * (ageTicks - 2.0) / 20.0
+		assertEquals(expectedFront, blast.visibleFront(now), 1e-3)
+
+		val mgrSrc = Files.readString(Path.of("src/client/kotlin/dev/realistictnt/client/ClientBlastManager.kt"))
+		assertTrue(mgrSrc.contains("clock = SyncClock(ageTicks, now)"))
+		assertTrue(mgrSrc.contains("lastSyncNanos = now"))
+		assertTrue(mgrSrc.contains("if (!payload.isUpdate && ageTicks == 0)"))
+
+		val wave = ClientBlastManager.ClientTsunami(
+			id = 7,
+			dimension = "minecraft:overworld",
+			cx = 0.0,
+			seaLevel = 62.0,
+			cz = 0.0,
+			peakHeight = 14.0f,
+			speedBlocksPerSec = 18.0f,
+			startRadius = 20.0f,
+			travelDist = 300.0f,
+			thickness = 24.0f,
+			seed = 1.0f,
+			sectorScales = FloatArray(16) { 1.0f },
+			sectorStartR = FloatArray(16) { 20.0f },
+			bornNanos = now,
+		)
+		val liveScales = FloatArray(16) { 0.75f }
+		ClientBlastManager.applyTsunamiSync(wave, 140.0f, liveScales, finished = false, now = now + 50_000_000L)
+		assertEquals(140.0f, wave.crestRadius, 1e-4f)
+		assertEquals(140.0f, wave.shownCrest, 1e-4f)
+		assertEquals(18.0f, wave.measuredSpeed, 1e-4f)
+		assertEquals(0.75f, wave.sectorScales[0], 1e-4f)
 	}
 }

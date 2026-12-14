@@ -110,7 +110,7 @@ object LodMap {
 		val cx = (p.tx + 0.5) * span
 		val cz = (p.tz + 0.5) * span
 		if (!StrikeTargeting.coordsValid(cx, cz) || !level.worldBorder.isWithinBounds(cx, cz)) return
-		ModNetworking.resolveRemoteStack(player, false) ?: return
+		ModNetworking.heldRemote(player) ?: return
 		val key = "${p.dimension}|${p.step}|${p.tx}|${p.tz}"
 		synchronized(cache) { cache[key] }?.let {
 			ServerPlayNetworking.send(player, LodTilePayload(p.dimension, p.step, p.tx, p.tz, it))
@@ -133,7 +133,7 @@ object LodMap {
 				}
 				server.execute {
 					val target = server.playerList.getPlayer(uuid) ?: return@execute
-					if (generation != epoch || target.serverLevel() !== level || ModNetworking.resolveRemoteStack(target, false) == null) return@execute
+					if (generation != epoch || target.serverLevel() !== level || ModNetworking.heldRemote(target) == null) return@execute
 					if (ServerPlayNetworking.canSend(target, LodTilePayload.TYPE)) {
 						ServerPlayNetworking.send(target, LodTilePayload(p.dimension, p.step, p.tx, p.tz, colors))
 					}

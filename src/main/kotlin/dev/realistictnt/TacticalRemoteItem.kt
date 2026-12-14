@@ -358,7 +358,10 @@ class TacticalRemoteItem(properties: Properties) : Item(properties) {
 			val flying = aircraft.filter { plane ->
 				level.addFreshEntity(plane).also { if (!it) plane.discard() }
 			}
-			if (flying.isEmpty()) return false
+			if (flying.isEmpty() || flying.size != aircraft.size) {
+				flying.forEach { it.discard() }
+				return false
+			}
 			StrikeRules.noteStrike(player)
 			StrikeRules.takeBombs(player, entry.blockId, bombs)
 			if (ServerPlayNetworking.canSend(player, StrikeLaunchedPayload.TYPE)) {

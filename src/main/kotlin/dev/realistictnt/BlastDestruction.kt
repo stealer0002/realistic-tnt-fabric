@@ -1085,6 +1085,7 @@ object BlastDestruction {
 								WorldOps.removeBlockEntity(level, chunk, mutablePos.set(x, y, z))
 							}
 							sec.setBlockState(lx, ly, lz, air, false)
+							WorldOps.notifyPoiIfChanged(level, x, y, z, old, air)
 							if (old.lightEmission > 0) level.chunkSource.lightEngine.checkBlock(BlockPos(x, y, z))
 							dugBlocks++
 						}
@@ -1107,6 +1108,7 @@ object BlastDestruction {
 							WorldOps.removeBlockEntity(level, chunk, mutablePos.set(x, low - 1, z))
 						}
 						sec.setBlockState(lx, ly, lz, core, false)
+						WorldOps.notifyPoiIfChanged(level, x, low - 1, z, belowState, core)
 						bakedBlocks++
 					}
 				}
@@ -1124,6 +1126,7 @@ object BlastDestruction {
 							WorldOps.removeBlockEntity(level, chunk, mutablePos.set(x, y, z))
 						}
 						sec.setBlockState(lx, ly, lz, turned, false)
+						WorldOps.notifyPoiIfChanged(level, x, y, z, st, turned)
 						bakedBlocks++
 					}
 				}

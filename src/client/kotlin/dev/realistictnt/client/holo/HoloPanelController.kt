@@ -6,6 +6,7 @@ import net.minecraft.client.multiplayer.ClientLevel
 import net.minecraft.client.player.LocalPlayer
 import net.minecraft.core.BlockPos
 import net.minecraft.network.chat.Component
+import net.minecraft.world.entity.player.Inventory
 import net.minecraft.world.level.ClipContext
 import net.minecraft.world.phys.HitResult
 import net.minecraft.world.phys.Vec3
@@ -47,15 +48,16 @@ object HoloPanelController {
 	/** Shift+Right-click with the remote, sent by the server. */
 	fun openTacticalRemote(client: Minecraft, offHand: Boolean) {
 		val player = client.player ?: return
-		val stack = RemoteAccess.resolve(offHand) ?: run {
+		val stack = RemoteAccess.resolve(offHand, player) ?: run {
 			player.displayClientMessage(Component.literal("No Tactical Notebook found"), true)
 			return
 		}
+		val openedSlot = if (offHand) Inventory.SLOT_OFFHAND else player.inventory.selected
 		val (origin, facing) = frontOf(player)
-		open(client, TacticalRemotePanel(offHand, origin, facing, TacticalRemoteItem.readState(stack)))
+		open(client, TacticalRemotePanel(offHand, origin, facing, TacticalRemoteItem.readState(stack), openedSlot))
 	}
 
-	/** K key: closes an open panel, otherwise opens the remote if the player carries one. */
+	/** K key: closes an open panel, otherwise opens the remote if the player holds one. */
 	fun toggleFromKey(client: Minecraft) {
 		if (active != null) {
 			close()
@@ -64,9 +66,10 @@ object HoloPanelController {
 		val player = client.player ?: return
 		val offHand = player.mainHandItem.item !is TacticalRemoteItem &&
 			player.offhandItem.item is TacticalRemoteItem
-		val stack = RemoteAccess.resolve(offHand) ?: return
+		val stack = RemoteAccess.resolve(offHand, player) ?: return
+		val openedSlot = if (offHand) Inventory.SLOT_OFFHAND else player.inventory.selected
 		val (origin, facing) = frontOf(player)
-		open(client, TacticalRemotePanel(offHand, origin, facing, TacticalRemoteItem.readState(stack)))
+		open(client, TacticalRemotePanel(offHand, origin, facing, TacticalRemoteItem.readState(stack), openedSlot))
 	}
 
 	/** Right-click on a Bomb Assembly Table, sent by the server with the table position. */

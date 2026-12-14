@@ -357,7 +357,7 @@ object BlastEngine {
 		if (blasts.size >= BlastConstants.MAX_BLASTS) {
 			// Drop the oldest small blast first: a TNT field lit by a nuke's shock must not evict the nuke mid-sweep.
 			val evicted = blasts.removeAt(blasts.indexOfFirst { !it.big }.coerceAtLeast(0))
-			WaveReactions.forget(evicted.id)
+			forgetEffect(evicted.id)
 			UnderwaterBlastEffects.onBlastRemoved(evicted.id)
 		}
 		val deferredUid = if (big && tuning.deferredChunks) {
@@ -759,7 +759,7 @@ object BlastEngine {
 				it.structReached >= min(StructuralShock.reach(it, tuning), it.shockReached) - 1e-3
 			val remove = it.dimension == dimension && it.impacts.isEmpty() && it.suctions.isEmpty() && it.ticks > BlastMath.lifeTicks(it.size) &&
 				((!it.big && shockDone) || (it.passesDone && shockDone) || it.ticks > BlastMath.lifeTicks(it.size) * 3)
-			if (remove) WaveReactions.forget(it.id)
+			if (remove) forgetEffect(it.id)
 			remove
 		}
 		if (expired.isNotEmpty()) {
@@ -846,11 +846,16 @@ object BlastEngine {
 		}
 	}
 
+	private fun forgetEffect(id: Long) {
+		WaveReactions.forget(id)
+		BlastEffects.forget(id)
+	}
+
 	fun onLevelUnload(level: ServerLevel) {
 		val dim = WorldOps.dimensionId(level)
 		blasts.removeAll {
 			if (it.dimension != dim) return@removeAll false
-			WaveReactions.forget(it.id)
+			forgetEffect(it.id)
 			true
 		}
 		UnderwaterBlastEffects.onLevelUnload(level)
@@ -860,7 +865,7 @@ object BlastEngine {
 	}
 
 	fun onServerStopping() {
-		blasts.forEach { WaveReactions.forget(it.id) }
+		blasts.forEach { forgetEffect(it.id) }
 		blasts.clear()
 		UnderwaterBlastEffects.onServerStopping()
 		BlastDestruction.clearAll()

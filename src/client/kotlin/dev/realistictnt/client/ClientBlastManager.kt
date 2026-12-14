@@ -137,6 +137,7 @@ object ClientBlastManager {
 		var shownCrest: Float = startRadius,
 		var shownNanos: Long = bornNanos,
 		var measuredSpeed: Float = 0.0f,
+		var hasSynced: Boolean = false,
 	) {
 		/**
 		 * Crest radius to draw at [nowNanos], using velocity-feedforward critically-damped tracking
@@ -322,13 +323,15 @@ object ClientBlastManager {
 		// sizes and cap at the absolute limit; the client's own visual config must not change it.
 		if (!payload.size.isFinite() || payload.size <= 0.0f) return
 		val clampedSize = min(payload.size, BlastMath.absoluteMaxVisualSize())
+		val ageTicks = payload.ageTicks.coerceAtLeast(0)
 		val existing = blasts.firstOrNull { it.id == payload.blastId && it.dimension == payload.dimension }
 		if (existing != null) {
 			existing.power = payload.power
 			existing.yieldTnt = payload.yieldTnt
 			existing.size = clampedSize
 			existing.thermobaric = payload.thermobaric
-			existing.clock.onServerTicks(payload.ageTicks, now)
+			existing.ticks = max(existing.ticks, ageTicks)
+			existing.clock.onServerTicks(ageTicks, now)
 			existing.lastSyncNanos = now
 			syncCloudScarsIfActive(client, payload.dimension, now)
 			return
@@ -347,11 +350,14 @@ object ClientBlastManager {
 			yieldTnt = payload.yieldTnt,
 			size = clampedSize,
 			seed = payload.seed,
-			// An update packet can be the first one this client gets (it was out of range of the spawn):
-			// date the blast back so ring, shake and sounds stay in step with the server's shock front.
-			bornNanos = now - payload.ageTicks.toLong() * 50_000_000L,
-			ticks = payload.ageTicks,
-			lateTicks = payload.ageTicks,
+			// A late-join, dimension-change, or update packet can be the first one this client gets:
+			// date bornNanos back to the real detonation time, but anchor SyncClock and lastSyncNanos
+			// to `now` so the blast starts at exact ageTicks without jumping ahead or timing out as stale.
+			bornNanos = now - ageTicks.toLong() * 50_000_000L,
+			ticks = ageTicks,
+			lateTicks = ageTicks,
+			clock = SyncClock(ageTicks, now),
+			lastSyncNanos = now,
 			thermobaric = payload.thermobaric,
 		)
 		blast.flashCovered = client.player?.takeIf { it.level().dimension().location().toString() == blast.dimension }?.let { dev.realistictnt.WorldOps.hasBlastCover(it, blast.center, optical = true) } ?: false
@@ -361,7 +367,7 @@ object ClientBlastManager {
 		val level = client.level ?: return
 		if (level.dimension().location().toString() != payload.dimension) return
 
-		if (!payload.isUpdate) {
+		if (!payload.isUpdate && ageTicks == 0) {
 			for (puff in ClientEffectMath.burst(center, payload.power, clampedSize)) {
 				spawnPuff(level, puff)
 			}
@@ -405,29 +411,49 @@ object ClientBlastManager {
 	fun onTsunamiSync(client: Minecraft, payload: TsunamiSyncPayload) {
 		val now = currentNanos(client.isPaused)
 		val w = tsunamis.firstOrNull { it.id == payload.waveId && it.dimension == payload.dimension } ?: return
-		if (payload.crestRadius > w.crestRadius) {
+		applyTsunamiSync(w, payload.crestRadius, payload.sectorScales, payload.finished, now)
+	}
+
+	fun applyTsunamiSync(
+		w: ClientTsunami,
+		crestRadius: Float,
+		sectorScales: FloatArray,
+		finished: Boolean,
+		now: Long,
+	) {
+		val firstSync = !w.hasSynced
+		w.hasSynced = true
+		if (firstSync && crestRadius > w.crestRadius + 2.0f) {
+			// Late-joining / dimension-switching client: snap directly to the live crest without a velocity spike.
+			w.measuredSpeed = w.speedBlocksPerSec
+			w.prevCrestRadius = crestRadius
+			w.crestRadius = crestRadius
+			w.shownCrest = crestRadius
+			w.crestNanos = now
+			w.shownNanos = now
+		} else if (crestRadius > w.crestRadius) {
 			val dtSync = ((now - w.crestNanos) / 1_000_000_000.0f).coerceIn(0.025f, 0.25f)
-			val instSpeed = (payload.crestRadius - w.crestRadius) / dtSync
+			val instSpeed = (crestRadius - w.crestRadius) / dtSync
 			w.measuredSpeed = w.measuredSpeed * 0.45f + instSpeed.coerceIn(0.0f, w.speedBlocksPerSec * 1.25f) * 0.55f
 			w.prevCrestRadius = w.crestRadius
-			w.crestRadius = payload.crestRadius
+			w.crestRadius = crestRadius
 			w.crestNanos = now
-		} else if (payload.crestRadius == w.crestRadius) {
+		} else if (crestRadius == w.crestRadius) {
 			w.measuredSpeed *= 0.35f
 			w.crestNanos = now
-		} else if (payload.crestRadius < w.startRadius + 0.5f) {
+		} else if (crestRadius < w.startRadius + 0.5f) {
 			// A merge restarted the wave from a bigger crater.
 			w.measuredSpeed = 0.0f
-			w.prevCrestRadius = payload.crestRadius
-			w.crestRadius = payload.crestRadius
-			w.shownCrest = payload.crestRadius
+			w.prevCrestRadius = crestRadius
+			w.crestRadius = crestRadius
+			w.shownCrest = crestRadius
 			w.crestNanos = now
 			w.shownNanos = now
 		}
 		for (i in 0 until 16) {
-			w.sectorScales[i] = payload.sectorScales.getOrElse(i) { 0.0f }
+			w.sectorScales[i] = sectorScales.getOrElse(i) { 0.0f }
 		}
-		if (payload.finished && !w.finished) {
+		if (finished && !w.finished) {
 			w.finished = true
 			w.finishedNanos = now
 		}
@@ -468,9 +494,15 @@ object ClientBlastManager {
 
 	fun onTsunamiSpawn(client: Minecraft, payload: TsunamiSpawnPayload) {
 		val now = currentNanos(client.isPaused)
-		if (tsunamis.none { it.id == payload.waveId && it.dimension == payload.dimension }) {
+		// A re-entry snapshot must not rewind a live wave. A merge changes its geometry.
+		val existing = tsunamis.firstOrNull { it.id == payload.waveId && it.dimension == payload.dimension }
+		if (existing != null) {
+			if (!existing.finished && existing.peakHeight == payload.peakHeight &&
+				existing.travelDist == payload.travelDist && existing.startRadius == payload.startRadius &&
+				existing.speedBlocksPerSec == payload.speedBlocksPerSec && existing.thickness == payload.thickness &&
+				existing.sectorStartR.contentEquals(payload.sectorStartR)) return
+			tsunamis.remove(existing)
 		}
-		tsunamis.removeIf { it.id == payload.waveId && it.dimension == payload.dimension }
 		if (tsunamis.size >= BlastConstants.TSUNAMI_MAX_ACTIVE) {
 			tsunamis.removeAt(0)
 		}

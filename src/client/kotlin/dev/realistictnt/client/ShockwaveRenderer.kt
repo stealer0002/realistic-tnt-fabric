@@ -23,6 +23,7 @@ import org.lwjgl.opengl.GL20
 import org.lwjgl.opengl.GL21
 import org.lwjgl.opengl.GL30
 import org.lwjgl.opengl.GL31
+import org.lwjgl.opengl.GL32
 import org.lwjgl.opengl.GL33
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -375,6 +376,8 @@ object ShockwaveRenderer {
 		val prevVao = GL11.glGetInteger(GL30.GL_VERTEX_ARRAY_BINDING)
 		val prevUbo = GL11.glGetInteger(GL31.GL_UNIFORM_BUFFER_BINDING)
 		val prevUboBinding0 = GL30.glGetIntegeri(GL31.GL_UNIFORM_BUFFER_BINDING, UBO_BINDING_POINT)
+		val prevUboStart0 = GL32.glGetInteger64i(GL31.GL_UNIFORM_BUFFER_START, UBO_BINDING_POINT)
+		val prevUboSize0 = GL32.glGetInteger64i(GL31.GL_UNIFORM_BUFFER_SIZE, UBO_BINDING_POINT)
 		val prevActiveTex = GL11.glGetInteger(GL13.GL_ACTIVE_TEXTURE)
 		GL13.glActiveTexture(GL13.GL_TEXTURE0)
 		val prevTex0 = GL11.glGetInteger(GL11.GL_TEXTURE_BINDING_2D)
@@ -588,7 +591,11 @@ object ShockwaveRenderer {
 			}
 			GL30.glBindVertexArray(prevVao)
 			GL20.glUseProgram(prevProg)
-			GL30.glBindBufferBase(GL31.GL_UNIFORM_BUFFER, UBO_BINDING_POINT, prevUboBinding0)
+			if (prevUboBinding0 != 0 && prevUboSize0 > 0L && prevUboStart0 >= 0L) {
+				GL30.glBindBufferRange(GL31.GL_UNIFORM_BUFFER, UBO_BINDING_POINT, prevUboBinding0, prevUboStart0, prevUboSize0)
+			} else {
+				GL30.glBindBufferBase(GL31.GL_UNIFORM_BUFFER, UBO_BINDING_POINT, prevUboBinding0)
+			}
 			GL15.glBindBuffer(GL31.GL_UNIFORM_BUFFER, prevUbo)
 			GL33.glBindSampler(2, prevSampler2)
 			GL33.glBindSampler(1, prevSampler1)

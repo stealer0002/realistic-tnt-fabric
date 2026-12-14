@@ -6,6 +6,7 @@ import dev.realistictnt.core.BlastMath
 import dev.realistictnt.core.BlastPerfProfiler
 import dev.realistictnt.core.BlastState
 import dev.realistictnt.core.TsunamiMath
+import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking
 import net.minecraft.core.BlockPos
 import net.minecraft.network.protocol.game.ClientboundSetEntityMotionPacket
 import net.minecraft.server.MinecraftServer
@@ -88,6 +89,7 @@ object TsunamiEngine {
 		var visualStartR: FloatArray = FloatArray(16),
 		var prevCompletedCrest: Double = startRadius,
 		val sentVisualScales: FloatArray = FloatArray(16),
+		val audience: EffectAudience<ServerPlayer> = EffectAudience(),
 	)
 
 	private class Recede(
@@ -232,8 +234,8 @@ object TsunamiEngine {
 		wave.visualStartR = startR
 	}
 
-	private fun broadcast(level: ServerLevel, wave: WaveState) {
-		val payload = TsunamiSpawnPayload(
+	private fun snapshot(wave: WaveState) =
+		TsunamiSpawnPayload(
 			waveId = wave.id,
 			dimension = wave.dimension,
 			cx = wave.center[0],
@@ -248,6 +250,9 @@ object TsunamiEngine {
 			sectorScales = wave.visualScales,
 			sectorStartR = wave.visualStartR,
 		)
+
+	private fun broadcast(level: ServerLevel, wave: WaveState) {
+		val payload = snapshot(wave)
 		ModNetworking.sendToNearby(
 			level,
 			wave.center[0],
@@ -412,7 +417,6 @@ object TsunamiEngine {
 	 */
 	private fun sendSync(level: ServerLevel, wave: WaveState) {
 		if (wave.finishSent) return
-		if (level.players().isEmpty()) return
 		val payload = TsunamiSyncPayload(
 			waveId = wave.id,
 			dimension = wave.dimension,
@@ -422,14 +426,18 @@ object TsunamiEngine {
 			finished = wave.crestDone,
 		)
 		if (wave.crestDone) wave.finishSent = true
-		ModNetworking.sendToNearby(
-			level,
-			wave.center[0],
-			wave.seaLevel.toDouble(),
-			wave.center[2],
-			max(320.0, wave.startRadius + wave.travelDist + 160.0),
-			payload,
-		)
+		val reach = max(320.0, wave.startRadius + wave.travelDist + 160.0)
+		for (player in level.players()) {
+			val view = CinematicSessions.viewPos(player)
+			if (view.distanceToSqr(wave.center[0], wave.seaLevel.toDouble(), wave.center[2]) > reach * reach) continue
+			if (!ServerPlayNetworking.canSend(player, TsunamiSyncPayload.TYPE) ||
+				!ServerPlayNetworking.canSend(player, TsunamiSpawnPayload.TYPE)) continue
+			if (wave.audience.entering(player) && !wave.crestDone) {
+				ServerPlayNetworking.send(player, snapshot(wave))
+			}
+			ServerPlayNetworking.send(player, payload)
+		}
+		wave.audience.endTick()
 	}
 
 	fun onLevelUnload(level: ServerLevel) {
