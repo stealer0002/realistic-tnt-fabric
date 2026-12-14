@@ -467,17 +467,17 @@ object TsunamiEngine {
 	fun onChunkUnload(level: ServerLevel, chunk: LevelChunk) {
 		if (waves.isEmpty()) return
 		val dim = WorldOps.dimensionId(level)
-		val cx = chunk.pos.x()
-		val cz = chunk.pos.z()
+		val cx = chunk.pos.x
+		val cz = chunk.pos.z
 		val air = Blocks.AIR.defaultBlockState()
 		val pos = BlockPos.MutableBlockPos()
 		var changed = false
 		fun clearAbove(x: Int, z: Int, top: Int, keepTo: Int) {
 			for (y in top downTo keepTo + 1) {
-				if (y < chunk.minY || y > chunk.maxY) continue
+				if (y < chunk.minBuildHeight || y >= chunk.maxBuildHeight) continue
 				pos.set(x, y, z)
 				if (chunk.getBlockState(pos).fluidState.`is`(FluidTags.WATER)) {
-					chunk.setBlockState(pos, air, WorldOps.SILENT_WAVE_FLAGS)
+					chunk.setBlockState(pos, air, false)
 					changed = true
 				}
 			}
@@ -514,7 +514,7 @@ object TsunamiEngine {
 			}
 		}
 		if (changed) {
-			chunk.markUnsaved()
+			chunk.setUnsaved(true)
 		}
 	}
 
@@ -797,7 +797,7 @@ object TsunamiEngine {
 	): ChunkBatch? {
 		val cx = x shr 4
 		val cz = z shr 4
-		val key = net.minecraft.world.level.ChunkPos.pack(cx, cz)
+		val key = net.minecraft.world.level.ChunkPos.asLong(cx, cz)
 		touchedChunks[key]?.let { return it }
 		val chunk = level.chunkSource.getChunkNow(cx, cz) ?: return null
 		val sections = chunk.sections
@@ -820,14 +820,14 @@ object TsunamiEngine {
 		val lx = x and 15
 		val lz = z and 15
 		val topY = chunk.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, lx, lz)
-		if (topY < chunk.minY || topY > chunk.maxY) return null
+		if (topY < chunk.minBuildHeight || topY >= chunk.maxBuildHeight) return null
 		val topState = chunk.sections[chunk.getSectionIndex(topY)].getBlockState(lx, topY and 15, lz)
 
 		val terrain = if (topState.fluidState.`is`(FluidTags.WATER)) {
 			var depth = 1
 			for (d in 1..6) {
 				val y = topY - d
-				if (y < chunk.minY) break
+				if (y < chunk.minBuildHeight) break
 				if (chunk.sections[chunk.getSectionIndex(y)].getBlockState(lx, y and 15, lz).fluidState.`is`(FluidTags.WATER)) {
 					depth++
 				} else {
@@ -892,8 +892,8 @@ object TsunamiEngine {
 		val lx = x and 15
 		val lz = z and 15
 		val initialTop = max(initial.baseY, initial.barrierTopY)
-		val bottomY = max(chunk.minY + 1, min(wave.seaLevel - 1, initial.baseY - 3))
-		val topCheckY = min(chunk.maxY, min(initialTop, max(wave.seaLevel + 1, desiredTop)))
+		val bottomY = max(chunk.minBuildHeight + 1, min(wave.seaLevel - 1, initial.baseY - 3))
+		val topCheckY = min(chunk.maxBuildHeight - 1, min(initialTop, max(wave.seaLevel + 1, desiredTop)))
 		var topSolidY = bottomY - 1
 		val pos = BlockPos.MutableBlockPos()
 		var washedLo = Int.MAX_VALUE
@@ -975,8 +975,8 @@ object TsunamiEngine {
 		val sections = chunk.sections
 		val lx = x and 15
 		val lz = z and 15
-		val minY = chunk.minY
-		val maxY = chunk.maxY
+		val minY = chunk.minBuildHeight
+		val maxY = chunk.maxBuildHeight - 1
 
 		if (clampedTarget > currentTop) {
 			val water = if (isLand) Blocks.WATER.defaultBlockState() else WAVE_WATER
@@ -1107,8 +1107,8 @@ object TsunamiEngine {
 				val sections = chunk.sections
 				val lx = x and 15
 				val lz = z and 15
-				val minY = chunk.minY
-				val maxY = chunk.maxY
+				val minY = chunk.minBuildHeight
+				val maxY = chunk.maxBuildHeight - 1
 				val step = if (r.land && r.top > r.settleTop + 2) 4 else if (r.land) 1 else 8
 				val newTop = max(r.settleTop, r.top - step)
 				val yHi = min(maxY, r.top)
@@ -1155,8 +1155,8 @@ object TsunamiEngine {
 		when (r.settle) {
 			TsunamiMath.Settle.BASIN, TsunamiMath.Settle.FLOODED -> {
 				val water = Blocks.WATER.defaultBlockState()
-				val startY = max(c.minY, baseY + 1)
-				val endY = min(c.maxY, r.settleTop)
+				val startY = max(c.minBuildHeight, baseY + 1)
+				val endY = min(c.maxBuildHeight - 1, r.settleTop)
 				var topPlaced = Int.MIN_VALUE
 				for (y in startY..endY) {
 					val state = sections[c.getSectionIndex(y)].getBlockState(lx, y and 15, lz)
@@ -1167,7 +1167,7 @@ object TsunamiEngine {
 				if (topPlaced > Int.MIN_VALUE) {
 					WorldOps.updateChunkHeightmaps(c, lx, topPlaced, lz, water)
 				}
-				if (r.settleTop in c.minY..c.maxY) {
+				if (r.settleTop in c.minBuildHeight until c.maxBuildHeight) {
 					val top = sections[c.getSectionIndex(r.settleTop)].getBlockState(lx, r.settleTop and 15, lz)
 					if (top.fluidState.`is`(FluidTags.WATER)) {
 						level.scheduleTick(BlockPos(x, r.settleTop, z), Fluids.WATER, Fluids.WATER.getTickDelay(level))
@@ -1176,7 +1176,7 @@ object TsunamiEngine {
 			}
 			TsunamiMath.Settle.RUNOFF -> {
 				val y = baseY + 1
-				if (y in c.minY..c.maxY) {
+				if (y in c.minBuildHeight until c.maxBuildHeight) {
 					val state = sections[c.getSectionIndex(y)].getBlockState(lx, y and 15, lz)
 					if (state.isAir) {
 						val runoff = Blocks.WATER.defaultBlockState().setValue(LiquidBlock.LEVEL, 3)
@@ -1228,8 +1228,8 @@ object TsunamiEngine {
 				val batch = getChunkBatch(level, touched, x, z)
 				if (batch != null) {
 					val chunk = batch.chunk
-					val yHi = min(chunk.maxY, r.top)
-					val yLo = max(chunk.minY, r.settleTop + 1)
+					val yHi = min(chunk.maxBuildHeight - 1, r.top)
+					val yLo = max(chunk.minBuildHeight, r.settleTop + 1)
 					val lx = x and 15
 					val lz = z and 15
 					var lowRemoved = Int.MAX_VALUE
@@ -1353,7 +1353,7 @@ object TsunamiEngine {
 
 			if (entity is LivingEntity && waveH >= 4.0 && wave.ticks % 6 == 0) {
 				val dmg = ((waveH - 3.0) * 0.75).toFloat().coerceIn(1.0f, 8.0f)
-				entity.hurtServer(level, level.damageSources().drown(), dmg)
+				entity.hurt(level.damageSources().drown(), dmg)
 			}
 		}
 	}

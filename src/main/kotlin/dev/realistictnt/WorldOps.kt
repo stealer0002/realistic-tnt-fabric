@@ -14,7 +14,7 @@ import net.fabricmc.fabric.api.tag.convention.v2.ConventionalBlockTags
 import net.minecraft.core.BlockPos
 import net.minecraft.core.SectionPos
 import net.minecraft.core.registries.BuiltInRegistries
-import net.minecraft.resources.Identifier
+import net.minecraft.resources.ResourceLocation
 import net.minecraft.server.level.ServerLevel
 import net.minecraft.sounds.SoundEvents
 import net.minecraft.sounds.SoundSource
@@ -68,7 +68,7 @@ object WorldOps {
 		Block.UPDATE_CLIENTS or Block.UPDATE_KNOWN_SHAPE or Block.UPDATE_SUPPRESS_DROPS
 
 	internal const val SILENT_WAVE_FLAGS: Int =
-		NO_NOTIFY_FLAGS or Block.UPDATE_SKIP_ON_PLACE
+		NO_NOTIFY_FLAGS
 
 	private data class TrackedFallingBlock(
 		val dimension: String,
@@ -91,8 +91,8 @@ object WorldOps {
 		}
 	}
 
-	fun dimensionId(level: ServerLevel): String =
-		level.dimension().identifier().toString()
+	fun dimensionId(level: net.minecraft.world.level.Level): String =
+		level.dimension().location().toString()
 
 	private val entityKinds = ConcurrentHashMap<EntityType<*>, String>()
 
@@ -181,8 +181,8 @@ object WorldOps {
 		chunk.initializeLightSources()
 		// If the chunk unloads before the queued relight runs, this makes the next load relight it from scratch.
 		chunk.setLightCorrect(false)
-		chunk.markUnsaved()
-		ChunkRelightQueue.markDirty(level, chunk.pos.pack())
+		chunk.setUnsaved(true)
+		ChunkRelightQueue.markDirty(level, chunk.pos.toLong())
 	}
 
 	fun blockName(level: ServerLevel, x: Int, y: Int, z: Int): String {
@@ -245,9 +245,9 @@ object WorldOps {
 	}
 
 	fun stateOf(name: String): BlockState? {
-		val id = Identifier.tryParse(name) ?: return null
+		val id = ResourceLocation.tryParse(name) ?: return null
 		if (!BuiltInRegistries.BLOCK.containsKey(id)) return null
-		return BuiltInRegistries.BLOCK.getValue(id).defaultBlockState()
+		return BuiltInRegistries.BLOCK.get(id).defaultBlockState()
 	}
 
 	fun surfaceHeight(level: ServerLevel, type: Heightmap.Types, x: Int, z: Int): Int? {

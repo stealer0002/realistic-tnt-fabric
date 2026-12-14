@@ -1,7 +1,8 @@
 package dev.realistictnt.client
 
 import dev.realistictnt.RealisticTnt
-import net.minecraft.client.model.EntityModel
+import dev.realistictnt.Tu16BomberEntity
+import net.minecraft.client.model.HierarchicalModel
 import net.minecraft.client.model.geom.ModelLayerLocation
 import net.minecraft.client.model.geom.ModelPart
 import net.minecraft.client.model.geom.PartPose
@@ -9,28 +10,33 @@ import net.minecraft.client.model.geom.builders.CubeListBuilder
 import net.minecraft.client.model.geom.builders.LayerDefinition
 import net.minecraft.client.model.geom.builders.MeshDefinition
 import net.minecraft.client.model.geom.builders.PartDefinition
-import net.minecraft.client.renderer.entity.state.EntityRenderState
-import net.minecraft.client.renderer.rendertype.RenderTypes
-import net.minecraft.resources.Identifier
-
-class Tu16RenderState(var yawDeg: Float = 0f) : EntityRenderState()
+import net.minecraft.client.renderer.RenderType
+import net.minecraft.resources.ResourceLocation
 
 /**
  * Code-defined Tupolev Tu-16 Badger jet bomber (~35 m long, 33 m span, ~38 deg swept mid-wing,
  * twin wing-root jet nacelles, glazed nose and tail gunner cabin).
  */
-class Tu16Model(root: ModelPart) : EntityModel<Tu16RenderState>(root, RenderTypes::entitySolid) {
-	override fun setupAnim(state: Tu16RenderState) {
-		super.setupAnim(state)
+class Tu16Model(private val root: ModelPart) : HierarchicalModel<Tu16BomberEntity>(RenderType::entitySolid) {
+	override fun root(): ModelPart = root
+
+	override fun setupAnim(
+		entity: Tu16BomberEntity,
+		limbSwing: Float,
+		limbSwingAmount: Float,
+		ageInTicks: Float,
+		netHeadYaw: Float,
+		headPitch: Float,
+	) {
 	}
 
 	companion object {
 		val LAYER: ModelLayerLocation = ModelLayerLocation(
-			Identifier.fromNamespaceAndPath(RealisticTnt.MOD_ID, "tu16"),
+			ResourceLocation.fromNamespaceAndPath(RealisticTnt.MOD_ID, "tu16"),
 			"main",
 		)
 
-		val TEXTURE: Identifier = Identifier.fromNamespaceAndPath(RealisticTnt.MOD_ID, "textures/entity/tu16.png")
+		val TEXTURE: ResourceLocation = ResourceLocation.fromNamespaceAndPath(RealisticTnt.MOD_ID, "textures/entity/tu16.png")
 
 		const val UNITS_PER_METRE: Float = 4.0f
 		val ENGINE_X: FloatArray = floatArrayOf(-2.5f, 2.5f)

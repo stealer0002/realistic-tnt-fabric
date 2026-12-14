@@ -5,13 +5,13 @@ import dev.realistictnt.core.BlastPerfProfiler
 import dev.realistictnt.core.GlobalBlastBudget
 import net.fabricmc.api.ModInitializer
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback
-import net.fabricmc.fabric.api.entity.event.v1.ServerEntityLevelChangeEvents
+import net.fabricmc.fabric.api.entity.event.v1.ServerEntityWorldChangeEvents
 import net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerChunkEvents
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerEntityEvents
-import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLevelEvents
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerWorldEvents
 import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents
 import net.fabricmc.loader.api.FabricLoader
 import net.minecraft.server.level.FullChunkStatus
@@ -44,7 +44,7 @@ object RealisticTnt : ModInitializer {
 			BlastEngine.onChunkUnload(level, chunk)
 			TsunamiEngine.onChunkUnload(level, chunk)
 		}
-		ServerChunkEvents.FULL_CHUNK_STATUS_CHANGE.register { level, chunk, _, newStatus ->
+		ServerChunkEvents.CHUNK_LEVEL_TYPE_CHANGE.register { level, chunk, _, newStatus ->
 			if (newStatus.isOrAfter(FullChunkStatus.FULL)) {
 				DeferredBlastEngine.onChunkLoad(level, chunk)
 			}
@@ -52,7 +52,7 @@ object RealisticTnt : ModInitializer {
 		ServerLivingEntityEvents.ALLOW_DAMAGE.register { entity, source, _ ->
 			BlastEngine.allowDamage(entity, source)
 		}
-		ServerTickEvents.END_LEVEL_TICK.register { level ->
+		ServerTickEvents.END_WORLD_TICK.register { level ->
 			if (level === level.server.overworld()) TargetPreload.onServerTick(level.server)
 			BlastPerfProfiler.beginLevelTick()
 			val tickStartNs = System.nanoTime()
@@ -101,7 +101,7 @@ object RealisticTnt : ModInitializer {
 				if (level === level.server.overworld()) PerfWatch.onOverworldTick(level)
 			}
 		}
-		ServerLevelEvents.UNLOAD.register { _, level ->
+		ServerWorldEvents.UNLOAD.register { _, level ->
 			CinematicSessions.onLevelUnload(level)
 			StrikeChunkHolds.onLevelUnload(level)
 			FuseController.onLevelUnload(level)
@@ -129,7 +129,7 @@ object RealisticTnt : ModInitializer {
 		}
 		// The winter is only synced to players in its dimension: resend on arrival, or a winter that cleared
 		// while the player was in the Nether keeps its dark sky until they relog.
-		ServerEntityLevelChangeEvents.AFTER_PLAYER_CHANGE_LEVEL.register { player, _, _ ->
+		ServerEntityWorldChangeEvents.AFTER_PLAYER_CHANGE_WORLD.register { player, _, _ ->
 			NuclearWinter.sendTo(player)
 		}
 		ServerPlayConnectionEvents.DISCONNECT.register { handler, _ ->

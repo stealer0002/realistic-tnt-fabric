@@ -118,7 +118,7 @@ object CinematicClient {
 		var skipKey = false
 		while (RealisticTntClient.skipCinematicKey.consumeClick()) skipKey = true
 		val leave = menuKey || skipKey ||
-			mc.gui.screen() != null ||
+			mc.screen != null ||
 			player == null || !player.isAlive ||
 			(player.hurtTime > 0 && player.hurtTime > lastHurtTime) ||
 			(!shiftHeldAtStart && mc.options.keyShift.isDown)
@@ -170,7 +170,7 @@ object CinematicClient {
 		val livePayload = resolveLiveEntity(level, cur.payloadId, partialTick) ?: cur.payload
 		val liveFormation = resolveFormationCenter(level, plan, partialTick) ?: cur.formationCenter
 
-		val dim = level.dimension().identifier().toString()
+		val dim = level.dimension().location().toString()
 		val liveBlast = ClientBlastManager.liveBlast(cur.blastId, dim)
 			?: if (cur.detonated) ClientBlastManager.latestBlast(dim) else null
 		val liveEffect = liveBlast?.center ?: cur.effect
@@ -194,7 +194,7 @@ object CinematicClient {
 	private fun isCellBlocked(level: ClientLevel, pos: BlockPos): Boolean {
 		if (!level.isInWorldBounds(pos) || !level.hasChunk(pos.x shr 4, pos.z shr 4)) return false
 		val state = level.getBlockState(pos)
-		return state.isSolidRender || !state.getCollisionShape(level, pos).isEmpty
+		return state.isSolidRender(level, pos) || !state.getCollisionShape(level, pos).isEmpty
 	}
 
 	private fun isEyeBlocked(level: ClientLevel, x: Double, y: Double, z: Double): Boolean {
@@ -292,8 +292,8 @@ object CinematicClient {
 		var y = rawEye.y + lift
 		val preClampY = y
 		var guard = 0
-		val maxSteps = ((level.maxY - level.minY) * 2).coerceAtLeast(512)
-		while (guard++ < maxSteps && y < level.maxY && isEyeBlocked(level, x, y, z)) {
+		val maxSteps = ((level.maxBuildHeight - level.minBuildHeight) * 2).coerceAtLeast(512)
+		while (guard++ < maxSteps && y < level.maxBuildHeight && isEyeBlocked(level, x, y, z)) {
 			y += 0.5
 		}
 		val chunkJustLoaded = hadPrevFrame && !prevChunkLoaded && eyeChunkLoaded
@@ -360,7 +360,7 @@ object CinematicClient {
 	/** Where the viewer is: the camera while a cinematic runs (for sounds and effect distances), else null. */
 	fun viewerPos(): V3? {
 		if (director == null) return null
-		val c = Minecraft.getInstance().gameRenderer.mainCamera().position()
+		val c = Minecraft.getInstance().gameRenderer.mainCamera.position
 		return V3(c.x, c.y, c.z)
 	}
 }

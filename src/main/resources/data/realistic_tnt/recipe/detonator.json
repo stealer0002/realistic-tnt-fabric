@@ -1,18 +1,24 @@
 {
-  "type": "minecraft:crafting_shaped",
-  "category": "redstone",
-  "key": {
-    "T": "minecraft:redstone_torch",
-    "I": "minecraft:iron_ingot",
-    "R": "minecraft:redstone"
-  },
-  "pattern": [
-    " T ",
-    "IRI",
-    " I "
-  ],
-  "result": {
-    "id": "realistic_tnt:detonator",
-    "count": 1
-  }
+    "type":  "minecraft:crafting_shaped",
+    "category":  "redstone",
+    "key":  {
+                "T":  {
+                          "item":  "minecraft:redstone_torch"
+                      },
+                "I":  {
+                          "item":  "minecraft:iron_ingot"
+                      },
+                "R":  {
+                          "item":  "minecraft:redstone"
+                      }
+            },
+    "pattern":  [
+                    " T ",
+                    "IRI",
+                    " I "
+                ],
+    "result":  {
+                   "id":  "realistic_tnt:detonator",
+                   "count":  1
+               }
 }

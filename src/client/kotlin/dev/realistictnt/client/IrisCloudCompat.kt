@@ -162,27 +162,44 @@ internal object IrisCloudCompat {
 		0f
 	}
 
-	/** Iris pre-translucency depth texture from the active rendering pipeline, or null if unavailable. */
-	fun opaqueDepthTexture(): com.mojang.renderpearl.api.textures.GpuTexture? = try {
-		if (!active()) null
+	@Volatile private var depthTexIdClass: Class<*>? = null
+	@Volatile private var depthTexIdGetter: Method? = null
+
+	/**
+	 * Iris pre-translucency depth GL texture ID from the active rendering pipeline
+	 * (handles both raw int and Iris 1.8 DepthTexture.getTextureId()), or 0 if unavailable.
+	 */
+	fun opaqueDepthTextureId(): Int = try {
+		if (!active()) 0
 		else {
 			val pm = getPipelineManager?.invoke(null)
 			val pipeline = if (pm != null) getPipelineNullable?.invoke(pm) else null
 			if (pipeline != null && irisRenderingPipelineClass?.isInstance(pipeline) == true) {
 				val rt = renderTargetsField?.get(pipeline)
-				val tex = if (rt != null) {
-					getDepthNoTranslucents?.invoke(rt) as? com.mojang.renderpearl.api.textures.GpuTexture
-				} else {
-					null
+				val depthObj = if (rt != null) getDepthNoTranslucents?.invoke(rt) else null
+				when (depthObj) {
+					null -> 0
+					is Int -> depthObj
+					else -> {
+						val cls = depthObj.javaClass
+						val getter = if (cls === depthTexIdClass) {
+							depthTexIdGetter
+						} else {
+							runCatching { cls.getMethod("getTextureId") }.getOrNull().also {
+								depthTexIdClass = cls
+								depthTexIdGetter = it
+							}
+						}
+						(getter?.invoke(depthObj) as? Int) ?: 0
+					}
 				}
-				if (tex != null && !tex.isClosed) tex else null
 			} else {
-				null
+				0
 			}
 		}
 	} catch (t: Throwable) {
 		warnOnce("Iris opaque depth lookup failed", t)
-		null
+		0
 	}
 
 	@JvmStatic

@@ -1,27 +1,37 @@
 package dev.realistictnt.client.mixin;
 
-import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.llamalad7.mixinextras.sugar.Local;
-import com.mojang.blaze3d.buffers.Std140Builder;
-import dev.realistictnt.client.ClientBlastManager;
-import net.minecraft.client.renderer.CloudRenderer;
-import net.minecraft.world.phys.Vec3;
+import com.mojang.blaze3d.vertex.VertexBuffer;
+import dev.realistictnt.client.CloudWaveUniforms;
+import net.minecraft.client.renderer.LevelRenderer;
+import net.minecraft.client.renderer.ShaderInstance;
+import org.joml.Matrix4f;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 
-@Mixin(CloudRenderer.class)
+@Mixin(LevelRenderer.class)
 public class CloudWaveMixin {
-	@ModifyExpressionValue(method = "<clinit>", at = @At(value = "INVOKE",
-		target = "Lcom/mojang/blaze3d/buffers/Std140SizeCalculator;get()I"))
-	private static int realisticTnt$waveBufferSize(int size) {
-		return ((size + 15) & ~15) + 6 * 16;
-	}
-
-	@ModifyExpressionValue(method = "prepare(ILnet/minecraft/client/CloudStatus;FILnet/minecraft/world/phys/Vec3;JF)V",
-		at = @At(value = "INVOKE", ordinal = 1,
-		target = "Lcom/mojang/blaze3d/buffers/Std140Builder;putVec3(FFF)Lcom/mojang/blaze3d/buffers/Std140Builder;"))
-	private Std140Builder realisticTnt$cloudWaves(Std140Builder builder, @Local(argsOnly = true) Vec3 camera) {
-		ClientBlastManager.writeCloudWaves(builder, camera);
-		return builder;
+	@WrapOperation(
+		method = "renderClouds",
+		at = @At(
+			value = "INVOKE",
+			target = "Lcom/mojang/blaze3d/vertex/VertexBuffer;drawWithShader(Lorg/joml/Matrix4f;Lorg/joml/Matrix4f;Lnet/minecraft/client/renderer/ShaderInstance;)V"
+		)
+	)
+	private void realisticTnt$applyCloudWaves(
+		VertexBuffer instance,
+		Matrix4f modelViewMatrix,
+		Matrix4f projectionMatrix,
+		ShaderInstance shader,
+		Operation<Void> original,
+		@Local(argsOnly = true, ordinal = 0) Matrix4f frustumMatrix,
+		@Local(argsOnly = true, ordinal = 0) double camX,
+		@Local(argsOnly = true, ordinal = 1) double camY,
+		@Local(argsOnly = true, ordinal = 2) double camZ
+	) {
+		CloudWaveUniforms.apply(shader, frustumMatrix, modelViewMatrix, camX, camY, camZ);
+		original.call(instance, modelViewMatrix, projectionMatrix, shader);
 	}
 }

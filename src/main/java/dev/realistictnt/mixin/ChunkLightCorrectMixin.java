@@ -17,13 +17,13 @@ import org.spongepowered.asm.mixin.injection.At;
 public abstract class ChunkLightCorrectMixin {
 	@WrapOperation(
 		method = "setLightCorrect(Z)V",
-		at = @At(value = "INVOKE", target = "Lnet/minecraft/world/level/chunk/ChunkAccess;markUnsaved()V")
+		at = @At(value = "INVOKE", target = "Lnet/minecraft/world/level/chunk/ChunkAccess;setUnsaved(Z)V")
 	)
-	private void realisticTnt$markUnsavedOnServerThread(ChunkAccess chunk, Operation<Void> original) {
+	private void realisticTnt$markUnsavedOnServerThread(ChunkAccess chunk, boolean unsaved, Operation<Void> original) {
 		if (chunk instanceof LevelChunk lc && lc.getLevel() instanceof ServerLevel sl && !sl.getServer().isSameThread()) {
-			sl.getServer().execute(() -> original.call(chunk));
+			sl.getServer().execute(() -> original.call(chunk, unsaved));
 			return;
 		}
-		original.call(chunk);
+		original.call(chunk, unsaved);
 	}
 }

@@ -15,7 +15,7 @@ import net.minecraft.network.RegistryFriendlyByteBuf
 import net.minecraft.network.chat.Component
 import net.minecraft.network.codec.StreamCodec
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload
-import net.minecraft.resources.Identifier
+import net.minecraft.resources.ResourceLocation
 import net.minecraft.server.level.ServerLevel
 import net.minecraft.server.level.ServerPlayer
 import net.minecraft.sounds.SoundEvents
@@ -56,7 +56,7 @@ data class BlastSpawnPayload(
 
 	companion object {
 		val TYPE: CustomPacketPayload.Type<BlastSpawnPayload> =
-			CustomPacketPayload.Type(Identifier.fromNamespaceAndPath(RealisticTnt.MOD_ID, "blast_spawn"))
+			CustomPacketPayload.Type(ResourceLocation.fromNamespaceAndPath(RealisticTnt.MOD_ID, "blast_spawn"))
 
 		val CODEC: StreamCodec<RegistryFriendlyByteBuf, BlastSpawnPayload> = StreamCodec.of(
 			{ buf, payload ->
@@ -115,7 +115,7 @@ data class BlastTrailsPayload(
 
 	companion object {
 		val TYPE: CustomPacketPayload.Type<BlastTrailsPayload> =
-			CustomPacketPayload.Type(Identifier.fromNamespaceAndPath(RealisticTnt.MOD_ID, "blast_trails"))
+			CustomPacketPayload.Type(ResourceLocation.fromNamespaceAndPath(RealisticTnt.MOD_ID, "blast_trails"))
 
 		val CODEC: StreamCodec<RegistryFriendlyByteBuf, BlastTrailsPayload> = StreamCodec.of(
 			{ buf, payload ->
@@ -170,7 +170,7 @@ data class BlastPuffPayload(
 
 	companion object {
 		val TYPE: CustomPacketPayload.Type<BlastPuffPayload> =
-			CustomPacketPayload.Type(Identifier.fromNamespaceAndPath(RealisticTnt.MOD_ID, "blast_puff"))
+			CustomPacketPayload.Type(ResourceLocation.fromNamespaceAndPath(RealisticTnt.MOD_ID, "blast_puff"))
 
 		val CODEC: StreamCodec<RegistryFriendlyByteBuf, BlastPuffPayload> = StreamCodec.of(
 			{ buf, payload ->
@@ -224,7 +224,7 @@ data class TsunamiSpawnPayload(
 
 	companion object {
 		val TYPE: CustomPacketPayload.Type<TsunamiSpawnPayload> =
-			CustomPacketPayload.Type(Identifier.fromNamespaceAndPath(RealisticTnt.MOD_ID, "tsunami_spawn"))
+			CustomPacketPayload.Type(ResourceLocation.fromNamespaceAndPath(RealisticTnt.MOD_ID, "tsunami_spawn"))
 
 		val CODEC: StreamCodec<RegistryFriendlyByteBuf, TsunamiSpawnPayload> = StreamCodec.of(
 			{ buf, payload ->
@@ -288,7 +288,7 @@ data class BlastSyncPayload(
 		const val MAX_ENTRIES: Int = 32
 
 		val TYPE: CustomPacketPayload.Type<BlastSyncPayload> =
-			CustomPacketPayload.Type(Identifier.fromNamespaceAndPath(RealisticTnt.MOD_ID, "blast_sync"))
+			CustomPacketPayload.Type(ResourceLocation.fromNamespaceAndPath(RealisticTnt.MOD_ID, "blast_sync"))
 
 		val CODEC: StreamCodec<RegistryFriendlyByteBuf, BlastSyncPayload> = StreamCodec.of(
 			{ buf, payload ->
@@ -331,7 +331,7 @@ data class TsunamiSyncPayload(
 
 	companion object {
 		val TYPE: CustomPacketPayload.Type<TsunamiSyncPayload> =
-			CustomPacketPayload.Type(Identifier.fromNamespaceAndPath(RealisticTnt.MOD_ID, "tsunami_sync"))
+			CustomPacketPayload.Type(ResourceLocation.fromNamespaceAndPath(RealisticTnt.MOD_ID, "tsunami_sync"))
 
 		val CODEC: StreamCodec<RegistryFriendlyByteBuf, TsunamiSyncPayload> = StreamCodec.of(
 			{ buf, payload ->
@@ -362,7 +362,7 @@ data class TsunamiSyncPayload(
 data class StrikeLaunchedPayload(val x: Int, val z: Int) : CustomPacketPayload {
 	override fun type() = TYPE
 	companion object {
-		val TYPE = CustomPacketPayload.Type<StrikeLaunchedPayload>(Identifier.fromNamespaceAndPath(RealisticTnt.MOD_ID, "strike_launched"))
+		val TYPE = CustomPacketPayload.Type<StrikeLaunchedPayload>(ResourceLocation.fromNamespaceAndPath(RealisticTnt.MOD_ID, "strike_launched"))
 		val CODEC: StreamCodec<RegistryFriendlyByteBuf, StrikeLaunchedPayload> = StreamCodec.of(
 			{ buf, p -> buf.writeVarInt(p.x); buf.writeVarInt(p.z) }, { buf -> StrikeLaunchedPayload(buf.readVarInt(), buf.readVarInt()) })
 	}
@@ -372,7 +372,7 @@ data class StrikeLaunchedPayload(val x: Int, val z: Int) : CustomPacketPayload {
 data class ShockImpactPayload(val strength: Float) : CustomPacketPayload {
 	override fun type() = TYPE
 	companion object {
-		val TYPE = CustomPacketPayload.Type<ShockImpactPayload>(Identifier.fromNamespaceAndPath(RealisticTnt.MOD_ID, "shock_impact"))
+		val TYPE = CustomPacketPayload.Type<ShockImpactPayload>(ResourceLocation.fromNamespaceAndPath(RealisticTnt.MOD_ID, "shock_impact"))
 		val CODEC: StreamCodec<RegistryFriendlyByteBuf, ShockImpactPayload> = StreamCodec.of(
 			{ buf, hit -> buf.writeFloat(hit.strength) }, { buf -> ShockImpactPayload(buf.readFloat()) })
 	}
@@ -382,7 +382,7 @@ data class ShockImpactPayload(val strength: Float) : CustomPacketPayload {
 data class NuclearWinterPayload(val dimension: String, val intensity: Float) : CustomPacketPayload {
 	override fun type() = TYPE
 	companion object {
-		val TYPE = CustomPacketPayload.Type<NuclearWinterPayload>(Identifier.fromNamespaceAndPath(RealisticTnt.MOD_ID, "nuclear_winter"))
+		val TYPE = CustomPacketPayload.Type<NuclearWinterPayload>(ResourceLocation.fromNamespaceAndPath(RealisticTnt.MOD_ID, "nuclear_winter"))
 		val CODEC: StreamCodec<RegistryFriendlyByteBuf, NuclearWinterPayload> = StreamCodec.of(
 			{ buf, p ->
 				buf.writeUtf(p.dimension)
@@ -398,7 +398,7 @@ data class OpenAssemblyScreenPayload(val pos: BlockPos) : CustomPacketPayload {
 
 	companion object {
 		val TYPE: CustomPacketPayload.Type<OpenAssemblyScreenPayload> =
-			CustomPacketPayload.Type(Identifier.fromNamespaceAndPath(RealisticTnt.MOD_ID, "open_assembly_screen"))
+			CustomPacketPayload.Type(ResourceLocation.fromNamespaceAndPath(RealisticTnt.MOD_ID, "open_assembly_screen"))
 
 		val CODEC: StreamCodec<RegistryFriendlyByteBuf, OpenAssemblyScreenPayload> = StreamCodec.of(
 			{ buf, payload -> buf.writeBlockPos(payload.pos) },
@@ -412,7 +412,7 @@ data class OpenTacticalRemotePayload(val offHand: Boolean) : CustomPacketPayload
 
 	companion object {
 		val TYPE: CustomPacketPayload.Type<OpenTacticalRemotePayload> =
-			CustomPacketPayload.Type(Identifier.fromNamespaceAndPath(RealisticTnt.MOD_ID, "open_tactical_remote"))
+			CustomPacketPayload.Type(ResourceLocation.fromNamespaceAndPath(RealisticTnt.MOD_ID, "open_tactical_remote"))
 
 		val CODEC: StreamCodec<RegistryFriendlyByteBuf, OpenTacticalRemotePayload> = StreamCodec.of(
 			{ buf, payload -> buf.writeBoolean(payload.offHand) },
@@ -429,7 +429,7 @@ data class SaveTacticalRemotePayload(
 
 	companion object {
 		val TYPE: CustomPacketPayload.Type<SaveTacticalRemotePayload> =
-			CustomPacketPayload.Type(Identifier.fromNamespaceAndPath(RealisticTnt.MOD_ID, "save_tactical_remote"))
+			CustomPacketPayload.Type(ResourceLocation.fromNamespaceAndPath(RealisticTnt.MOD_ID, "save_tactical_remote"))
 
 		val CODEC: StreamCodec<RegistryFriendlyByteBuf, SaveTacticalRemotePayload> = StreamCodec.of(
 			{ buf, payload ->
@@ -481,7 +481,7 @@ data class FireTacticalStrikePayload(
 
 	companion object {
 		val TYPE: CustomPacketPayload.Type<FireTacticalStrikePayload> =
-			CustomPacketPayload.Type(Identifier.fromNamespaceAndPath(RealisticTnt.MOD_ID, "fire_tactical_strike"))
+			CustomPacketPayload.Type(ResourceLocation.fromNamespaceAndPath(RealisticTnt.MOD_ID, "fire_tactical_strike"))
 
 		val CODEC: StreamCodec<RegistryFriendlyByteBuf, FireTacticalStrikePayload> = StreamCodec.of(
 			{ buf, payload ->
@@ -503,7 +503,7 @@ data class AssembleOrdnancePayload(
 
 	companion object {
 		val TYPE: CustomPacketPayload.Type<AssembleOrdnancePayload> =
-			CustomPacketPayload.Type(Identifier.fromNamespaceAndPath(RealisticTnt.MOD_ID, "assemble_ordnance"))
+			CustomPacketPayload.Type(ResourceLocation.fromNamespaceAndPath(RealisticTnt.MOD_ID, "assemble_ordnance"))
 
 		val CODEC: StreamCodec<RegistryFriendlyByteBuf, AssembleOrdnancePayload> = StreamCodec.of(
 			{ buf, payload ->
@@ -540,7 +540,7 @@ data class CinematicStartPayload(val plan: CinePlan) : CustomPacketPayload {
 
 	companion object {
 		val TYPE: CustomPacketPayload.Type<CinematicStartPayload> =
-			CustomPacketPayload.Type(Identifier.fromNamespaceAndPath(RealisticTnt.MOD_ID, "cinematic_start"))
+			CustomPacketPayload.Type(ResourceLocation.fromNamespaceAndPath(RealisticTnt.MOD_ID, "cinematic_start"))
 
 		val CODEC: StreamCodec<RegistryFriendlyByteBuf, CinematicStartPayload> = StreamCodec.of(
 			{ buf, p ->
@@ -580,7 +580,7 @@ data class CinematicSyncPayload(val sample: SceneSample) : CustomPacketPayload {
 
 	companion object {
 		val TYPE: CustomPacketPayload.Type<CinematicSyncPayload> =
-			CustomPacketPayload.Type(Identifier.fromNamespaceAndPath(RealisticTnt.MOD_ID, "cinematic_sync"))
+			CustomPacketPayload.Type(ResourceLocation.fromNamespaceAndPath(RealisticTnt.MOD_ID, "cinematic_sync"))
 
 		val CODEC: StreamCodec<RegistryFriendlyByteBuf, CinematicSyncPayload> = StreamCodec.of(
 			{ buf, p ->
@@ -624,7 +624,7 @@ class CinematicStopPayload : CustomPacketPayload {
 
 	companion object {
 		val TYPE: CustomPacketPayload.Type<CinematicStopPayload> =
-			CustomPacketPayload.Type(Identifier.fromNamespaceAndPath(RealisticTnt.MOD_ID, "cinematic_stop"))
+			CustomPacketPayload.Type(ResourceLocation.fromNamespaceAndPath(RealisticTnt.MOD_ID, "cinematic_stop"))
 
 		val CODEC: StreamCodec<RegistryFriendlyByteBuf, CinematicStopPayload> = StreamCodec.of(
 			{ _, _ -> },
@@ -639,7 +639,7 @@ data class PreloadTacticalTargetPayload(val dimension: String, val x: Double, va
 
 	companion object {
 		val TYPE: CustomPacketPayload.Type<PreloadTacticalTargetPayload> =
-			CustomPacketPayload.Type(Identifier.fromNamespaceAndPath(RealisticTnt.MOD_ID, "preload_tactical_target"))
+			CustomPacketPayload.Type(ResourceLocation.fromNamespaceAndPath(RealisticTnt.MOD_ID, "preload_tactical_target"))
 
 		val CODEC: StreamCodec<RegistryFriendlyByteBuf, PreloadTacticalTargetPayload> = StreamCodec.of(
 			{ buf, p ->
@@ -658,7 +658,7 @@ class CinematicEndPayload : CustomPacketPayload {
 
 	companion object {
 		val TYPE: CustomPacketPayload.Type<CinematicEndPayload> =
-			CustomPacketPayload.Type(Identifier.fromNamespaceAndPath(RealisticTnt.MOD_ID, "cinematic_end"))
+			CustomPacketPayload.Type(ResourceLocation.fromNamespaceAndPath(RealisticTnt.MOD_ID, "cinematic_end"))
 
 		val CODEC: StreamCodec<RegistryFriendlyByteBuf, CinematicEndPayload> = StreamCodec.of(
 			{ _, _ -> },
@@ -669,26 +669,26 @@ class CinematicEndPayload : CustomPacketPayload {
 
 object ModNetworking {
 	fun init() {
-		PayloadTypeRegistry.clientboundPlay().register(ShockImpactPayload.TYPE, ShockImpactPayload.CODEC)
-		PayloadTypeRegistry.clientboundPlay().register(StrikeLaunchedPayload.TYPE, StrikeLaunchedPayload.CODEC)
-		PayloadTypeRegistry.clientboundPlay().register(BlastSpawnPayload.TYPE, BlastSpawnPayload.CODEC)
-		PayloadTypeRegistry.clientboundPlay().register(BlastTrailsPayload.TYPE, BlastTrailsPayload.CODEC)
-		PayloadTypeRegistry.clientboundPlay().register(BlastPuffPayload.TYPE, BlastPuffPayload.CODEC)
-		PayloadTypeRegistry.clientboundPlay().register(TsunamiSpawnPayload.TYPE, TsunamiSpawnPayload.CODEC)
-		PayloadTypeRegistry.clientboundPlay().register(BlastSyncPayload.TYPE, BlastSyncPayload.CODEC)
-		PayloadTypeRegistry.clientboundPlay().register(TsunamiSyncPayload.TYPE, TsunamiSyncPayload.CODEC)
-		PayloadTypeRegistry.clientboundPlay().register(OpenAssemblyScreenPayload.TYPE, OpenAssemblyScreenPayload.CODEC)
-		PayloadTypeRegistry.clientboundPlay().register(OpenTacticalRemotePayload.TYPE, OpenTacticalRemotePayload.CODEC)
-		PayloadTypeRegistry.clientboundPlay().register(CinematicStartPayload.TYPE, CinematicStartPayload.CODEC)
-		PayloadTypeRegistry.clientboundPlay().register(CinematicSyncPayload.TYPE, CinematicSyncPayload.CODEC)
-		PayloadTypeRegistry.clientboundPlay().register(CinematicStopPayload.TYPE, CinematicStopPayload.CODEC)
-		PayloadTypeRegistry.clientboundPlay().register(NuclearWinterPayload.TYPE, NuclearWinterPayload.CODEC)
-		PayloadTypeRegistry.serverboundPlay().register(CinematicEndPayload.TYPE, CinematicEndPayload.CODEC)
+		PayloadTypeRegistry.playS2C().register(ShockImpactPayload.TYPE, ShockImpactPayload.CODEC)
+		PayloadTypeRegistry.playS2C().register(StrikeLaunchedPayload.TYPE, StrikeLaunchedPayload.CODEC)
+		PayloadTypeRegistry.playS2C().register(BlastSpawnPayload.TYPE, BlastSpawnPayload.CODEC)
+		PayloadTypeRegistry.playS2C().register(BlastTrailsPayload.TYPE, BlastTrailsPayload.CODEC)
+		PayloadTypeRegistry.playS2C().register(BlastPuffPayload.TYPE, BlastPuffPayload.CODEC)
+		PayloadTypeRegistry.playS2C().register(TsunamiSpawnPayload.TYPE, TsunamiSpawnPayload.CODEC)
+		PayloadTypeRegistry.playS2C().register(BlastSyncPayload.TYPE, BlastSyncPayload.CODEC)
+		PayloadTypeRegistry.playS2C().register(TsunamiSyncPayload.TYPE, TsunamiSyncPayload.CODEC)
+		PayloadTypeRegistry.playS2C().register(OpenAssemblyScreenPayload.TYPE, OpenAssemblyScreenPayload.CODEC)
+		PayloadTypeRegistry.playS2C().register(OpenTacticalRemotePayload.TYPE, OpenTacticalRemotePayload.CODEC)
+		PayloadTypeRegistry.playS2C().register(CinematicStartPayload.TYPE, CinematicStartPayload.CODEC)
+		PayloadTypeRegistry.playS2C().register(CinematicSyncPayload.TYPE, CinematicSyncPayload.CODEC)
+		PayloadTypeRegistry.playS2C().register(CinematicStopPayload.TYPE, CinematicStopPayload.CODEC)
+		PayloadTypeRegistry.playS2C().register(NuclearWinterPayload.TYPE, NuclearWinterPayload.CODEC)
+		PayloadTypeRegistry.playC2S().register(CinematicEndPayload.TYPE, CinematicEndPayload.CODEC)
 
-		PayloadTypeRegistry.serverboundPlay().register(SaveTacticalRemotePayload.TYPE, SaveTacticalRemotePayload.CODEC)
-		PayloadTypeRegistry.serverboundPlay().register(FireTacticalStrikePayload.TYPE, FireTacticalStrikePayload.CODEC)
-		PayloadTypeRegistry.serverboundPlay().register(PreloadTacticalTargetPayload.TYPE, PreloadTacticalTargetPayload.CODEC)
-		PayloadTypeRegistry.serverboundPlay().register(AssembleOrdnancePayload.TYPE, AssembleOrdnancePayload.CODEC)
+		PayloadTypeRegistry.playC2S().register(SaveTacticalRemotePayload.TYPE, SaveTacticalRemotePayload.CODEC)
+		PayloadTypeRegistry.playC2S().register(FireTacticalStrikePayload.TYPE, FireTacticalStrikePayload.CODEC)
+		PayloadTypeRegistry.playC2S().register(PreloadTacticalTargetPayload.TYPE, PreloadTacticalTargetPayload.CODEC)
+		PayloadTypeRegistry.playC2S().register(AssembleOrdnancePayload.TYPE, AssembleOrdnancePayload.CODEC)
 
 		ServerPlayNetworking.registerGlobalReceiver(SaveTacticalRemotePayload.TYPE) { payload, context ->
 			context.server().execute {
@@ -704,7 +704,7 @@ object ModNetworking {
 			context.server().execute {
 				val player = context.player()
 				// Per player: the target travels with the request and is checked against this player's level.
-				if (payload.dimension != WorldOps.dimensionId(player.level())) return@execute
+				if (payload.dimension != WorldOps.dimensionId(player.serverLevel())) return@execute
 				if (!StrikeTargeting.coordsValid(payload.x, payload.z)) return@execute
 				val stack = resolveRemoteStack(player, payload.offHand) ?: return@execute
 				TacticalRemoteItem.fireStrike(player, stack, payload.x, payload.z)
@@ -714,7 +714,7 @@ object ModNetworking {
 		ServerPlayNetworking.registerGlobalReceiver(PreloadTacticalTargetPayload.TYPE) { payload, context ->
 			context.server().execute {
 				val player = context.player()
-				val level = player.level()
+				val level = player.serverLevel()
 				if (payload.dimension != WorldOps.dimensionId(level)) return@execute
 				if (!StrikeTargeting.coordsValid(payload.x, payload.z) || !level.worldBorder.isWithinBounds(payload.x, payload.z)) return@execute
 				resolveRemoteStack(player, false) ?: return@execute
@@ -752,7 +752,7 @@ object ModNetworking {
 	}
 
 	private fun handleAssembleOrdnance(player: ServerPlayer, payload: AssembleOrdnancePayload) {
-		val level = player.level()
+		val level = player.serverLevel()
 		val pos = payload.tablePos
 		if (!level.isInWorldBounds(pos)) return
 		if (player.distanceToSqr(pos.x + 0.5, pos.y + 0.5, pos.z + 0.5) > 64.0) return
@@ -780,9 +780,10 @@ object ModNetworking {
 					}
 				}
 				if (available < needed) {
-					player.sendOverlayMessage(
+					player.displayClientMessage(
 						Component.literal("Missing ingredients for assembly")
-							.withStyle { it.withColor(0xFF5555) }
+							.withStyle { it.withColor(0xFF5555) },
+						true,
 					)
 					return
 				}
@@ -811,16 +812,17 @@ object ModNetworking {
 		inv.setChanged()
 		player.inventoryMenu.broadcastChanges()
 		level.playSound(null, pos, SoundEvents.ANVIL_USE, SoundSource.BLOCKS, 0.8f, 1.1f)
-		player.sendOverlayMessage(
+		player.displayClientMessage(
 			Component.literal("Assembled $craftedName")
-				.withStyle { it.withColor(0x55FF55) }
+				.withStyle { it.withColor(0x55FF55) },
+			true,
 		)
 	}
 
 	private fun resolveRegisteredItem(itemId: String): Item? {
-		val id = Identifier.tryParse(itemId) ?: return null
+		val id = ResourceLocation.tryParse(itemId) ?: return null
 		if (!BuiltInRegistries.ITEM.containsKey(id)) return null
-		return BuiltInRegistries.ITEM.getValue(id)
+		return BuiltInRegistries.ITEM.get(id)
 	}
 
 	fun sendToNearby(level: ServerLevel, x: Double, y: Double, z: Double, maxDist: Double, payload: CustomPacketPayload) {

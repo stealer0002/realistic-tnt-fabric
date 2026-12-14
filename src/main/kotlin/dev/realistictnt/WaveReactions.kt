@@ -6,13 +6,12 @@ import dev.realistictnt.core.Int3
 import dev.realistictnt.mixin.ServerLevelEntityManagerAccessor
 import net.minecraft.server.level.ServerLevel
 import net.minecraft.util.AbortableIterationConsumer
-import net.minecraft.util.Continuation
+import net.minecraft.util.AbortableIterationConsumer.Continuation
 import net.minecraft.world.entity.Entity
 import net.minecraft.world.entity.boss.enderdragon.EndCrystal
 import net.minecraft.world.entity.item.PrimedTnt
 import net.minecraft.world.entity.monster.Creeper
 import net.minecraft.world.level.chunk.LevelChunk
-import net.minecraft.world.level.gamerules.GameRules
 import net.minecraft.world.level.entity.EntityTypeTest
 import net.minecraft.world.level.entity.LevelEntityGetter
 import net.minecraft.world.level.ChunkPos
@@ -72,55 +71,51 @@ object WaveReactions {
 		var entityReactions = 0
 		val seenEntities = reactedEntities.getOrPut(blast.id) { HashSet() }
 
-		if (!level.gameRules.get(GameRules.TNT_EXPLODES)) {
-			sweep.blockSection = sweep.sections.size
-		} else {
-			blockScan@ while (sweep.blockSection < sweep.sections.size &&
-				paletteChecks < SECTION_PALETTE_CHECKS_PER_TICK &&
-				blockChecks < BLOCK_STATE_CHECKS_PER_TICK && blocksLit < TNT_BLOCKS_PER_TICK &&
-				System.nanoTime() < deadlineNs) {
-				val target = sweep.sections[sweep.blockSection]
-				val chunk = loadedChunk(level, sweep, target)
-				if (chunk == null) {
-					nextBlockSection(sweep)
-					continue
-				}
-				val section = section(chunk, target) ?: run {
-					nextBlockSection(sweep)
-					continue
-				}
-				if (!sweep.blockPaletteChecked) {
-					paletteChecks++
-					sweep.blockPaletteChecked = true
-					if (!section.getStates().maybeHas(::isTnt)) {
-						nextBlockSection(sweep)
-						continue
-					}
-				}
-				while (sweep.blockIndex < 4096 && blockChecks < BLOCK_STATE_CHECKS_PER_TICK && blocksLit < TNT_BLOCKS_PER_TICK) {
-					val index = sweep.blockIndex++
-					blockChecks++
-					val localX = index and 15
-					val localZ = (index shr 4) and 15
-					val localY = (index shr 8) and 15
-					val x = target.chunkX * 16 + localX
-					val y = target.sectionY * 16 + localY
-					val z = target.chunkZ * 16 + localZ
-					val dx = x + 0.5 - blast.center[0]
-					val dy = y + 0.5 - blast.center[1]
-					val dz = z + 0.5 - blast.center[2]
-					if (!crossed(sweep.from, sweep.to, sqrt(dx * dx + dy * dy + dz * dz))) continue
-					val state = section.getBlockState(localX, localY, localZ)
-					val worth = tntWorth(state) ?: continue
-					val fuse = TNT_FUSE_TICKS + (BlastMath.mix(Int3(x, y, z), blast.id.toULong()) % 8uL).toInt()
-					val primed = FuseController.withFixedFuseSuppress {
-						WorldOps.lightValuedBlock(level, Int3(x, y, z), state, worth, fuse, true)
-					}
-					if (primed != null) blocksLit++
-				}
-				if (sweep.blockIndex >= 4096) nextBlockSection(sweep)
-				else break@blockScan
+		blockScan@ while (sweep.blockSection < sweep.sections.size &&
+			paletteChecks < SECTION_PALETTE_CHECKS_PER_TICK &&
+			blockChecks < BLOCK_STATE_CHECKS_PER_TICK && blocksLit < TNT_BLOCKS_PER_TICK &&
+			System.nanoTime() < deadlineNs) {
+			val target = sweep.sections[sweep.blockSection]
+			val chunk = loadedChunk(level, sweep, target)
+			if (chunk == null) {
+				nextBlockSection(sweep)
+				continue
 			}
+			val section = section(chunk, target) ?: run {
+				nextBlockSection(sweep)
+				continue
+			}
+			if (!sweep.blockPaletteChecked) {
+				paletteChecks++
+				sweep.blockPaletteChecked = true
+				if (!section.getStates().maybeHas(::isTnt)) {
+					nextBlockSection(sweep)
+					continue
+				}
+			}
+			while (sweep.blockIndex < 4096 && blockChecks < BLOCK_STATE_CHECKS_PER_TICK && blocksLit < TNT_BLOCKS_PER_TICK) {
+				val index = sweep.blockIndex++
+				blockChecks++
+				val localX = index and 15
+				val localZ = (index shr 4) and 15
+				val localY = (index shr 8) and 15
+				val x = target.chunkX * 16 + localX
+				val y = target.sectionY * 16 + localY
+				val z = target.chunkZ * 16 + localZ
+				val dx = x + 0.5 - blast.center[0]
+				val dy = y + 0.5 - blast.center[1]
+				val dz = z + 0.5 - blast.center[2]
+				if (!crossed(sweep.from, sweep.to, sqrt(dx * dx + dy * dy + dz * dz))) continue
+				val state = section.getBlockState(localX, localY, localZ)
+				val worth = tntWorth(state) ?: continue
+				val fuse = TNT_FUSE_TICKS + (BlastMath.mix(Int3(x, y, z), blast.id.toULong()) % 8uL).toInt()
+				val primed = FuseController.withFixedFuseSuppress {
+					WorldOps.lightValuedBlock(level, Int3(x, y, z), state, worth, fuse, true)
+				}
+				if (primed != null) blocksLit++
+			}
+			if (sweep.blockIndex >= 4096) nextBlockSection(sweep)
+			else break@blockScan
 		}
 
 		val entityGetter = (level as ServerLevelEntityManagerAccessor).getRealisticTntEntityManager().getEntityGetter()
@@ -147,7 +142,7 @@ object WaveReactions {
 			}
 			if (entityChecks < ENTITY_CHECKS_PER_TICK && entityReactions < ENTITY_REACTIONS_PER_TICK) {
 				val crystalQuery = querySection(entityGetter, EndCrystal::class.java, box, target, sweep, blast, followedTnt, seenEntities,
-					entityChecks, entityReactions) { it.hurtServer(level, level.damageSources().explosion(null, null), 1.0f) }
+					entityChecks, entityReactions) { it.hurt(level.damageSources().explosion(null, null), 1.0f) }
 				entityChecks += crystalQuery.checks
 				entityReactions += crystalQuery.reactions
 			}
@@ -202,7 +197,7 @@ object WaveReactions {
 	}
 
 	private fun loadedChunk(level: ServerLevel, sweep: Sweep, target: SectionTarget): LevelChunk? {
-		val key = ChunkPos.pack(target.chunkX, target.chunkZ)
+		val key = ChunkPos.asLong(target.chunkX, target.chunkZ)
 		if (sweep.chunks.containsKey(key)) return sweep.chunks[key]
 		val chunk = level.chunkSource.getChunkNow(target.chunkX, target.chunkZ)
 		sweep.chunks[key] = chunk
@@ -210,7 +205,7 @@ object WaveReactions {
 	}
 
 	private fun section(chunk: LevelChunk, target: SectionTarget) =
-		chunk.sections.getOrNull(target.sectionY - chunk.minSectionY)
+		chunk.sections.getOrNull(target.sectionY - chunk.minSection)
 
 	private fun nextBlockSection(sweep: Sweep) {
 		sweep.blockSection++
@@ -225,8 +220,8 @@ object WaveReactions {
 		val maxChunkX = floor((center[0] + to) / 16.0).toInt()
 		val minChunkZ = floor((center[2] - to) / 16.0).toInt()
 		val maxChunkZ = floor((center[2] + to) / 16.0).toInt()
-		val minSectionY = max(level.minY shr 4, floor((center[1] - to) / 16.0).toInt())
-		val maxSectionY = min((level.maxY - 1) shr 4, floor((center[1] + to) / 16.0).toInt())
+		val minSectionY = max(level.minBuildHeight shr 4, floor((center[1] - to) / 16.0).toInt())
+		val maxSectionY = min((level.maxBuildHeight - 1) shr 4, floor((center[1] + to) / 16.0).toInt())
 		for (chunkX in minChunkX..maxChunkX) for (chunkZ in minChunkZ..maxChunkZ) for (sectionY in minSectionY..maxSectionY) {
 			val x0 = chunkX * 16.0
 			val z0 = chunkZ * 16.0

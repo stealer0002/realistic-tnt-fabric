@@ -147,12 +147,12 @@ object BlastEngine {
 		var cachedChunkKey = Long.MIN_VALUE
 		var cachedChunk: LevelChunk? = null
 		val fastBlockName: (Int3) -> String = { p ->
-			val ck = net.minecraft.world.level.ChunkPos.pack(p.x shr 4, p.z shr 4)
+			val ck = net.minecraft.world.level.ChunkPos.asLong(p.x shr 4, p.z shr 4)
 			val ch = if (ck == cachedChunkKey) cachedChunk else {
 				cachedChunkKey = ck
 				chunkSource.getChunkNow(p.x shr 4, p.z shr 4).also { cachedChunk = it }
 			}
-			if (ch == null || p.y !in level.minY..level.maxY) ""
+			if (ch == null || p.y !in level.minBuildHeight until level.maxBuildHeight) ""
 			else WorldOps.blockName(ch.getBlockState(mPos.set(p.x, p.y, p.z)))
 		}
 

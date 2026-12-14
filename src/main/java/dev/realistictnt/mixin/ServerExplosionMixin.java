@@ -2,14 +2,19 @@ package dev.realistictnt.mixin;
 
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
+import com.llamalad7.mixinextras.sugar.Local;
 import dev.realistictnt.BlastEngine;
 import dev.realistictnt.FuseController;
 import dev.realistictnt.core.BlastPerfProfiler;
+import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.player.Player;
-import net.minecraft.world.level.ServerExplosion;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.Explosion;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.Vec3;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
@@ -18,20 +23,30 @@ import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
-import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
-import java.util.List;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Collections;
 import java.util.Map;
+import java.util.function.BiConsumer;
 
-@Mixin(ServerExplosion.class)
+@Mixin(Explosion.class)
 public abstract class ServerExplosionMixin {
 	@Shadow
 	@Final
-	private ServerLevel level;
+	private Level level;
 
 	@Shadow
 	@Final
-	private Vec3 center;
+	private double x;
+
+	@Shadow
+	@Final
+	private double y;
+
+	@Shadow
+	@Final
+	private double z;
 
 	@Shadow
 	@Final
@@ -40,6 +55,13 @@ public abstract class ServerExplosionMixin {
 	@Shadow
 	@Final
 	private float radius;
+
+	@Shadow
+	@Final
+	private ObjectArrayList<BlockPos> toBlow;
+
+	@Unique
+	private Vec3 realisticTnt$center = Vec3.ZERO;
 
 	@Unique
 	private float realisticTnt$pendingYield = 1.0f;
@@ -57,114 +79,184 @@ public abstract class ServerExplosionMixin {
 	private boolean realisticTnt$inExplode = false;
 
 	@Unique
-	private long realisticTnt$hurtStartNs = 0L;
+	private boolean realisticTnt$detonateHandled = false;
 
-	@Inject(method = "explode()I", at = @At("HEAD"))
-	private void realisticTnt$onExplodeHead(CallbackInfoReturnable<Integer> cir) {
+	@Inject(method = "explode()V", at = @At("HEAD"))
+	private void realisticTnt$onExplodeHead(CallbackInfo ci) {
+		if (!(this.level instanceof ServerLevel sl)) {
+			return;
+		}
+		this.realisticTnt$center = new Vec3(this.x, this.y, this.z);
 		this.realisticTnt$inExplode = true;
+		this.realisticTnt$detonateHandled = false;
 		this.realisticTnt$explodeStartNs = BlastPerfProfiler.beginAuto();
-		float yieldTnt = BlastEngine.INSTANCE.onExplosionStart(this.level, this.source, this.center, this.radius);
+		float yieldTnt = BlastEngine.INSTANCE.onExplosionStart(sl, this.source, this.realisticTnt$center, this.radius);
 		this.realisticTnt$pendingYield = yieldTnt;
 		this.realisticTnt$pendingBig = BlastEngine.INSTANCE.isBigYield(yieldTnt);
 		this.realisticTnt$pendingDeferVanilla = BlastEngine.INSTANCE.shouldDeferVanillaHit(this.source, yieldTnt);
 	}
 
-	@Inject(method = "explode()I", at = @At("RETURN"))
-	private void realisticTnt$onExplodeReturn(CallbackInfoReturnable<Integer> cir) {
-		this.realisticTnt$inExplode = false;
-		BlastPerfProfiler.endAuto(BlastPerfProfiler.Stage.DETONATE, this.realisticTnt$explodeStartNs);
-	}
-
-	@WrapOperation(
-		method = "explode()I",
+	/**
+	 * For big blasts (where vanilla raycast is skipped and vanilla entity hit is deferred to our shockwave),
+	 * short-circuit right after GameEvent.EXPLODE so vanilla never runs its 16x16x16 raycast or tick-0 damage.
+	 */
+	@Inject(
+		method = "explode()V",
 		at = @At(
 			value = "INVOKE",
-			target = "Lnet/minecraft/world/level/ServerExplosion;calculateExplodedPositions()Ljava/util/List;"
-		)
+			target = "Lcom/google/common/collect/Sets;newHashSet()Ljava/util/HashSet;"
+		),
+		cancellable = true
 	)
-	private List<BlockPos> realisticTnt$onExplosionDetonate(ServerExplosion self, Operation<List<BlockPos>> original) {
-		List<BlockPos> positions = this.realisticTnt$pendingBig
-			? java.util.Collections.emptyList()
-			: original.call(self);
+	private void realisticTnt$fastPathBigBlast(CallbackInfo ci) {
+		if (!(this.level instanceof ServerLevel sl)) {
+			return;
+		}
+		if (!this.realisticTnt$pendingBig || !this.realisticTnt$pendingDeferVanilla) {
+			return;
+		}
+		this.realisticTnt$detonateHandled = true;
 		BlastEngine.DetonateOutcome outcome = BlastEngine.INSTANCE.onExplosionDetonate(
-			this.level,
+			sl,
 			this.source,
-			this.center,
+			this.realisticTnt$center,
 			this.realisticTnt$pendingYield,
-			positions
+			Collections.emptyList()
 		);
 		this.realisticTnt$pendingYield = outcome.getYieldTnt();
 		this.realisticTnt$pendingBig = outcome.getBig();
 		this.realisticTnt$pendingDeferVanilla = outcome.getDeferVanillaHit();
-		return outcome.getBlocks();
+		this.toBlow.addAll(outcome.getBlocks());
+		if (this.realisticTnt$pendingDeferVanilla) {
+			ci.cancel();
+		}
+	}
+
+	@WrapOperation(
+		method = "explode()V",
+		at = @At(
+			value = "INVOKE",
+			target = "Lit/unimi/dsi/fastutil/objects/ObjectArrayList;addAll(Ljava/util/Collection;)Z"
+		)
+	)
+	private boolean realisticTnt$onExplosionDetonate(
+		ObjectArrayList<BlockPos> list,
+		Collection<? extends BlockPos> blocks,
+		Operation<Boolean> original
+	) {
+		if (!(this.level instanceof ServerLevel sl) || this.realisticTnt$detonateHandled) {
+			return original.call(list, blocks);
+		}
+		this.realisticTnt$detonateHandled = true;
+		BlastEngine.DetonateOutcome outcome = BlastEngine.INSTANCE.onExplosionDetonate(
+			sl,
+			this.source,
+			this.realisticTnt$center,
+			this.realisticTnt$pendingYield,
+			this.realisticTnt$pendingBig ? Collections.emptyList() : new ArrayList<>(blocks)
+		);
+		this.realisticTnt$pendingYield = outcome.getYieldTnt();
+		this.realisticTnt$pendingBig = outcome.getBig();
+		this.realisticTnt$pendingDeferVanilla = outcome.getDeferVanillaHit();
+		return original.call(list, outcome.getBlocks());
 	}
 
 	/**
-	 * Vanilla hurtEntities reaches 2 * radius. Big blasts cancel that tick-0 damage (they hurt through
-	 * their own shockwave), so BlastEngine.allowDamage must know how far this explosion reaches,
-	 * otherwise e.g. /tnt 1000 (radius 40) still hits everything from 10 to 80 blocks twice.
+	 * Vanilla entity hurt/knockback runs in the second half of Explosion.explode(), reaching 2 * radius.
+	 * Big blasts and PrimedTnt cancel that tick-0 damage (they hurt through our shockwave); non-deferred
+	 * blasts record vanillaReach so BlastEngine.allowDamage knows the exact reach.
 	 */
-	@Inject(method = "hurtEntities()V", at = @At("HEAD"), cancellable = true)
-	private void realisticTnt$hurtEntitiesHead(CallbackInfo ci) {
+	@Inject(
+		method = "explode()V",
+		at = @At(
+			value = "INVOKE",
+			target = "Lit/unimi/dsi/fastutil/objects/ObjectArrayList;addAll(Ljava/util/Collection;)Z",
+			shift = At.Shift.AFTER
+		),
+		cancellable = true
+	)
+	private void realisticTnt$beforeHurtEntities(CallbackInfo ci) {
+		if (!(this.level instanceof ServerLevel)) {
+			return;
+		}
 		if (this.realisticTnt$pendingDeferVanilla) {
 			ci.cancel();
 			return;
 		}
-		if (!this.realisticTnt$inExplode) {
-			this.realisticTnt$hurtStartNs = BlastPerfProfiler.beginAuto();
-		}
 		BlastEngine.INSTANCE.getVanillaReach().set((double) (this.radius * 2.0f));
 	}
 
-	@Inject(method = "hurtEntities()V", at = @At("RETURN"))
-	private void realisticTnt$hurtEntitiesReturn(CallbackInfo ci) {
-		BlastEngine.INSTANCE.getVanillaReach().set(0.0);
+	@Inject(method = "explode()V", at = @At("RETURN"))
+	private void realisticTnt$onExplodeReturn(CallbackInfo ci) {
 		if (!this.realisticTnt$inExplode) {
-			BlastPerfProfiler.endAuto(BlastPerfProfiler.Stage.DETONATE, this.realisticTnt$hurtStartNs);
+			return;
 		}
+		BlastEngine.INSTANCE.getVanillaReach().set(0.0);
+		this.realisticTnt$inExplode = false;
+		BlastPerfProfiler.endAuto(BlastPerfProfiler.Stage.DETONATE, this.realisticTnt$explodeStartNs);
 	}
 
 	/**
-	 * TNT chain-lit by this explosion (TntBlock/ValuedTntBlock.wasExploded) keeps vanilla's short random
-	 * fuse and is not followed as a burning mass (Rust: tnt_primed is not raised for TNT set off by a blast).
+	 * TNT chain-lit by this explosion (TntBlock/ValuedTntBlock.wasExploded via BlockState.onExplosionHit)
+	 * keeps vanilla's short random fuse and is not followed as a burning mass.
 	 */
 	@WrapOperation(
-		method = "explode()I",
+		method = "finalizeExplosion(Z)V",
 		at = @At(
 			value = "INVOKE",
-			target = "Lnet/minecraft/world/level/ServerExplosion;interactWithBlocks(Ljava/util/List;)V"
+			target = "Lnet/minecraft/world/level/block/state/BlockState;onExplosionHit(Lnet/minecraft/world/level/Level;Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/level/Explosion;Ljava/util/function/BiConsumer;)V"
 		)
 	)
-	private void realisticTnt$noFollowChainLit(ServerExplosion self, List<BlockPos> blocks, Operation<Void> original) {
+	private void realisticTnt$noFollowChainLit(
+		BlockState state,
+		Level level,
+		BlockPos pos,
+		Explosion explosion,
+		BiConsumer<ItemStack, BlockPos> dropConsumer,
+		Operation<Void> original
+	) {
+		if (!(this.level instanceof ServerLevel)) {
+			original.call(state, level, pos, explosion, dropConsumer);
+			return;
+		}
 		FuseController.INSTANCE.withFixedFuseSuppress(() -> {
-			original.call(self, blocks);
+			original.call(state, level, pos, explosion, dropConsumer);
 			return kotlin.Unit.INSTANCE;
 		});
 	}
 
 	@WrapOperation(
-		method = "hurtEntities()V",
+		method = "explode()V",
 		at = @At(
 			value = "INVOKE",
-			target = "Lnet/minecraft/world/entity/Entity;pushFromExplosion(Lnet/minecraft/world/phys/Vec3;)V"
+			target = "Lnet/minecraft/world/phys/Vec3;add(Lnet/minecraft/world/phys/Vec3;)Lnet/minecraft/world/phys/Vec3;"
 		)
 	)
-	private void realisticTnt$wrapPushFromExplosion(Entity entity, Vec3 vec, Operation<Void> original) {
+	private Vec3 realisticTnt$wrapPushFromExplosion(
+		Vec3 currentVel,
+		Vec3 delta,
+		Operation<Vec3> original,
+		@Local(ordinal = 0) Entity entity
+	) {
+		if (!(this.level instanceof ServerLevel sl)) {
+			return original.call(currentVel, delta);
+		}
 		Vec3 scaled = BlastEngine.INSTANCE.scaleKnockback(
-			this.level,
-			this.center,
+			sl,
+			this.realisticTnt$center,
 			entity,
-			vec,
+			delta,
 			this.realisticTnt$pendingYield,
 			this.realisticTnt$pendingDeferVanilla
 		);
-		if (!scaled.equals(Vec3.ZERO)) {
-			original.call(entity, scaled);
+		if (scaled.equals(Vec3.ZERO)) {
+			return currentVel;
 		}
+		return original.call(currentVel, scaled);
 	}
 
 	@WrapOperation(
-		method = "hurtEntities()V",
+		method = "explode()V",
 		at = @At(
 			value = "INVOKE",
 			target = "Ljava/util/Map;put(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;"
@@ -176,10 +268,10 @@ public abstract class ServerExplosionMixin {
 		Object value,
 		Operation<Object> original
 	) {
-		if (key instanceof Player player && value instanceof Vec3 vec) {
+		if (this.level instanceof ServerLevel sl && key instanceof Player player && value instanceof Vec3 vec) {
 			Vec3 scaled = BlastEngine.INSTANCE.scaleKnockback(
-				this.level,
-				this.center,
+				sl,
+				this.realisticTnt$center,
 				player,
 				vec,
 				this.realisticTnt$pendingYield,

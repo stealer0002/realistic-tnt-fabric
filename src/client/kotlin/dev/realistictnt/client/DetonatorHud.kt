@@ -4,11 +4,10 @@ import dev.realistictnt.DetonatorItem
 import dev.realistictnt.RealisticTnt
 import dev.realistictnt.core.BlastMath
 import dev.realistictnt.core.DetonatorGpsMath
-import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElement
 import net.minecraft.client.DeltaTracker
 import net.minecraft.client.Minecraft
-import net.minecraft.client.gui.GuiGraphicsExtractor
-import net.minecraft.resources.Identifier
+import net.minecraft.client.gui.GuiGraphics
+import net.minecraft.resources.ResourceLocation
 import kotlin.math.ceil
 import kotlin.math.max
 
@@ -16,13 +15,13 @@ import kotlin.math.max
  * Tactical bottom-right HUD pill rendered when holding a linked remote detonator, matching the
  * antenna LED's real-time lethality calculation and showing distance, estimated damage, and retreat meters.
  */
-object DetonatorHud : HudElement {
+object DetonatorHud {
 	// Client-side estimate: no server blast size is sent for a linked detonator, so the lethality numbers use
 	// this client's own BlastConfig. If the server's config differs, the HUD can disagree with the real blast.
 
-	val ID: Identifier = Identifier.fromNamespaceAndPath(RealisticTnt.MOD_ID, "detonator_hud")
+	val ID: ResourceLocation = ResourceLocation.fromNamespaceAndPath(RealisticTnt.MOD_ID, "detonator_hud")
 
-	override fun extractRenderState(gui: GuiGraphicsExtractor, deltaTracker: DeltaTracker) {
+	fun render(gui: GuiGraphics, deltaTracker: DeltaTracker) {
 		if (CinematicClient.isActive()) return
 		val client = Minecraft.getInstance()
 		val level = client.level ?: return

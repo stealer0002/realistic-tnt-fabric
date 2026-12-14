@@ -6,13 +6,13 @@ import dev.realistictnt.client.UiPalette
 import net.minecraft.client.gui.Font
 import net.minecraft.client.multiplayer.ClientLevel
 import net.minecraft.client.Minecraft
-import net.minecraft.client.renderer.SubmitNodeCollector
-import net.minecraft.client.renderer.rendertype.RenderTypes
+import net.minecraft.client.renderer.LightTexture
+import net.minecraft.client.renderer.MultiBufferSource
+import net.minecraft.client.renderer.RenderType
 import net.minecraft.client.renderer.texture.OverlayTexture
-import net.minecraft.resources.Identifier
+import net.minecraft.resources.ResourceLocation
 import net.minecraft.client.resources.sounds.SimpleSoundInstance
 import net.minecraft.sounds.SoundEvents
-import net.minecraft.util.LightCoordsUtil
 
 import net.minecraft.world.phys.Vec3
 import org.joml.Matrix4f
@@ -134,6 +134,9 @@ abstract class HoloPanel(open val title: String, val origin: Vec3, facing: Vec3)
 	/** Called once per client tick while the panel is open, after [tick] has advanced. */
 	open fun onTick() {}
 
+	/** Called on the client tick thread (outside world rendering) to upload any pending GPU textures. */
+	open fun prepareRender() {}
+
 	/**
 	 * Called once per client tick after clicks are handled, with the crosshair hit on the panel (null when
 	 * off it) and whether the left mouse button is held. Lets a panel follow a drag.
@@ -215,16 +218,16 @@ abstract class HoloPanel(open val title: String, val origin: Vec3, facing: Vec3)
 }
 
 /**
- * Immediate-mode drawing helper for a panel. All primitives are submitted through the level's
- * [SubmitNodeCollector], using the same text-background and text pipelines as vanilla world text,
- * so they are depth-tested and full-bright. Layers are separated by a small push toward the viewer.
- * [alpha] (0..1) fades everything drawn through this helper, used by the open animation.
+ * Immediate-mode drawing helper for a panel. All primitives are submitted through a dedicated
+ * [MultiBufferSource] using depth-tested, full-bright entity/text render types. Layers are
+ * separated by a small push toward the viewer. [alpha] (0..1) fades everything drawn through
+ * this helper, used by the open animation.
  */
 class HoloUi(
 	private val panel: HoloPanel,
 	private val font: Font,
 	private val pose: PoseStack,
-	private val submit: SubmitNodeCollector,
+	private val buffers: MultiBufferSource,
 	private val alpha: Float = 1f,
 ) {
 	enum class Align { LEFT, CENTER, RIGHT }
@@ -244,16 +247,16 @@ class HoloUi(
 		pose.translate(0f, 0f, z)
 		// A translucent entity quad, not vanilla's text background: Iris shaderpacks draw the text background
 		// before their sky/deferred passes without depth, so it vanished wherever sky was behind the panel.
-		submit.submitCustomGeometry(pose, RenderTypes.entityTranslucent(WHITE)) { p, vc ->
-			val x0 = x.toFloat()
-			val y0 = y.toFloat()
-			val x1 = (x + w).toFloat()
-			val y1 = (y + h).toFloat()
-			imageVertex(vc, p, x0, y0, 0f, 0f, c)
-			imageVertex(vc, p, x0, y1, 0f, 1f, c)
-			imageVertex(vc, p, x1, y1, 1f, 1f, c)
-			imageVertex(vc, p, x1, y0, 1f, 0f, c)
-		}
+		val p = pose.last()
+		val vc = buffers.getBuffer(RenderType.entityTranslucent(WHITE))
+		val x0 = x.toFloat()
+		val y0 = y.toFloat()
+		val x1 = (x + w).toFloat()
+		val y1 = (y + h).toFloat()
+		imageVertex(vc, p, x0, y0, 0f, 0f, c)
+		imageVertex(vc, p, x0, y1, 0f, 1f, c)
+		imageVertex(vc, p, x1, y1, 1f, 1f, c)
+		imageVertex(vc, p, x1, y0, 1f, 0f, c)
 		pose.popPose()
 	}
 
@@ -279,17 +282,17 @@ class HoloUi(
 	private fun drawText(x: Int, y: Int, s: String, color: Int) {
 		pose.pushPose()
 		pose.translate(0f, 0f, Z_TEXT)
-		submit.submitText(
-			pose,
+		font.drawInBatch(
+			net.minecraft.network.chat.Component.literal(s).visualOrderText,
 			x.toFloat(),
 			y.toFloat(),
-			net.minecraft.network.chat.Component.literal(s).visualOrderText,
-			true,
-			Font.DisplayMode.NORMAL,
-			LightCoordsUtil.FULL_BRIGHT,
 			tint(color),
+			true,
+			pose.last().pose(),
+			buffers,
+			Font.DisplayMode.NORMAL,
 			0,
-			0,
+			LightTexture.FULL_BRIGHT,
 		)
 		pose.popPose()
 	}
@@ -370,20 +373,20 @@ class HoloUi(
 	 * A full-bright textured quad covering (x, y, w, h) in panel pixels. [texture] is a full path such
 	 * as textures/gui/moab_thumb.png. Drawn through a cutout entity render type, so it is depth-tested.
 	 */
-	fun image(x: Int, y: Int, w: Int, h: Int, texture: Identifier) {
+	fun image(x: Int, y: Int, w: Int, h: Int, texture: ResourceLocation) {
 		val color = tint(0xFFFFFFFF.toInt())
 		pose.pushPose()
 		pose.translate(0f, 0f, Z_HOVER)
-		submit.submitCustomGeometry(pose, RenderTypes.entityCutout(texture)) { p, vc ->
-			val x0 = x.toFloat()
-			val y0 = y.toFloat()
-			val x1 = (x + w).toFloat()
-			val y1 = (y + h).toFloat()
-			imageVertex(vc, p, x0, y0, 0f, 0f, color)
-			imageVertex(vc, p, x0, y1, 0f, 1f, color)
-			imageVertex(vc, p, x1, y1, 1f, 1f, color)
-			imageVertex(vc, p, x1, y0, 1f, 0f, color)
-		}
+		val p = pose.last()
+		val vc = buffers.getBuffer(RenderType.entityCutout(texture))
+		val x0 = x.toFloat()
+		val y0 = y.toFloat()
+		val x1 = (x + w).toFloat()
+		val y1 = (y + h).toFloat()
+		imageVertex(vc, p, x0, y0, 0f, 0f, color)
+		imageVertex(vc, p, x0, y1, 0f, 1f, color)
+		imageVertex(vc, p, x1, y1, 1f, 1f, color)
+		imageVertex(vc, p, x1, y0, 1f, 0f, color)
 		pose.popPose()
 	}
 
@@ -392,7 +395,7 @@ class HoloUi(
 			.setColor(color)
 			.setUv(u, v)
 			.setOverlay(OverlayTexture.NO_OVERLAY)
-			.setLight(LightCoordsUtil.FULL_BRIGHT)
+			.setLight(LightTexture.FULL_BRIGHT)
 			.setNormal(p, 0f, 0f, 1f)
 	}
 
@@ -404,7 +407,7 @@ class HoloUi(
 	}
 
 	companion object {
-		private val WHITE: Identifier = Identifier.fromNamespaceAndPath("realistic_tnt", "textures/misc/holo_white.png")
+		private val WHITE: ResourceLocation = ResourceLocation.fromNamespaceAndPath("realistic_tnt", "textures/misc/holo_white.png")
 		const val Z_ROW = 0.1f
 		const val Z_FILL = 0.2f
 		const val Z_HOVER = 0.3f

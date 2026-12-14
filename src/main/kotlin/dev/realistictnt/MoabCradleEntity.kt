@@ -3,6 +3,7 @@ package dev.realistictnt
 import dev.realistictnt.core.MoabDelivery
 import dev.realistictnt.core.OrdnanceRegistry
 import net.minecraft.core.particles.ParticleTypes
+import net.minecraft.nbt.CompoundTag
 import net.minecraft.network.syncher.EntityDataAccessor
 import net.minecraft.network.syncher.EntityDataSerializers
 import net.minecraft.network.syncher.SynchedEntityData
@@ -13,8 +14,7 @@ import net.minecraft.world.entity.EntityType
 import net.minecraft.world.entity.MoverType
 import net.minecraft.world.level.Level
 import net.minecraft.world.level.levelgen.Heightmap
-import net.minecraft.world.level.storage.ValueInput
-import net.minecraft.world.level.storage.ValueOutput
+import net.minecraft.world.phys.AABB
 import net.minecraft.world.phys.Vec3
 
 /**
@@ -67,7 +67,9 @@ class MoabCradleEntity(type: EntityType<MoabCradleEntity>, level: Level) : Entit
 
 	override fun isInvulnerable(): Boolean = true
 
-	override fun hurtServer(level: ServerLevel, source: DamageSource, amount: Float): Boolean = false
+	override fun hurt(source: DamageSource, amount: Float): Boolean = false
+
+	override fun getBoundingBoxForCulling(): AABB = boundingBox.inflate(4.0, 8.0, 4.0)
 
 	override fun shouldBeSaved(): Boolean = false
 
@@ -93,16 +95,16 @@ class MoabCradleEntity(type: EntityType<MoabCradleEntity>, level: Level) : Entit
 	}
 
 	private fun puff(level: ServerLevel) {
-		level.sendParticles(ParticleTypes.CLOUD, true, false, x, y + 0.6, z, 14, 1.2, 0.3, 1.2, 0.02)
+		OrdnanceEntitySupport.sendLongDistanceParticles(level, ParticleTypes.CLOUD, x, y + 0.6, z, 14, 1.2, 0.3, 1.2, 0.02)
 	}
 
-	override fun readAdditionalSaveData(input: ValueInput) {
+	override fun readAdditionalSaveData(tag: CompoundTag) {
 		// Not normally persisted (shouldBeSaved() is false); kept so old or forced saves load as MOAB.
-		ordnanceId = input.getStringOr(TAG_ORDNANCE_ID, OrdnanceRegistry.MOAB.id)
+		ordnanceId = if (tag.contains(TAG_ORDNANCE_ID)) tag.getString(TAG_ORDNANCE_ID) else OrdnanceRegistry.MOAB.id
 	}
 
-	override fun addAdditionalSaveData(output: ValueOutput) {
-		output.putString(TAG_ORDNANCE_ID, ordnanceId)
+	override fun addAdditionalSaveData(tag: CompoundTag) {
+		tag.putString(TAG_ORDNANCE_ID, ordnanceId)
 	}
 
 	companion object {

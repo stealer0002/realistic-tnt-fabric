@@ -9,7 +9,9 @@ import dev.realistictnt.core.BlastState
 import dev.realistictnt.core.NuclearWinterMath
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking
 import net.minecraft.core.BlockPos
-import net.minecraft.resources.Identifier
+import net.minecraft.core.HolderLookup
+import net.minecraft.nbt.CompoundTag
+import net.minecraft.nbt.NbtOps
 import net.minecraft.server.level.ServerLevel
 import net.minecraft.server.level.ServerPlayer
 import net.minecraft.tags.BlockTags
@@ -25,7 +27,6 @@ import net.minecraft.world.level.block.SnowLayerBlock
 import net.minecraft.world.level.block.state.BlockState
 import net.minecraft.world.level.levelgen.Heightmap
 import net.minecraft.world.level.saveddata.SavedData
-import net.minecraft.world.level.saveddata.SavedDataType
 import kotlin.math.abs
 
 /** Claude M32: the nuclear winter of one level, saved with the world. */
@@ -33,6 +34,8 @@ class NuclearWinterData(
 	var intensity: Float = 0.0f,
 	var pending: Float = 0.0f,
 ) : SavedData() {
+	override fun save(tag: CompoundTag, registries: HolderLookup.Provider): CompoundTag =
+		tag.merge(CODEC.encodeStart(NbtOps.INSTANCE, this).orThrow as CompoundTag)
 	companion object {
 		val CODEC: Codec<NuclearWinterData> = RecordCodecBuilder.create { instance ->
 			instance.group(
@@ -41,15 +44,14 @@ class NuclearWinterData(
 			).apply(instance) { intensity, pending -> NuclearWinterData(intensity, pending) }
 		}
 
-		val TYPE: SavedDataType<NuclearWinterData> = SavedDataType(
-			Identifier.fromNamespaceAndPath(RealisticTnt.MOD_ID, "nuclear_winter"),
-			::NuclearWinterData,
-			CODEC,
+		val TYPE: SavedData.Factory<NuclearWinterData> = SavedData.Factory(
+			{ NuclearWinterData() },
+			{ tag, _ -> CODEC.parse(NbtOps.INSTANCE, tag).orThrow },
 			DataFixTypes.LEVEL,
 		)
 
 		fun get(level: ServerLevel): NuclearWinterData =
-			level.dataStorage.computeIfAbsent(TYPE)
+			level.dataStorage.computeIfAbsent(TYPE, "${RealisticTnt.MOD_ID}_nuclear_winter")
 	}
 }
 
@@ -263,7 +265,7 @@ object NuclearWinter {
 		player.ticksFrozen = minOf(cap, player.ticksFrozen + gain)
 		if (player.isFullyFrozen) {
 			val bite = NuclearWinterMath.frostbitePerSecond(intensity, leather, warm = false) * secs
-			if (bite > 0.0f) player.hurtServer(level, level.damageSources().freeze(), bite)
+			if (bite > 0.0f) player.hurt(level.damageSources().freeze(), bite)
 		}
 	}
 
@@ -299,7 +301,7 @@ object NuclearWinter {
 	}
 
 	fun sendTo(player: ServerPlayer) {
-		val level = player.level()
+		val level = player.serverLevel()
 		ServerPlayNetworking.send(player, NuclearWinterPayload(WorldOps.dimensionId(level), intensity(level)))
 	}
 

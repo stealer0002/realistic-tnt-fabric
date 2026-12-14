@@ -13,7 +13,7 @@ import net.minecraft.world.effect.MobEffectInstance
 import net.minecraft.world.effect.MobEffects
 import net.minecraft.core.particles.ParticleTypes
 import net.minecraft.network.chat.Component
-import net.minecraft.resources.Identifier
+import net.minecraft.resources.ResourceLocation
 import net.minecraft.sounds.SoundEvents
 import net.minecraft.sounds.SoundSource
 import net.minecraft.world.entity.Mob
@@ -186,7 +186,7 @@ object FalloutEngine {
 	/** One roll per second at 1 to 8 Sv: about one mob in four that lingers there for 5 minutes mutates. */
 	private const val MUTATION_ODDS = 1000
 
-	private val MUTANT_ID = Identifier.fromNamespaceAndPath(RealisticTnt.MOD_ID, "mutant")
+	private val MUTANT_ID = ResourceLocation.fromNamespaceAndPath(RealisticTnt.MOD_ID, "mutant")
 
 	private fun isMutant(e: LivingEntity): Boolean = e.getAttribute(Attributes.MAX_HEALTH)?.hasModifier(MUTANT_ID) == true
 
@@ -254,13 +254,13 @@ object FalloutEngine {
 		if (stage <= 0) return
 		player.addEffect(MobEffectInstance(RadiationEffects.RADIATION_SICKNESS, 100, stage - 1, false, true, true))
 		if (player.random.nextInt(if (stage >= 3) 8 else 25) == 0) {
-			player.addEffect(MobEffectInstance(MobEffects.NAUSEA, 140, 0, false, false, false))
+			player.addEffect(MobEffectInstance(MobEffects.CONFUSION, 140, 0, false, false, false))
 		}
 	}
 
 	/** Answers a notebook map request: the hot chunks around ([x], [z]) and the puffs still in the air. */
 	fun sendMap(player: ServerPlayer, x: Double, z: Double, radius: Double) {
-		val level = player.level()
+		val level = player.serverLevel()
 		val r = radius.coerceIn(64.0, MAP_MAX_RADIUS)
 		val field = FalloutData.get(level).field
 		val now = level.gameTime

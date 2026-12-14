@@ -1,7 +1,8 @@
 package dev.realistictnt.client
 
 import dev.realistictnt.RealisticTnt
-import net.minecraft.client.model.EntityModel
+import dev.realistictnt.StukaEntity
+import net.minecraft.client.model.HierarchicalModel
 import net.minecraft.client.model.geom.ModelLayerLocation
 import net.minecraft.client.model.geom.ModelPart
 import net.minecraft.client.model.geom.PartPose
@@ -9,41 +10,41 @@ import net.minecraft.client.model.geom.builders.CubeListBuilder
 import net.minecraft.client.model.geom.builders.LayerDefinition
 import net.minecraft.client.model.geom.builders.MeshDefinition
 import net.minecraft.client.model.geom.builders.PartDefinition
-import net.minecraft.client.renderer.entity.state.EntityRenderState
-import net.minecraft.client.renderer.rendertype.RenderTypes
-import net.minecraft.resources.Identifier
-
-class StukaRenderState(
-	var yawDeg: Float = 0f,
-	var pitchDeg: Float = 0f,
-	var rollDeg: Float = 0f,
-	var diveBrakes: Float = 0f,
-) : EntityRenderState()
+import net.minecraft.client.renderer.RenderType
+import net.minecraft.resources.ResourceLocation
 
 /**
  * Code-defined Junkers Ju 87 B Stuka dive bomber (~11 m long, 14 m span, inverted gull wing,
  * fixed spatted gear, chin radiator, animated 3-blade propeller, and animated under-wing dive brakes).
  */
-class StukaModel(root: ModelPart) : EntityModel<StukaRenderState>(root, RenderTypes::entitySolid) {
+class StukaModel(private val root: ModelPart) : HierarchicalModel<StukaEntity>(RenderType::entitySolid) {
 	private val prop: ModelPart = root.getChild("prop")
 	private val brakeL: ModelPart = root.getChild("wing_in_l").getChild("wing_out_l").getChild("brake_l")
 	private val brakeR: ModelPart = root.getChild("wing_in_r").getChild("wing_out_r").getChild("brake_r")
 
-	override fun setupAnim(state: StukaRenderState) {
-		super.setupAnim(state)
-		prop.zRot = state.ageInTicks * PROP_SPIN_RAD_PER_TICK
-		val brakeAngle = state.diveBrakes.coerceIn(0.0f, 1.0f) * (Math.PI.toFloat() / 2.0f)
+	override fun root(): ModelPart = root
+
+	override fun setupAnim(
+		entity: StukaEntity,
+		limbSwing: Float,
+		limbSwingAmount: Float,
+		ageInTicks: Float,
+		netHeadYaw: Float,
+		headPitch: Float,
+	) {
+		prop.zRot = ageInTicks * PROP_SPIN_RAD_PER_TICK
+		val brakeAngle = entity.diveBrakes().coerceIn(0.0f, 1.0f) * (Math.PI.toFloat() / 2.0f)
 		brakeL.xRot = brakeAngle
 		brakeR.xRot = brakeAngle
 	}
 
 	companion object {
 		val LAYER: ModelLayerLocation = ModelLayerLocation(
-			Identifier.fromNamespaceAndPath(RealisticTnt.MOD_ID, "ju87"),
+			ResourceLocation.fromNamespaceAndPath(RealisticTnt.MOD_ID, "ju87"),
 			"main",
 		)
 
-		val TEXTURE: Identifier = Identifier.fromNamespaceAndPath(RealisticTnt.MOD_ID, "textures/entity/ju87.png")
+		val TEXTURE: ResourceLocation = ResourceLocation.fromNamespaceAndPath(RealisticTnt.MOD_ID, "textures/entity/ju87.png")
 
 		const val UNITS_PER_METRE: Float = 4.0f
 		private const val PROP_SPIN_RAD_PER_TICK: Float = 1.15f

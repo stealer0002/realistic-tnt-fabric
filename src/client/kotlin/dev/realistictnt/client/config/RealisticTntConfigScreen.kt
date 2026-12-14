@@ -5,7 +5,7 @@ import dev.realistictnt.core.BlastConfig
 import dev.realistictnt.core.Tuning
 import net.fabricmc.loader.api.FabricLoader
 import net.minecraft.client.Minecraft
-import net.minecraft.client.gui.GuiGraphicsExtractor
+import net.minecraft.client.gui.GuiGraphics
 import net.minecraft.client.gui.components.AbstractSliderButton
 import net.minecraft.client.gui.components.Button
 import net.minecraft.client.gui.components.Tooltip
@@ -70,18 +70,14 @@ class RealisticTntConfigScreen(private val parent: Screen?) :
 		)
 	}
 
-	override fun extractRenderState(graphics: GuiGraphicsExtractor, mouseX: Int, mouseY: Int, delta: Float) {
-		super.extractRenderState(graphics, mouseX, mouseY, delta)
-		centered(graphics, title, 14, 0xFFFFFFFF.toInt())
-		centered(graphics, Component.translatable("realistic_tnt.config.note"), height - 44, 0xFFA0A0A0.toInt())
-	}
-
-	private fun centered(graphics: GuiGraphicsExtractor, text: Component, y: Int, color: Int) {
-		graphics.text(font, text, width / 2 - font.width(text) / 2, y, color, true)
+	override fun render(graphics: GuiGraphics, mouseX: Int, mouseY: Int, delta: Float) {
+		super.render(graphics, mouseX, mouseY, delta)
+		graphics.drawCenteredString(font, title, width / 2, 14, 0xFFFFFFFF.toInt())
+		graphics.drawCenteredString(font, Component.translatable("realistic_tnt.config.note"), width / 2, height - 44, 0xFFA0A0A0.toInt())
 	}
 
 	override fun onClose() {
-		Minecraft.getInstance().gui.setScreen(parent)
+		Minecraft.getInstance().setScreen(parent)
 	}
 
 	// ---- option model -------------------------------------------------------------------

@@ -1,6 +1,7 @@
 package dev.realistictnt.client.holo
 
-import com.mojang.blaze3d.platform.NativeImage
+import com.mojang.blaze3d.platform.GlStateManager
+import com.mojang.blaze3d.systems.RenderSystem
 import dev.realistictnt.RealisticTnt
 import dev.realistictnt.client.FalloutMapClient
 import dev.realistictnt.core.FalloutMath
@@ -9,8 +10,9 @@ import dev.realistictnt.core.LodMath
 import dev.realistictnt.core.StrikePreview
 import net.minecraft.client.Minecraft
 import net.minecraft.client.renderer.texture.DynamicTexture
-import net.minecraft.resources.Identifier
+import net.minecraft.resources.ResourceLocation
 import net.minecraft.world.level.material.MapColor
+import org.lwjgl.opengl.GL13
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
@@ -112,8 +114,11 @@ class StrikeMapView(var centerX: Double, var centerZ: Double) {
 
 	/** Draws the map at (x0, y0) with the player and [target] markers. */
 	fun draw(ui: HoloUi, tick: Long, x0: Int, y0: Int, playerX: Double, playerZ: Double, target: Pair<Int, Int>?) {
-		redraw(tick)
-		ui.image(x0, y0, SIZE_PX, SIZE_PX, TEXTURE_ID)
+		// Texture allocation and GPU uploads run on the tick thread via prepareTexture(tick) so world rendering
+		// never touches GL texture state; draw the current texture unconditionally to avoid 1-frame pan/zoom blinks.
+		if (texture != null) {
+			ui.image(x0, y0, SIZE_PX, SIZE_PX, TEXTURE_ID)
+		}
 		ui.frameRect(x0 - 1, y0 - 1, SIZE_PX + 2, SIZE_PX + 2, 1, HoloColors.CYAN_DIM)
 		pixelOf(x0, y0, playerX, playerZ)?.let { (px, py) ->
 			ui.fill(px - 2, py - 2, 5, 5, HoloColors.TEXT, HoloUi.Z_TEXT)
@@ -209,14 +214,32 @@ class StrikeMapView(var centerX: Double, var centerZ: Double) {
 		}
 	}
 
-	/** Refills the texture when the view moved, or the explored data changed (at most twice a second). */
+	/**
+	 * Updates and uploads the map [DynamicTexture] on the client tick thread (outside world rendering),
+	 * preserving the active OpenGL texture unit and debouncing background terrain/LOD/fallout updates.
+	 */
+	fun prepareTexture(tick: Long) {
+		val unit = GlStateManager._getActiveTexture()
+		RenderSystem.activeTexture(GL13.GL_TEXTURE0)
+		try {
+			redraw(tick)
+		} finally {
+			RenderSystem.activeTexture(unit)
+		}
+	}
+
+	private fun isViewChanged(): Boolean =
+		centerX != drawnCenterX || centerZ != drawnCenterZ || zoom != drawnZoom ||
+			ExploredMap.cache !== drawnCacheRef || texture == null
+
+	/** Refills the texture when the view moved, or the explored/LOD/fallout data changed (at most twice a second). */
 	private fun redraw(tick: Long) {
 		val cache = ExploredMap.cache
-		val viewChanged = centerX != drawnCenterX || centerZ != drawnCenterZ || zoom != drawnZoom ||
-			cache !== drawnCacheRef || texture == null || FalloutMapClient.revision != drawnFallout ||
+		val viewChanged = isViewChanged()
+		val dataChanged = cache.revision != drawnRevision ||
+			FalloutMapClient.revision != drawnFallout ||
 			LodMapClient.revision != drawnLod
-		val dataChanged = cache.revision != drawnRevision && tick - drawnTick >= 10
-		if (!viewChanged && !dataChanged) return
+		if (!shouldRedraw(viewChanged, dataChanged, tick, drawnTick)) return
 		val tex = texture()
 		val image = tex.pixels ?: return
 		val bpt = blocksPerTexel
@@ -229,18 +252,20 @@ class StrikeMapView(var centerX: Double, var centerZ: Double) {
 				val wx = minX + tx * bpt + bpt / 2
 				val wz = minZ + ty * bpt + bpt / 2
 				val packed = cache.colorAt(wx, wz).toInt() and 0xFF
-				var out = if (packed == 0) UNEXPLORED else MapColor.getColorFromPackedId(packed)
+				// 1.21.1 MapColor.getColorFromPackedId and NativeImage.setPixelRGBA use ABGR (0xAABBGGRR);
+				// normalize to ARGB for blending with UI/LOD/fallout tints, then convert back to ABGR.
+				var out = if (packed == 0) UNEXPLORED else abgrToArgb(MapColor.getColorFromPackedId(packed))
 				if (packed == 0) {
 					// Unexplored: the generator's estimate, dimmed so the seen terrain still stands out.
 					val lod = LodMapClient.colorAt(wx, wz, lodStep)
-					if (lod != 0) out = blend(MapColor.getColorFromPackedId(lod), LOD_DIM)
+					if (lod != 0) out = blend(abgrToArgb(MapColor.getColorFromPackedId(lod)), LOD_DIM)
 				}
 				if (out == 0) out = UNEXPLORED
 				if (fallout) {
 					val tint = FalloutMapClient.tint(FalloutMath.band(FalloutMapClient.rateAt(wx, wz).toDouble()))
 					if (tint != 0) out = blend(out, tint)
 				}
-				image.setPixel(tx, ty, out)
+				image.setPixelRGBA(tx, ty, argbToAbgr(out))
 			}
 		}
 		tex.upload()
@@ -261,8 +286,13 @@ class StrikeMapView(var centerX: Double, var centerZ: Double) {
 		/** Panel pixels per side of the drawn map. */
 		const val SIZE_PX = 200
 
+		const val DATA_REDRAW_INTERVAL_TICKS = 10L
+
 		/** Blocks per texel at each zoom step: the widest view is 16 km across. */
 		val ZOOMS = intArrayOf(1, 2, 4, 8, 16, 32, 64, 128)
+
+		internal fun shouldRedraw(viewChanged: Boolean, dataChanged: Boolean, tick: Long, drawnTick: Long): Boolean =
+			viewChanged || (dataChanged && tick - drawnTick >= DATA_REDRAW_INTERVAL_TICKS)
 
 		private const val DRAG_PX = 3f
 		private val PUFF_COLOR = 0xFFC060FF.toInt()
@@ -278,6 +308,18 @@ class StrikeMapView(var centerX: Double, var centerZ: Double) {
 			StrikePreview.Zone.GLASS -> 0xFF70C8FF.toInt()
 		}
 
+		/** Converts 0xAABBGGRR (1.21.1 MapColor / NativeImage) to 0xAARRGGBB. */
+		internal fun abgrToArgb(abgr: Int): Int {
+			val a = abgr and 0xFF000000.toInt()
+			val b = (abgr ushr 16) and 0xFF
+			val g = (abgr ushr 8) and 0xFF
+			val r = abgr and 0xFF
+			return a or (r shl 16) or (g shl 8) or b
+		}
+
+		/** Converts 0xAARRGGBB to 0xAABBGGRR for NativeImage.setPixelRGBA. */
+		internal fun argbToAbgr(argb: Int): Int = abgrToArgb(argb)
+
 		/** Alpha-blends ARGB [over] onto opaque ARGB [base]. */
 		private fun blend(base: Int, over: Int): Int {
 			val a = (over ushr 24) and 0xFF
@@ -290,12 +332,18 @@ class StrikeMapView(var centerX: Double, var centerZ: Double) {
 		}
 		private val UNEXPLORED = 0xFF0B1118.toInt()
 		private val LOD_DIM = 0x600B1118
-		private val TEXTURE_ID: Identifier = Identifier.fromNamespaceAndPath(RealisticTnt.MOD_ID, "dynamic/notebook_map")
+		private val TEXTURE_ID: ResourceLocation = ResourceLocation.fromNamespaceAndPath(RealisticTnt.MOD_ID, "dynamic/notebook_map")
 		private var texture: DynamicTexture? = null
 
-		private fun texture(): DynamicTexture = texture ?: DynamicTexture({ "notebook_map" }, NativeImage(TEX, TEX, false)).also {
+		private fun texture(): DynamicTexture = texture ?: DynamicTexture(TEX, TEX, false).also {
 			Minecraft.getInstance().textureManager.register(TEXTURE_ID, it)
 			texture = it
+		}
+
+		fun close() {
+			if (texture == null) return
+			texture = null
+			Minecraft.getInstance().textureManager.release(TEXTURE_ID)
 		}
 	}
 }

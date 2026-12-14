@@ -1,7 +1,7 @@
 package dev.realistictnt.client
 
 import net.minecraft.client.gui.Font
-import net.minecraft.client.gui.GuiGraphicsExtractor
+import net.minecraft.client.gui.GuiGraphics
 
 /**
  * One palette for every piece of the mod's interface: HUD pills, holographic panels, the cinematic
@@ -65,7 +65,7 @@ object HudPill {
 		lines.size * font.lineHeight + (lines.size - 1).coerceAtLeast(0) * LINE_GAP + PAD_Y * 2 +
 			(if (meter != null) METER_H + LINE_GAP + 1 else 0)
 
-	fun draw(gui: GuiGraphicsExtractor, font: Font, x: Int, y: Int, accent: Int, lines: List<Line>, meter: Float? = null) {
+	fun draw(gui: GuiGraphics, font: Font, x: Int, y: Int, accent: Int, lines: List<Line>, meter: Float? = null) {
 		val w = width(font, lines)
 		val h = height(font, lines, meter)
 		gui.fill(x, y, x + w, y + h, UiPalette.HUD_BG)
@@ -77,7 +77,7 @@ object HudPill {
 		val tx = x + STRIPE + PAD_X
 		var ty = y + PAD_Y
 		for (line in lines) {
-			gui.text(font, line.text, tx, ty, line.color, true)
+			gui.drawString(font, line.text, tx, ty, line.color, true)
 			ty += font.lineHeight + LINE_GAP
 		}
 		if (meter != null) {

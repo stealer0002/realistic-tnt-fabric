@@ -8,7 +8,6 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.item.PrimedTnt;
-import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.TntBlock;
 import net.minecraft.world.level.block.state.BlockState;
@@ -18,7 +17,7 @@ import org.spongepowered.asm.mixin.injection.At;
 @Mixin(TntBlock.class)
 public abstract class TntBlockMixin {
 	@WrapOperation(
-		method = "prime(Lnet/minecraft/world/level/Level;Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/entity/LivingEntity;Lnet/minecraft/world/item/ItemStack;)Z",
+		method = "explode(Lnet/minecraft/world/level/Level;Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/entity/LivingEntity;)V",
 		at = @At(value = "INVOKE", target = "Lnet/minecraft/world/level/Level;addFreshEntity(Lnet/minecraft/world/entity/Entity;)Z")
 	)
 	private static boolean realisticTnt$attachValuedWorth(
@@ -27,8 +26,7 @@ public abstract class TntBlockMixin {
 		Operation<Boolean> original,
 		Level primeLevel,
 		BlockPos pos,
-		LivingEntity owner,
-		ItemStack stack
+		LivingEntity owner
 	) {
 		if (entity instanceof PrimedTnt primed) {
 			BlockState state = level.getBlockState(pos);

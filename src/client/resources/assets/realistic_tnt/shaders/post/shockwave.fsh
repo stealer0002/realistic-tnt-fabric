@@ -1,5 +1,4 @@
-#version 330
-#extension GL_ARB_separate_shader_objects : require
+#version 330 core
 
 // Ported from stealer0002/horizon-realistic-tnt (shockwave.wgsl, MIT) for Minecraft 26.3 RenderPearl.
 
@@ -53,12 +52,20 @@ layout(std140) uniform ShockwaveUniforms {
     vec4 WinterParams;        // Claude M32: x = nuclear winter intensity (0..1), y = sunlight let through the soot, z = dry-lightning sky flash (0..1)
 };
 
-layout(location = 0) in vec2 texCoord;
+in vec2 texCoord;
 layout(location = 0) out vec4 fragColor;
 
-// Reverse-Z clears the sky to exactly 0.0 and terrain sits at about near/distance, so 1e-4 counted terrain past
-// ~400 blocks as sky and drew the cloud over far hills. Anything above a few depth steps is geometry.
-#define TNT_SKY_DEPTH 1.0e-7
+// Reverse-Z clears the sky to 0.0 (near = 1.0); 1.21.1 OpenGL standard-Z clears sky to 1.0 (near = 0.0).
+#define TNT_REV_SKY_DEPTH 1.0e-7
+#define TNT_STD_SKY_DEPTH 0.999999
+
+bool tnt_is_geometry(float d) {
+    return (CameraPosAndZMode.w > 0.5) ? (d > TNT_REV_SKY_DEPTH) : (d < TNT_STD_SKY_DEPTH);
+}
+
+bool tnt_is_closer(float a, float b) {
+    return (CameraPosAndZMode.w > 0.5) ? (a > b + 0.000001) : (a + 0.000001 < b);
+}
 
 const float TNT_SHOCK_SPEED = 42.0;
 const float TNT_BASE_SIZE = 4.8;
@@ -193,7 +200,7 @@ bool skyFootprint(vec2 uv) {
             ivec2 p = base + ivec2(x, y);
             float raw = texelFetch(DepthSampler, p, 0).r;
             float opaque = texelFetch(OpaqueDepthSampler, p, 0).r;
-            if (abs(raw - opaque) > 0.00002 || raw > TNT_SKY_DEPTH || opaque > TNT_SKY_DEPTH) return false;
+            if (abs(raw - opaque) > 0.00002 || tnt_is_geometry(raw) || tnt_is_geometry(opaque)) return false;
         }
     }
     return true;
@@ -1204,8 +1211,8 @@ void main() {
     float safeRayDepth = (CameraPosAndZMode.w > 0.5) ? 0.5 : 0.75;
     vec3 dir = normalize(tnt_view_position(texCoord, safeRayDepth) - eye);
     float rawDepth = texture(DepthSampler, texCoord).r;
-    // Minecraft 26.3 clears depth buffer to 0.0 (Reverse-Z: 1.0 = near, 0.0 = far/sky).
-    bool ground = rawDepth > TNT_SKY_DEPTH;
+    // Standard-Z (1.21.1 OpenGL: 0.0 = near, 1.0 = far/sky) or Reverse-Z (CameraPosAndZMode.w > 0.5).
+    bool ground = tnt_is_geometry(rawDepth);
     float scene_dist = 1.0e6;
     if (ground) {
         scene_dist = length(tnt_view_position(texCoord, rawDepth) - eye);
@@ -1213,10 +1220,10 @@ void main() {
 
     float opaqueDepth = (busy || anyTsunami) ? texture(OpaqueDepthSampler, texCoord).r : rawDepth;
     bool hasOpaqueDepth = ImpactParams.w > 0.5;
-    bool translucent = rawDepth > opaqueDepth + 0.000001;
-    float blastDist = translucent ? (opaqueDepth > TNT_SKY_DEPTH
+    bool translucent = tnt_is_closer(rawDepth, opaqueDepth);
+    float blastDist = translucent ? (tnt_is_geometry(opaqueDepth)
         ? length(tnt_view_position(texCoord, opaqueDepth) - eye) : 1.0e6) : scene_dist;
-    float opaqueDist = (opaqueDepth > TNT_SKY_DEPTH) ? length(tnt_view_position(texCoord, opaqueDepth) - eye) : 1.0e6;
+    float opaqueDist = tnt_is_geometry(opaqueDepth) ? length(tnt_view_position(texCoord, opaqueDepth) - eye) : 1.0e6;
     float tsunamiLimit = hasOpaqueDepth ? min(opaqueDist, 900.0) : min(scene_dist + 0.25, 900.0);
     // Iris draws the first-person hand inside its own pipeline, before this pass: the hand is already in
     // the colour and in DepthSampler, but not in the opaque depth copy. Anything this close to the eye is

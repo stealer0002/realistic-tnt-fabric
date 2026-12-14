@@ -1,18 +1,28 @@
-#version 330
-#extension GL_ARB_separate_shader_objects : require
-#include <minecraft:fog.glsl>
-#include <minecraft:dynamictransforms.glsl>
-#include <minecraft:projection.glsl>
+#version 150
 
-layout(std140) uniform CloudInfo {
-    vec4 CloudColor;
-    vec3 CloudOffset;
-    vec3 CellSize;
-    vec4 WaveData[6];
-};
-uniform isamplerBuffer CloudFaces;
-layout(location = 0) out float vertexDistance;
-layout(location = 1) out vec4 vertexColor;
+#moj_import <fog.glsl>
+
+in vec3 Position;
+in vec2 UV0;
+in vec4 Color;
+in vec3 Normal;
+
+uniform mat4 ModelViewMat;
+uniform mat4 ProjMat;
+uniform int FogShape;
+
+uniform mat4 CloudFrustumMat;
+uniform mat4 CloudLocalToCam;
+uniform vec4 Wave0Pos;
+uniform vec4 Wave0Meta;
+uniform vec4 Wave1Pos;
+uniform vec4 Wave1Meta;
+uniform vec4 Wave2Pos;
+uniform vec4 Wave2Meta;
+
+out vec2 texCoord0;
+out float vertexDistance;
+out vec4 vertexColor;
 
 float _rtntHash(vec2 p) {
     vec3 p3 = fract(vec3(p.xyx) * 0.1031);
@@ -43,8 +53,6 @@ vec3 wavePush(vec3 pos, vec4 wavePos, vec4 waveMeta, inout float alphaMult) {
     if (s <= 0.001 || recovery <= 0.001 || distCfg <= 0.001) return vec3(0.0);
     vec3 delta = pos - wavePos.xyz;
     float dist = length(delta);
-    // The hole keeps its size; the sweep (push + thinning) reaches further for big blasts, so the shock
-    // carries the low and mid clouds it visibly passes instead of only opening the sky overhead.
     float base = s * 6.0;
     float reach = base * max(1.0, sqrt(s / 24.0));
     float behind = wavePos.w - dist;
@@ -69,24 +77,20 @@ vec3 wavePush(vec3 pos, vec4 wavePos, vec4 waveMeta, inout float alphaMult) {
 }
 
 void main() {
-    // Vanilla CloudFaces packs one quad into three integers. Adjacent faces
-    // deform from identical undeformed corner positions to keep the mesh closed.
-    int base = 3 * (gl_VertexIndex / 4);
-    int flags = texelFetch(CloudFaces, base + 2).r;
-    ivec2 cell = 2 * ivec2(texelFetch(CloudFaces, base).r, texelFetch(CloudFaces, base + 1).r)
-        + ivec2((flags >> 7) & 1, (flags >> 6) & 1);
-    int face = flags & 7;
-    int corner = gl_VertexIndex % 4;
-    int bit = 4 * face + (((flags & 16) != 0) ? 3 - corner : corner);
-    vec3 pos = vec3((0xF03CC3 >> bit) & 1, (0x6666F0 >> bit) & 1, (0xC3F066 >> bit) & 1);
-    pos = (pos + vec3(cell.x, 0, cell.y)) * CellSize + CloudOffset;
-    vec3 shift = vec3(0.0);
     float alphaMult = 1.0;
-    for (int k = 0; k < 3; ++k)
-        shift += wavePush(pos, WaveData[2*k], WaveData[2*k+1], alphaMult);
-    pos += shift;
-    gl_Position = ProjMat * ModelViewMat * vec4(pos, 1.0);
-    vertexDistance = fog_spherical_distance(pos);
-    const float shade[6] = float[6](0.7, 1.0, 0.8, 0.8, 0.9, 0.9);
-    vertexColor = vec4(CloudColor.rgb * (((flags & 32) != 0) ? 1.0 : shade[face]), CloudColor.a * clamp(alphaMult, 0.0, 1.0));
+    vec4 pos;
+    if (Wave0Meta.w > 0.001 || Wave1Meta.w > 0.001 || Wave2Meta.w > 0.001) {
+        vec3 camRel = (CloudLocalToCam * vec4(Position, 1.0)).xyz;
+        vec3 shift = wavePush(camRel, Wave0Pos, Wave0Meta, alphaMult);
+        shift += wavePush(camRel, Wave1Pos, Wave1Meta, alphaMult);
+        shift += wavePush(camRel, Wave2Pos, Wave2Meta, alphaMult);
+        pos = CloudFrustumMat * vec4(camRel + shift, 1.0);
+    } else {
+        pos = ModelViewMat * vec4(Position, 1.0);
+    }
+    gl_Position = ProjMat * pos;
+
+    texCoord0 = UV0;
+    vertexDistance = fog_distance(pos.xyz, FogShape);
+    vertexColor = vec4(Color.rgb, Color.a * clamp(alphaMult, 0.0, 1.0));
 }

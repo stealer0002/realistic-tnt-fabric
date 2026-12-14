@@ -1,6 +1,7 @@
 package dev.realistictnt
 
-import net.minecraft.world.level.gamerules.GameRules
+import net.minecraft.core.particles.ParticleOptions
+import net.minecraft.nbt.CompoundTag
 import dev.realistictnt.core.DiveBombDelivery
 import dev.realistictnt.core.MoabDelivery
 import dev.realistictnt.core.OrdnanceEntry
@@ -21,8 +22,7 @@ import net.minecraft.world.entity.MoverType
 import net.minecraft.world.level.ClipContext
 import net.minecraft.world.level.Level
 import net.minecraft.world.level.levelgen.Heightmap
-import net.minecraft.world.level.storage.ValueInput
-import net.minecraft.world.level.storage.ValueOutput
+import net.minecraft.world.phys.AABB
 import net.minecraft.world.phys.HitResult
 import net.minecraft.world.phys.Vec3
 import kotlin.math.atan2
@@ -43,7 +43,7 @@ object OrdnanceEntitySupport {
 		if (entity.y >= hmY - 1.0) {
 			return hmY
 		}
-		val minScanY = max(level.minY, entity.blockY - 64)
+		val minScanY = max(level.minBuildHeight, entity.blockY - 64)
 		val scanPos = BlockPos.MutableBlockPos()
 		for (scanY in entity.blockY downTo minScanY) {
 			scanPos.set(bx, scanY, bz)
@@ -52,7 +52,7 @@ object OrdnanceEntitySupport {
 				return (scanY + 1).toDouble()
 			}
 		}
-		return level.minY.toDouble()
+		return level.minBuildHeight.toDouble()
 	}
 
 	fun detonateWithPlan(
@@ -64,11 +64,7 @@ object OrdnanceEntitySupport {
 		placed: Boolean = false,
 	) {
 		if (entity.isRemoved) return
-		// Same rule as the TNT blocks: with tntExplodes off a dropped bomb is a dud.
-		if (!level.gameRules.get(GameRules.TNT_EXPLODES)) {
-			entity.discard()
-			return
-		}
+		// 1.21.1 has no vanilla tntExplodes gamerule; TNT always explodes.
 		val plan = OrdnanceSpec.detonationPlan(entry, powerMult, placed)
 		entity.setPos(entity.x, burstY, entity.z)
 		BlastEngine.withBlastOptions(plan.airburst, plan.noCrater, plan.profile) {
@@ -84,6 +80,8 @@ object OrdnanceEntitySupport {
 		setFuse: (Int) -> Unit,
 		onDetonate: (ServerLevel) -> Unit,
 	) {
+		if (level !is ServerLevel) return
+
 		if (!entity.isNoGravity) {
 			entity.deltaMovement = entity.deltaMovement.add(0.0, -0.04, 0.0)
 		}
@@ -93,49 +91,63 @@ object OrdnanceEntitySupport {
 			entity.deltaMovement = entity.deltaMovement.multiply(0.7, -0.5, 0.7)
 		}
 
-		if (level is ServerLevel) {
-			val nextFuse = fuse - 1
-			setFuse(nextFuse)
-			if (nextFuse <= 0) {
-				onDetonate(level)
-				return
-			}
-			if (entity.tickCount % 2 == 0) {
-				level.sendParticles(
-					ParticleTypes.SMOKE,
-					entity.x,
-					entity.y + 0.85,
-					entity.z,
-					2,
-					0.1,
-					0.05,
-					0.1,
-					0.01,
-				)
-			}
-			val tickInterval = if (nextFuse <= 20) 4 else 10
-			if (nextFuse % tickInterval == 0) {
-				val pitch = if (nextFuse <= 20) 1.45f else 0.95f
-				level.playSound(
-					null,
-					entity.x,
-					entity.y,
-					entity.z,
-					SoundEvents.NOTE_BLOCK_HAT.value(),
-					SoundSource.BLOCKS,
-					1.2f,
-					pitch,
-				)
-			}
+		val nextFuse = fuse - 1
+		setFuse(nextFuse)
+		if (nextFuse <= 0) {
+			onDetonate(level)
+			return
+		}
+		if (entity.tickCount % 2 == 0) {
+			level.sendParticles(
+				ParticleTypes.SMOKE,
+				entity.x,
+				entity.y + 0.85,
+				entity.z,
+				2,
+				0.1,
+				0.05,
+				0.1,
+				0.01,
+			)
+		}
+		val tickInterval = if (nextFuse <= 20) 4 else 10
+		if (nextFuse % tickInterval == 0) {
+			val pitch = if (nextFuse <= 20) 1.45f else 0.95f
+			level.playSound(
+				null,
+				entity.x,
+				entity.y,
+				entity.z,
+				SoundEvents.NOTE_BLOCK_HAT.value(),
+				SoundSource.BLOCKS,
+				1.2f,
+				pitch,
+			)
+		}
+	}
+
+	fun sendLongDistanceParticles(
+		level: ServerLevel,
+		particle: ParticleOptions,
+		x: Double,
+		y: Double,
+		z: Double,
+		count: Int,
+		dx: Double,
+		dy: Double,
+		dz: Double,
+		speed: Double,
+	) {
+		for (player in level.players()) {
+			level.sendParticles(player, particle, true, x, y, z, count, dx, dy, dz, speed)
 		}
 	}
 
 	fun spawnAerialSmoke(level: ServerLevel, x: Double, y: Double, z: Double) {
 		if (level.server.tickCount % 2 == 0) {
-			level.sendParticles(
+			sendLongDistanceParticles(
+				level,
 				ParticleTypes.CAMPFIRE_COSY_SMOKE,
-				true,
-				false,
 				x,
 				y,
 				z,
@@ -193,7 +205,7 @@ abstract class AbstractOrdnanceEntity(
 
 	override fun isPickable(): Boolean = !isRemoved
 
-	override fun hurtServer(level: ServerLevel, source: DamageSource, amount: Float): Boolean = false
+	override fun hurt(source: DamageSource, amount: Float): Boolean = false
 
 	fun isAerial(): Boolean = entityData.get(DATA_AERIAL)
 
@@ -254,7 +266,7 @@ abstract class AbstractOrdnanceEntity(
 			fuse = fuse(),
 			setFuse = ::setFuse,
 			onDetonate = { serverLevel ->
-				val burstOffset = OrdnanceSpec.placedBurstHeight(entry, y, serverLevel.maxY.toDouble())
+				val burstOffset = OrdnanceSpec.placedBurstHeight(entry, y, (serverLevel.maxBuildHeight - 1).toDouble())
 				detonate(serverLevel, y + burstOffset, placed = true)
 			},
 		)
@@ -262,30 +274,30 @@ abstract class AbstractOrdnanceEntity(
 
 	fun detonate(
 		level: ServerLevel,
-		burstY: Double = y + entry.effectiveBurstHeight(y, level.maxY.toDouble()),
+		burstY: Double = y + entry.effectiveBurstHeight(y, (level.maxBuildHeight - 1).toDouble()),
 		placed: Boolean = false,
 	) {
 		OrdnanceEntitySupport.detonateWithPlan(this, level, entry, powerMult(), burstY, placed)
 	}
 
-	override fun readAdditionalSaveData(input: ValueInput) {
-		setAerial(input.getBooleanOr(TAG_AERIAL, false))
-		setParachute(input.getBooleanOr(TAG_PARACHUTE, entry.supportsParachute))
-		setFuse(input.getIntOr(TAG_FUSE, 80))
-		setBombYaw(input.getFloatOr(TAG_YAW, 0.0f))
-		setPowerMult(input.getFloatOr(TAG_POWER, 1.0f))
-		siren = input.getBooleanOr(TAG_SIREN, entry.sounds.warningSirenSoundId != null)
-		dropSpeed = input.getFloatOr(TAG_DROP_SPEED, 1.0f)
+	override fun readAdditionalSaveData(tag: CompoundTag) {
+		setAerial(if (tag.contains(TAG_AERIAL)) tag.getBoolean(TAG_AERIAL) else false)
+		setParachute(if (tag.contains(TAG_PARACHUTE)) tag.getBoolean(TAG_PARACHUTE) else entry.supportsParachute)
+		setFuse(if (tag.contains(TAG_FUSE)) tag.getInt(TAG_FUSE) else 80)
+		setBombYaw(if (tag.contains(TAG_YAW)) tag.getFloat(TAG_YAW) else 0.0f)
+		setPowerMult(if (tag.contains(TAG_POWER)) tag.getFloat(TAG_POWER) else 1.0f)
+		siren = if (tag.contains(TAG_SIREN)) tag.getBoolean(TAG_SIREN) else (entry.sounds.warningSirenSoundId != null)
+		dropSpeed = if (tag.contains(TAG_DROP_SPEED)) tag.getFloat(TAG_DROP_SPEED) else 1.0f
 	}
 
-	override fun addAdditionalSaveData(output: ValueOutput) {
-		output.putBoolean(TAG_AERIAL, isAerial())
-		output.putBoolean(TAG_PARACHUTE, hasParachute())
-		output.putInt(TAG_FUSE, fuse())
-		output.putFloat(TAG_YAW, bombYaw())
-		output.putFloat(TAG_POWER, powerMult())
-		output.putBoolean(TAG_SIREN, siren)
-		output.putFloat(TAG_DROP_SPEED, dropSpeed)
+	override fun addAdditionalSaveData(tag: CompoundTag) {
+		tag.putBoolean(TAG_AERIAL, isAerial())
+		tag.putBoolean(TAG_PARACHUTE, hasParachute())
+		tag.putInt(TAG_FUSE, fuse())
+		tag.putFloat(TAG_YAW, bombYaw())
+		tag.putFloat(TAG_POWER, powerMult())
+		tag.putBoolean(TAG_SIREN, siren)
+		tag.putFloat(TAG_DROP_SPEED, dropSpeed)
 	}
 
 	companion object {
@@ -332,6 +344,8 @@ open class TrocanoEntity(
 		setPos(x, y, z)
 	}
 
+	override fun getBoundingBoxForCulling(): AABB = boundingBox.inflate(6.0, 6.0, 6.0)
+
 	override fun defineSynchedData(builder: SynchedEntityData.Builder) {
 		super.defineSynchedData(builder)
 		builder.define(DATA_FREEFALL, true)
@@ -372,7 +386,7 @@ open class TrocanoEntity(
 		} else {
 			val terminal = MoabDelivery.terminalSpeed(hasParachute(), dropSpeed)
 			val groundY = OrdnanceEntitySupport.findGroundBelowY(level, this)
-			val burstHeight = entry.effectiveBurstHeight(groundY, level.maxY.toDouble())
+			val burstHeight = entry.effectiveBurstHeight(groundY, (level.maxBuildHeight - 1).toDouble())
 			val fallSpeed = minOf(-deltaMovement.y + MoabDelivery.GRAVITY, terminal)
 			var vx = deltaMovement.x
 			var vz = deltaMovement.z
@@ -391,7 +405,7 @@ open class TrocanoEntity(
 		OrdnanceEntitySupport.tickSiren(level, siren, tickCount, x, y, z)
 
 		val groundY = OrdnanceEntitySupport.findGroundBelowY(level, this)
-		val burstHeight = entry.effectiveBurstHeight(groundY, level.maxY.toDouble())
+		val burstHeight = entry.effectiveBurstHeight(groundY, (level.maxBuildHeight - 1).toDouble())
 		val landed = onGround() || verticalCollision || y <= groundY + burstHeight
 		val timedOut = tickCount >= aerialDeadlineTick
 		if (landed || timedOut) {
@@ -412,20 +426,20 @@ open class TrocanoEntity(
 		level.addFreshEntity(cradle)
 	}
 
-	override fun readAdditionalSaveData(input: ValueInput) {
-		super.readAdditionalSaveData(input)
-		entityData.set(DATA_FREEFALL, input.getBooleanOr(TAG_FREEFALL, true))
-		guided = input.getBooleanOr(TAG_GUIDED, false)
-		guideX = input.getDoubleOr(TAG_GUIDE_X, 0.0)
-		guideZ = input.getDoubleOr(TAG_GUIDE_Z, 0.0)
+	override fun readAdditionalSaveData(tag: CompoundTag) {
+		super.readAdditionalSaveData(tag)
+		entityData.set(DATA_FREEFALL, if (tag.contains(TAG_FREEFALL)) tag.getBoolean(TAG_FREEFALL) else true)
+		guided = if (tag.contains(TAG_GUIDED)) tag.getBoolean(TAG_GUIDED) else false
+		guideX = if (tag.contains(TAG_GUIDE_X)) tag.getDouble(TAG_GUIDE_X) else 0.0
+		guideZ = if (tag.contains(TAG_GUIDE_Z)) tag.getDouble(TAG_GUIDE_Z) else 0.0
 	}
 
-	override fun addAdditionalSaveData(output: ValueOutput) {
-		super.addAdditionalSaveData(output)
-		output.putBoolean(TAG_FREEFALL, entityData.get(DATA_FREEFALL))
-		output.putBoolean(TAG_GUIDED, guided)
-		output.putDouble(TAG_GUIDE_X, guideX)
-		output.putDouble(TAG_GUIDE_Z, guideZ)
+	override fun addAdditionalSaveData(tag: CompoundTag) {
+		super.addAdditionalSaveData(tag)
+		tag.putBoolean(TAG_FREEFALL, entityData.get(DATA_FREEFALL))
+		tag.putBoolean(TAG_GUIDED, guided)
+		tag.putDouble(TAG_GUIDE_X, guideX)
+		tag.putDouble(TAG_GUIDE_Z, guideZ)
 	}
 
 	companion object {
@@ -580,6 +594,8 @@ open class Rds37Entity(
 		setPos(x, y, z)
 	}
 
+	override fun getBoundingBoxForCulling(): AABB = boundingBox.inflate(6.0, 8.0, 6.0)
+
 	override fun defineSynchedData(builder: SynchedEntityData.Builder) {
 		super.defineSynchedData(builder)
 		builder.define(DATA_PITCH, 0.0f)
@@ -610,7 +626,7 @@ open class Rds37Entity(
 		entityData.set(DATA_CHUTE_OPEN, chuteOpen)
 
 		val groundY = OrdnanceEntitySupport.findGroundBelowY(level, this)
-		val burstHeight = entry.effectiveBurstHeight(groundY, level.maxY.toDouble())
+		val burstHeight = entry.effectiveBurstHeight(groundY, (level.maxBuildHeight - 1).toDouble())
 		val burstY = groundY + burstHeight
 
 		val terminal = Rds37Ballistics.terminalSpeed(chuteOpen, dropSpeed)
@@ -633,7 +649,7 @@ open class Rds37Entity(
 		OrdnanceEntitySupport.tickSiren(level, siren, tickCount, x, y, z)
 
 		val afterGroundY = OrdnanceEntitySupport.findGroundBelowY(level, this)
-		val afterBurstY = afterGroundY + entry.effectiveBurstHeight(afterGroundY, level.maxY.toDouble())
+		val afterBurstY = afterGroundY + entry.effectiveBurstHeight(afterGroundY, (level.maxBuildHeight - 1).toDouble())
 		val reached = onGround() || verticalCollision || y <= afterBurstY
 		val timedOut = tickCount >= aerialDeadlineTick
 		if (reached || timedOut) {
@@ -641,20 +657,20 @@ open class Rds37Entity(
 		}
 	}
 
-	override fun readAdditionalSaveData(input: ValueInput) {
-		super.readAdditionalSaveData(input)
-		guided = input.getBooleanOr(TAG_GUIDED, false)
-		guideX = input.getDoubleOr(TAG_GUIDE_X, 0.0)
-		guideZ = input.getDoubleOr(TAG_GUIDE_Z, 0.0)
-		entityData.set(DATA_CHUTE_OPEN, input.getBooleanOr(TAG_CHUTE_OPEN, false))
+	override fun readAdditionalSaveData(tag: CompoundTag) {
+		super.readAdditionalSaveData(tag)
+		guided = if (tag.contains(TAG_GUIDED)) tag.getBoolean(TAG_GUIDED) else false
+		guideX = if (tag.contains(TAG_GUIDE_X)) tag.getDouble(TAG_GUIDE_X) else 0.0
+		guideZ = if (tag.contains(TAG_GUIDE_Z)) tag.getDouble(TAG_GUIDE_Z) else 0.0
+		entityData.set(DATA_CHUTE_OPEN, if (tag.contains(TAG_CHUTE_OPEN)) tag.getBoolean(TAG_CHUTE_OPEN) else false)
 	}
 
-	override fun addAdditionalSaveData(output: ValueOutput) {
-		super.addAdditionalSaveData(output)
-		output.putBoolean(TAG_GUIDED, guided)
-		output.putDouble(TAG_GUIDE_X, guideX)
-		output.putDouble(TAG_GUIDE_Z, guideZ)
-		output.putBoolean(TAG_CHUTE_OPEN, isChuteOpen())
+	override fun addAdditionalSaveData(tag: CompoundTag) {
+		super.addAdditionalSaveData(tag)
+		tag.putBoolean(TAG_GUIDED, guided)
+		tag.putDouble(TAG_GUIDE_X, guideX)
+		tag.putDouble(TAG_GUIDE_Z, guideZ)
+		tag.putBoolean(TAG_CHUTE_OPEN, isChuteOpen())
 	}
 
 	companion object {
@@ -742,19 +758,19 @@ class Sc500Entity(
 		move(MoverType.SELF, nextVel)
 		OrdnanceEntitySupport.spawnAerialSmoke(level, x, y + 0.3, z)
 
-		if (onGround() || verticalCollision || horizontalCollision || y <= level.minY || tickCount >= aerialDeadlineTick) {
+		if (onGround() || verticalCollision || horizontalCollision || y <= level.minBuildHeight || tickCount >= aerialDeadlineTick) {
 			detonate(level, y)
 		}
 	}
 
-	override fun readAdditionalSaveData(input: ValueInput) {
-		super.readAdditionalSaveData(input)
-		setBombPitchDeg(input.getFloatOr(TAG_PITCH_DEG, 0.0f))
+	override fun readAdditionalSaveData(tag: CompoundTag) {
+		super.readAdditionalSaveData(tag)
+		setBombPitchDeg(if (tag.contains(TAG_PITCH_DEG)) tag.getFloat(TAG_PITCH_DEG) else 0.0f)
 	}
 
-	override fun addAdditionalSaveData(output: ValueOutput) {
-		super.addAdditionalSaveData(output)
-		output.putFloat(TAG_PITCH_DEG, bombPitchDeg())
+	override fun addAdditionalSaveData(tag: CompoundTag) {
+		super.addAdditionalSaveData(tag)
+		tag.putFloat(TAG_PITCH_DEG, bombPitchDeg())
 	}
 
 	companion object {

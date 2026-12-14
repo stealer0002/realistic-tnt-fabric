@@ -6,6 +6,7 @@ import dev.realistictnt.core.MoabDelivery
 import dev.realistictnt.core.OrdnanceRegistry
 import dev.realistictnt.core.OrdnanceSpec
 import net.minecraft.core.particles.ParticleTypes
+import net.minecraft.nbt.CompoundTag
 import net.minecraft.network.chat.Component
 import net.minecraft.network.syncher.EntityDataAccessor
 import net.minecraft.network.syncher.EntityDataSerializers
@@ -17,8 +18,7 @@ import net.minecraft.world.entity.Entity
 import net.minecraft.world.entity.EntityType
 import net.minecraft.world.entity.MoverType
 import net.minecraft.world.level.Level
-import net.minecraft.world.level.storage.ValueInput
-import net.minecraft.world.level.storage.ValueOutput
+import net.minecraft.world.phys.AABB
 import net.minecraft.world.phys.Vec3
 import java.util.UUID
 import kotlin.math.floor
@@ -77,7 +77,9 @@ class MoabEntity(type: EntityType<MoabEntity>, level: Level) : Entity(type, leve
 
 	override fun isPickable(): Boolean = !isRemoved
 
-	override fun hurtServer(level: ServerLevel, source: DamageSource, amount: Float): Boolean = false
+	override fun hurt(source: DamageSource, amount: Float): Boolean = false
+
+	override fun getBoundingBoxForCulling(): AABB = boundingBox.inflate(6.0, 6.0, 6.0)
 
 	fun isAerial(): Boolean = entityData.get(DATA_AERIAL)
 
@@ -174,7 +176,7 @@ class MoabEntity(type: EntityType<MoabEntity>, level: Level) : Entity(type, leve
 		if (entry.deliveryType != DeliveryType.SURFACE_SHOT) return
 		if (tickCount % 4 == 0) {
 			for (i in 0 until SHOT_BEACON_STEPS) {
-				level.sendParticles(ParticleTypes.END_ROD, true, true, x, y + 2.0 + i * 3.0, z, 1, 0.05, 0.6, 0.05, 0.0)
+				OrdnanceEntitySupport.sendLongDistanceParticles(level, ParticleTypes.END_ROD, x, y + 2.0 + i * 3.0, z, 1, 0.05, 0.6, 0.05, 0.0)
 			}
 		}
 		val fuse = fuse()
@@ -183,7 +185,7 @@ class MoabEntity(type: EntityType<MoabEntity>, level: Level) : Entity(type, leve
 			.withStyle { it.withColor(0xFF5555).withBold(true) }
 		val near = level.players().filter { it.distanceToSqr(this) <= SHOT_COUNTDOWN_RANGE * SHOT_COUNTDOWN_RANGE }
 		val owner = launcher?.let { level.server.playerList.getPlayer(it) }
-		for (p in (near + listOfNotNull(owner)).distinct()) p.sendOverlayMessage(text)
+		for (p in (near + listOfNotNull(owner)).distinct()) p.displayClientMessage(text, true)
 	}
 
 	private fun tickAerial(level: ServerLevel) {
@@ -218,10 +220,9 @@ class MoabEntity(type: EntityType<MoabEntity>, level: Level) : Entity(type, leve
 		}
 
 		if (tickCount % 2 == 0) {
-			level.sendParticles(
+			OrdnanceEntitySupport.sendLongDistanceParticles(
+				level,
 				ParticleTypes.CAMPFIRE_COSY_SMOKE,
-				true,
-				false,
 				x,
 				y + 0.8,
 				z,
@@ -290,36 +291,36 @@ class MoabEntity(type: EntityType<MoabEntity>, level: Level) : Entity(type, leve
 		if (OrdnanceRegistry.resolveOrDefault(ordnanceId).detonationMode == DetonationMode.CONTACT) 0.0
 		else OrdnanceSpec.MOAB_BURST_HEIGHT
 
-	override fun readAdditionalSaveData(input: ValueInput) {
-		setAerial(input.getBooleanOr(TAG_AERIAL, false))
-		setParachute(input.getBooleanOr(TAG_PARACHUTE, true))
-		setFuse(input.getIntOr(TAG_FUSE, 80))
-		setBombYaw(input.getFloatOr(TAG_YAW, 0.0f))
-		setPowerMult(input.getFloatOr(TAG_POWER, 1.0f))
+	override fun readAdditionalSaveData(tag: CompoundTag) {
+		setAerial(if (tag.contains(TAG_AERIAL)) tag.getBoolean(TAG_AERIAL) else false)
+		setParachute(if (tag.contains(TAG_PARACHUTE)) tag.getBoolean(TAG_PARACHUTE) else true)
+		setFuse(if (tag.contains(TAG_FUSE)) tag.getInt(TAG_FUSE) else 80)
+		setBombYaw(if (tag.contains(TAG_YAW)) tag.getFloat(TAG_YAW) else 0.0f)
+		setPowerMult(if (tag.contains(TAG_POWER)) tag.getFloat(TAG_POWER) else 1.0f)
 		// TAG_AIRBURST and TAG_BURST_HEIGHT from older saves are read and ignored: every detonation is a ground blast.
-		siren = input.getBooleanOr(TAG_SIREN, true)
-		dropSpeed = input.getFloatOr(TAG_DROP_SPEED, 1.0f)
-		ordnanceId = input.getStringOr(TAG_ORDNANCE_ID, OrdnanceRegistry.MOAB.id)
+		siren = if (tag.contains(TAG_SIREN)) tag.getBoolean(TAG_SIREN) else true
+		dropSpeed = if (tag.contains(TAG_DROP_SPEED)) tag.getFloat(TAG_DROP_SPEED) else 1.0f
+		ordnanceId = if (tag.contains(TAG_ORDNANCE_ID)) tag.getString(TAG_ORDNANCE_ID) else OrdnanceRegistry.MOAB.id
 		// Older air drops have no stage: they resume as a plain freefall with no guidance.
-		entityData.set(DATA_FREEFALL, input.getBooleanOr(TAG_FREEFALL, true))
-		guided = input.getBooleanOr(TAG_GUIDED, false)
-		guideX = input.getDoubleOr(TAG_GUIDE_X, 0.0)
-		guideZ = input.getDoubleOr(TAG_GUIDE_Z, 0.0)
+		entityData.set(DATA_FREEFALL, if (tag.contains(TAG_FREEFALL)) tag.getBoolean(TAG_FREEFALL) else true)
+		guided = if (tag.contains(TAG_GUIDED)) tag.getBoolean(TAG_GUIDED) else false
+		guideX = if (tag.contains(TAG_GUIDE_X)) tag.getDouble(TAG_GUIDE_X) else 0.0
+		guideZ = if (tag.contains(TAG_GUIDE_Z)) tag.getDouble(TAG_GUIDE_Z) else 0.0
 	}
 
-	override fun addAdditionalSaveData(output: ValueOutput) {
-		output.putBoolean(TAG_AERIAL, isAerial())
-		output.putBoolean(TAG_PARACHUTE, hasParachute())
-		output.putInt(TAG_FUSE, fuse())
-		output.putFloat(TAG_YAW, bombYaw())
-		output.putFloat(TAG_POWER, powerMult())
-		output.putBoolean(TAG_SIREN, siren)
-		output.putFloat(TAG_DROP_SPEED, dropSpeed)
-		output.putString(TAG_ORDNANCE_ID, ordnanceId)
-		output.putBoolean(TAG_FREEFALL, entityData.get(DATA_FREEFALL))
-		output.putBoolean(TAG_GUIDED, guided)
-		output.putDouble(TAG_GUIDE_X, guideX)
-		output.putDouble(TAG_GUIDE_Z, guideZ)
+	override fun addAdditionalSaveData(tag: CompoundTag) {
+		tag.putBoolean(TAG_AERIAL, isAerial())
+		tag.putBoolean(TAG_PARACHUTE, hasParachute())
+		tag.putInt(TAG_FUSE, fuse())
+		tag.putFloat(TAG_YAW, bombYaw())
+		tag.putFloat(TAG_POWER, powerMult())
+		tag.putBoolean(TAG_SIREN, siren)
+		tag.putFloat(TAG_DROP_SPEED, dropSpeed)
+		tag.putString(TAG_ORDNANCE_ID, ordnanceId)
+		tag.putBoolean(TAG_FREEFALL, entityData.get(DATA_FREEFALL))
+		tag.putBoolean(TAG_GUIDED, guided)
+		tag.putDouble(TAG_GUIDE_X, guideX)
+		tag.putDouble(TAG_GUIDE_Z, guideZ)
 	}
 
 	companion object {

@@ -11,7 +11,7 @@ import dev.realistictnt.RealisticTnt
 import net.minecraft.client.resources.sounds.AbstractTickableSoundInstance
 import net.minecraft.client.resources.sounds.SimpleSoundInstance
 import net.minecraft.client.resources.sounds.SoundInstance
-import net.minecraft.resources.Identifier
+import net.minecraft.resources.ResourceLocation
 import net.minecraft.sounds.SoundEvent
 import net.minecraft.sounds.SoundSource
 import kotlin.math.abs
@@ -42,7 +42,7 @@ object NuclearWinterClient {
 	fun onClientTick(client: Minecraft) {
 		val level = client.level ?: return
 		if (client.isPaused) return
-		val dimension = level.dimension().identifier().toString()
+		val dimension = level.dimension().location().toString()
 		if (dimension != shownDimension) {
 			shownDimension = dimension
 			shown = reported[dimension] ?: 0.0f
@@ -118,8 +118,8 @@ object NuclearWinterClient {
 		return (flashPeak * f).coerceIn(0.0f, 1.0f)
 	}
 
-	private val WIND_ID = Identifier.fromNamespaceAndPath(RealisticTnt.MOD_ID, "blast.wind")
-	private val RUMBLE_ID = Identifier.fromNamespaceAndPath(RealisticTnt.MOD_ID, "blast.rumble")
+	private val WIND_ID = ResourceLocation.fromNamespaceAndPath(RealisticTnt.MOD_ID, "blast.wind")
+	private val RUMBLE_ID = ResourceLocation.fromNamespaceAndPath(RealisticTnt.MOD_ID, "blast.rumble")
 
 	private class WindLoop : AbstractTickableSoundInstance(
 		SoundEvent.createVariableRangeEvent(WIND_ID), SoundSource.AMBIENT, SoundInstance.createUnseededRandom(),

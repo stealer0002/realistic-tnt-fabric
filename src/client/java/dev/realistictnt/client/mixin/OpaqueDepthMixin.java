@@ -1,33 +1,33 @@
 package dev.realistictnt.client.mixin;
 
-import com.llamalad7.mixinextras.sugar.Local;
-import com.llamalad7.mixinextras.sugar.ref.LocalRef;
-import com.mojang.blaze3d.pipeline.RenderTarget;
-import com.mojang.blaze3d.systems.RenderSystem;
-import com.mojang.renderpearl.api.commands.RenderPass;
 import dev.realistictnt.client.ShockwaveRenderer;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.LevelRenderer;
+import net.minecraft.client.renderer.RenderType;
+import org.joml.Matrix4f;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
-import java.util.Optional;
-import java.util.OptionalDouble;
 
+/**
+ * Captures pre-translucent opaque world depth right before translucent terrain renders so the
+ * shockwave post-pass can properly depth-test fireballs, clouds, and tsunamis behind glass/water.
+ */
 @Mixin(LevelRenderer.class)
 public class OpaqueDepthMixin {
-	@Inject(method = "lambda$addMainPass$0", at = @At(value = "INVOKE",
-		target = "Lnet/minecraft/client/renderer/LevelRenderer;executeSolid(Lnet/minecraft/client/renderer/chunk/ChunkSectionsToRender;Lnet/minecraft/client/renderer/feature/FeatureRenderDispatcher$PreparedFrame;Lcom/mojang/renderpearl/api/commands/RenderPass;)V",
-		shift = At.Shift.AFTER))
-	private void realisticTnt$captureDepth(CallbackInfo ci, @Local RenderTarget target, @Local LocalRef<RenderPass> active) {
-		if (!ShockwaveRenderer.needsOpaqueDepth()) return;
-		active.get().close();
-		active.set(null);
-		ShockwaveRenderer.captureOpaqueDepth(target);
-		RenderPass resumed = RenderSystem.getDevice().createCommandEncoder().createRenderPass(
-			() -> "realistic_tnt:resume_world", target.getColorTextureView(), Optional.empty(),
-			target.getDepthTextureView(), OptionalDouble.empty());
-		active.set(resumed);
-		RenderSystem.bindDefaultUniforms(resumed);
+	@Inject(method = "renderSectionLayer", at = @At("HEAD"))
+	private void realisticTnt$captureOpaqueDepth(
+		RenderType renderType,
+		double camX,
+		double camY,
+		double camZ,
+		Matrix4f frustumMatrix,
+		Matrix4f projectionMatrix,
+		CallbackInfo ci
+	) {
+		if (renderType == RenderType.translucent() && ShockwaveRenderer.needsOpaqueDepth()) {
+			ShockwaveRenderer.captureOpaqueDepth(Minecraft.getInstance().getMainRenderTarget());
+		}
 	}
 }

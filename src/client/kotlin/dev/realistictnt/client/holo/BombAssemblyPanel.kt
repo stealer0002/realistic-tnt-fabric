@@ -11,7 +11,7 @@ import net.minecraft.client.player.LocalPlayer
 import net.minecraft.core.BlockPos
 import net.minecraft.core.registries.BuiltInRegistries
 import net.minecraft.network.chat.Component
-import net.minecraft.resources.Identifier
+import net.minecraft.resources.ResourceLocation
 import net.minecraft.world.item.Item
 import net.minecraft.world.item.ItemStack
 import net.minecraft.world.phys.Vec3
@@ -133,8 +133,8 @@ class BombAssemblyPanel(
 	}
 
 	private fun resolveItem(itemId: String): Item? {
-		val id = Identifier.tryParse(itemId) ?: return null
+		val id = ResourceLocation.tryParse(itemId) ?: return null
 		if (!BuiltInRegistries.ITEM.containsKey(id)) return null
-		return BuiltInRegistries.ITEM.getValue(id)
+		return BuiltInRegistries.ITEM.get(id)
 	}
 }

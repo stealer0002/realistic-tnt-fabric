@@ -128,7 +128,8 @@ object FireEngine {
 		val reg = FlammableBlockRegistry.getDefaultInstance()
 		for (d in Direction.entries) {
 			val st = level.getBlockState(pos.relative(d))
-			if (st.ignitedByLava() || reg.get(st.block) != null) return true
+			val entry = reg.get(st.block)
+			if (st.ignitedByLava() || (entry != null && (entry.burnChance > 0 || entry.spreadChance > 0))) return true
 		}
 		return false
 	}

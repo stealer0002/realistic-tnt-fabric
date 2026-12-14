@@ -3,12 +3,11 @@ package dev.realistictnt.client
 import com.mojang.blaze3d.vertex.PoseStack
 import com.mojang.blaze3d.vertex.VertexConsumer
 import dev.realistictnt.RealisticTnt
-import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderContext
-import net.minecraft.client.Minecraft
-import net.minecraft.client.renderer.rendertype.RenderTypes
+import net.fabricmc.fabric.api.client.rendering.v1.WorldRenderContext
+import net.minecraft.client.renderer.LightTexture
+import net.minecraft.client.renderer.RenderType
 import net.minecraft.client.renderer.texture.OverlayTexture
-import net.minecraft.resources.Identifier
-import net.minecraft.util.LightCoordsUtil
+import net.minecraft.resources.ResourceLocation
 import java.util.UUID
 import kotlin.math.PI
 import kotlin.math.exp
@@ -26,7 +25,7 @@ object ContrailRibbonRenderer {
 	const val LIFE_TICKS: Int = 640
 	private const val MAX_RANGE: Double = 1400.0
 	private const val MAX_SAMPLES: Int = LIFE_TICKS + 8
-	private val TEXTURE: Identifier = Identifier.fromNamespaceAndPath(RealisticTnt.MOD_ID, "textures/entity/contrail_ribbon.png")
+	private val TEXTURE: ResourceLocation = ResourceLocation.fromNamespaceAndPath(RealisticTnt.MOD_ID, "textures/entity/contrail_ribbon.png")
 	private val PAIR_CENTRE: FloatArray = floatArrayOf(-8.5f, -8.5f, 8.5f, 8.5f)
 
 	/** One tick of one engine: centre-line point (the engine's x offset is applied later), the plane's lateral axis. */
@@ -87,27 +86,26 @@ object ContrailRibbonRenderer {
 		return t * t * (3.0 - 2.0 * t)
 	}
 
-	fun onCollectSubmits(ctx: LevelRenderContext) {
+	fun onWorldRender(ctx: WorldRenderContext) {
 		if (trails.isEmpty()) return
-		val mc = Minecraft.getInstance()
-		val partial = mc.deltaTracker.getGameTimeDeltaPartialTick(false).toDouble()
-		val cam = ctx.levelState().cameraRenderState.pos
+		val pose = ctx.matrixStack() ?: return
+		val consumers = ctx.consumers() ?: return
+		val partial = ctx.tickCounter().getGameTimeDeltaPartialTick(false).toDouble()
+		val cam = ctx.camera().position
 		val now = clock.toDouble() + partial
-		val pose = ctx.poseStack()
-		val collector = ctx.submitNodeCollector()
 		val snapshot = trails.values.toList()
 		pose.pushPose()
-		collector.submitCustomGeometry(pose, RenderTypes.breezeWind(TEXTURE, 0.0f, 0.0f)) { p, vc ->
-			for (trail in snapshot) {
-				for (e in trail.engineX.indices) {
-					drawStrip(
-						vc, p, trail.samples[e], e,
-						trail.engineX[e].toDouble(),
-						trail.pairCentre[e].toDouble(),
-						trail.widthScale,
-						now, cam.x, cam.y, cam.z,
-					)
-				}
+		val vc = consumers.getBuffer(RenderType.breezeWind(TEXTURE, 0.0f, 0.0f))
+		val p = pose.last()
+		for (trail in snapshot) {
+			for (e in trail.engineX.indices) {
+				drawStrip(
+					vc, p, trail.samples[e], e,
+					trail.engineX[e].toDouble(),
+					trail.pairCentre[e].toDouble(),
+					trail.widthScale,
+					now, cam.x, cam.y, cam.z,
+				)
 			}
 		}
 		pose.popPose()
@@ -198,7 +196,7 @@ object ContrailRibbonRenderer {
 			.setColor((a shl 24) or 0x00F4F7FF)
 			.setUv(u, 0.5f)
 			.setOverlay(OverlayTexture.NO_OVERLAY)
-			.setLight(LightCoordsUtil.FULL_BRIGHT)
+			.setLight(LightTexture.FULL_BRIGHT)
 			.setNormal(p, 0f, 1f, 0f)
 	}
 }

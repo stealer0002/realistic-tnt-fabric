@@ -1,7 +1,8 @@
 package dev.realistictnt.client
 
+import dev.realistictnt.B36BomberEntity
 import dev.realistictnt.RealisticTnt
-import net.minecraft.client.model.EntityModel
+import net.minecraft.client.model.HierarchicalModel
 import net.minecraft.client.model.geom.ModelLayerLocation
 import net.minecraft.client.model.geom.ModelPart
 import net.minecraft.client.model.geom.PartPose
@@ -9,21 +10,33 @@ import net.minecraft.client.model.geom.builders.CubeListBuilder
 import net.minecraft.client.model.geom.builders.LayerDefinition
 import net.minecraft.client.model.geom.builders.MeshDefinition
 import net.minecraft.client.model.geom.builders.PartDefinition
-import net.minecraft.client.renderer.rendertype.RenderTypes
-import net.minecraft.resources.Identifier
+import net.minecraft.client.renderer.RenderType
+import net.minecraft.resources.ResourceLocation
 
 /**
  * Code-defined Convair B-36 Peacemaker (~49 m long, 70 m span, six pusher propellers on the
  * trailing edge, four jets in two underwing pods). Parts and texture come from pixel-art/b36/build.py.
  */
-class B36Model(root: ModelPart) : EntityModel<Tu16RenderState>(root, RenderTypes::entitySolid) {
+class B36Model(private val root: ModelPart) : HierarchicalModel<B36BomberEntity>(RenderType::entitySolid) {
+	override fun root(): ModelPart = root
+
+	override fun setupAnim(
+		entity: B36BomberEntity,
+		limbSwing: Float,
+		limbSwingAmount: Float,
+		ageInTicks: Float,
+		netHeadYaw: Float,
+		headPitch: Float,
+	) {
+	}
+
 	companion object {
 		val LAYER: ModelLayerLocation = ModelLayerLocation(
-			Identifier.fromNamespaceAndPath(RealisticTnt.MOD_ID, "b36"),
+			ResourceLocation.fromNamespaceAndPath(RealisticTnt.MOD_ID, "b36"),
 			"main",
 		)
 
-		val TEXTURE: Identifier = Identifier.fromNamespaceAndPath(RealisticTnt.MOD_ID, "textures/entity/b36.png")
+		val TEXTURE: ResourceLocation = ResourceLocation.fromNamespaceAndPath(RealisticTnt.MOD_ID, "textures/entity/b36.png")
 
 		const val UNITS_PER_METRE: Float = 4.0f
 		/** Jet pod centres for the contrails, in blocks (model units / 4). */

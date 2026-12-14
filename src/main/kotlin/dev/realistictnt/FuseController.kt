@@ -8,10 +8,7 @@ import dev.realistictnt.core.FuseState
 import dev.realistictnt.core.Int2
 import dev.realistictnt.core.Int3
 import net.minecraft.core.BlockPos
-import net.minecraft.core.Registry
-import net.minecraft.core.registries.BuiltInRegistries
 import net.minecraft.network.chat.Component
-import net.minecraft.resources.Identifier
 import net.minecraft.server.level.ServerLevel
 import net.minecraft.server.level.ServerPlayer
 import net.minecraft.server.level.TicketType
@@ -19,6 +16,7 @@ import net.minecraft.world.entity.Entity
 import net.minecraft.world.entity.item.PrimedTnt
 import net.minecraft.world.level.ChunkPos
 import net.minecraft.world.phys.AABB
+import java.util.Comparator
 import java.util.UUID
 import kotlin.math.floor
 import kotlin.math.max
@@ -43,39 +41,28 @@ object FuseController {
 	private var nextFuseId: Long = 1L
 	private var suppressEntityLoad: Boolean = false
 
-	private var fuseTicketType: TicketType = TicketType.PORTAL
+	private var fuseTicketType: TicketType<ChunkPos> = TicketType.create(
+		"${RealisticTnt.MOD_ID}_fuse",
+		Comparator.comparingLong(ChunkPos::toLong)
+	)
 
 	/**
 	 * Keeps the far part of a strike's blast area loaded without simulating it. Simulating ~1,000 chunks
 	 * (every mob, dropped item and random tick in them) for the whole life of a megaton crater halved the
 	 * server's tick rate; the crater only needs the chunks loaded to write blocks into them.
+	 * In 1.21.1 addRegionTicket uses level = 33 - radius, so radius 0 holds FullChunkStatus.FULL (loaded, not ticking).
 	 */
-	private var areaTicketType: TicketType = TicketType.PORTAL
+	private var areaTicketType: TicketType<ChunkPos> = TicketType.create(
+		"${RealisticTnt.MOD_ID}_blast_area",
+		Comparator.comparingLong(ChunkPos::toLong)
+	)
 	private val areaRefCounts: MutableMap<String, MutableMap<Int2, Int>> = HashMap()
 	var usingPortalFallback: Boolean = false
 		private set
 
 	fun initTicketType() {
-		try {
-			fuseTicketType = Registry.register(
-				BuiltInRegistries.TICKET_TYPE,
-				Identifier.fromNamespaceAndPath(RealisticTnt.MOD_ID, "fuse"),
-				TicketType(
-					0L,
-					TicketType.FLAG_LOADING or TicketType.FLAG_SIMULATION or TicketType.FLAG_KEEP_DIMENSION_ACTIVE
-				)
-			)
-			areaTicketType = Registry.register(
-				BuiltInRegistries.TICKET_TYPE,
-				Identifier.fromNamespaceAndPath(RealisticTnt.MOD_ID, "blast_area"),
-				TicketType(0L, TicketType.FLAG_LOADING or TicketType.FLAG_KEEP_DIMENSION_ACTIVE)
-			)
-			usingPortalFallback = false
-		} catch (t: Throwable) {
-			RealisticTnt.LOGGER.warn("Could not register custom TicketType, falling back to TicketType.PORTAL: ${t.message}")
-			fuseTicketType = TicketType.PORTAL
-			usingPortalFallback = true
-		}
+		// TicketType instances are created via TicketType.create in 1.21.1 (no BuiltInRegistries.TICKET_TYPE).
+		usingPortalFallback = false
 	}
 
 	fun <T> withFixedFuseSuppress(block: () -> T): T {
@@ -246,11 +233,15 @@ object FuseController {
 			val prev = counts[chunk] ?: 0
 			if (on) {
 				counts[chunk] = prev + 1
-				if (prev == 0) level.chunkSource.addTicketWithRadius(areaTicketType, ChunkPos(chunk.x, chunk.z), 1)
+				if (prev == 0) {
+					val cp = ChunkPos(chunk.x, chunk.z)
+					level.chunkSource.addRegionTicket(areaTicketType, cp, 0, cp)
+				}
 			} else if (prev > 0) {
 				if (prev == 1) {
 					counts.remove(chunk)
-					level.chunkSource.removeTicketWithRadius(areaTicketType, ChunkPos(chunk.x, chunk.z), 1)
+					val cp = ChunkPos(chunk.x, chunk.z)
+					level.chunkSource.removeRegionTicket(areaTicketType, cp, 0, cp)
 				} else {
 					counts[chunk] = prev - 1
 				}
@@ -290,6 +281,9 @@ object FuseController {
 
 	fun onLevelTick(level: ServerLevel) {
 		val dimension = WorldOps.dimensionId(level)
+		if ((chunkRefCounts[dimension]?.isNotEmpty() == true) || (areaRefCounts[dimension]?.isNotEmpty() == true)) {
+			level.resetEmptyTime()
+		}
 		followFuses(level, dimension)
 		countdown(level, dimension)
 	}
@@ -343,9 +337,10 @@ object FuseController {
 				f.held = true
 				toHold.add(f.chunks.toList())
 			} else if (usingPortalFallback) {
-				// Refresh PORTAL tickets so their 300-tick timeout never expires while held.
+				// Refresh tickets if fallback is ever used.
 				for (c in f.chunks) {
-					level.chunkSource.addTicketWithRadius(fuseTicketType, ChunkPos(c.x, c.z), 2)
+					val cp = ChunkPos(c.x, c.z)
+					level.chunkSource.addRegionTicket(fuseTicketType, cp, 2, cp)
 				}
 			}
 
@@ -431,13 +426,15 @@ object FuseController {
 		if (on) {
 			counts[chunk] = prev + 1
 			if (prev == 0) {
-				level.chunkSource.addTicketWithRadius(fuseTicketType, ChunkPos(chunk.x, chunk.z), 2)
+				val cp = ChunkPos(chunk.x, chunk.z)
+				level.chunkSource.addRegionTicket(fuseTicketType, cp, 2, cp)
 			}
 		} else if (prev > 0) {
 			val next = prev - 1
 			if (next == 0) {
 				counts.remove(chunk)
-				level.chunkSource.removeTicketWithRadius(fuseTicketType, ChunkPos(chunk.x, chunk.z), 2)
+				val cp = ChunkPos(chunk.x, chunk.z)
+				level.chunkSource.removeRegionTicket(fuseTicketType, cp, 2, cp)
 			} else {
 				counts[chunk] = next
 			}
@@ -476,7 +473,7 @@ object FuseController {
 					} else {
 						""
 					}
-					player.sendOverlayMessage(Component.literal(text).withStyle { it.withColor(0xFFAA00) })
+					player.displayClientMessage(Component.literal(text).withStyle { it.withColor(0xFFAA00) }, true)
 				}
 				continue
 			}
@@ -485,7 +482,7 @@ object FuseController {
 			if (last == null) {
 				counted[uuid] = Counted(secs, shown.id, now)
 				val text = BlastMath.countdownText(shown.mass, secs)
-				player.sendOverlayMessage(Component.literal(text).withStyle { it.withColor(0xFF5555) })
+				player.displayClientMessage(Component.literal(text).withStyle { it.withColor(0xFF5555) }, true)
 				continue
 			}
 			val same = last.fuseId == shown.id
@@ -497,7 +494,7 @@ object FuseController {
 			if (changed || due) {
 				counted[uuid] = Counted(secs, shown.id, now)
 				val text = BlastMath.countdownText(shown.mass, secs)
-				player.sendOverlayMessage(Component.literal(text).withStyle { it.withColor(0xFF5555) })
+				player.displayClientMessage(Component.literal(text).withStyle { it.withColor(0xFF5555) }, true)
 			} else {
 				counted[uuid] = last.copy(secs = secs)
 			}

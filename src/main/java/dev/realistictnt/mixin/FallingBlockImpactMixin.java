@@ -15,11 +15,11 @@ public abstract class FallingBlockImpactMixin {
 		method = "tick",
 		at = @At(
 			value = "INVOKE",
-			target = "Lnet/minecraft/world/level/Level;setBlockAndUpdate(Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/level/block/state/BlockState;)Z"
+			target = "Lnet/minecraft/world/level/Level;setBlock(Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/level/block/state/BlockState;I)Z"
 		)
 	)
-	private boolean realisticTnt$afterLandingPlacement(Level level, BlockPos pos, BlockState state) {
-		boolean placed = level.setBlockAndUpdate(pos, state);
+	private boolean realisticTnt$afterLandingPlacement(Level level, BlockPos pos, BlockState state, int flags) {
+		boolean placed = level.setBlock(pos, state, flags);
 		if (placed) {
 			WorldOps.INSTANCE.onTrackedDebrisLanding((FallingBlockEntity) (Object) this, pos);
 		}

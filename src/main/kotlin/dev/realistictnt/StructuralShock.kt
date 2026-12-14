@@ -45,7 +45,7 @@ object StructuralShock {
 	private val builtTier: java.util.IdentityHashMap<Block, Int> by lazy {
 		val out = java.util.IdentityHashMap<Block, Int>()
 		for (entry in BuiltInRegistries.BLOCK.entrySet()) {
-			val id = entry.key.identifier()
+			val id = entry.key.location()
 			if (id.namespace != "minecraft") continue
 			val path = id.path
 			val name = "minecraft:$path"
@@ -131,8 +131,8 @@ object StructuralShock {
 		val cy = blast.center[1]
 		val cz = blast.center[2]
 		val shockSize = BlastMath.shockSize(blast.size, blast.shock)
-		val minY = level.minY
-		val maxY = level.maxY
+		val minY = level.minBuildHeight
+		val maxY = level.maxBuildHeight - 1
 		val dyMax = max(abs(minY - cy), abs(maxY + 1 - cy))
 		val from2 = from * from
 		val to2 = effectiveTo * effectiveTo
@@ -175,7 +175,7 @@ object StructuralShock {
 			for (si in sections.indices) {
 				val section = sections[si]
 				if (section.hasOnlyAir()) continue
-				val sy0 = (chunk.getMinSectionY() + si) * 16.0
+				val sy0 = (chunk.minSection + si) * 16.0
 				val nearY = max(0.0, max(sy0 - cy, cy - (sy0 + 16.0)))
 				if (near2 + nearY * nearY > to2) continue
 				val farY = max(abs(sy0 - cy), abs(sy0 + 16.0 - cy))

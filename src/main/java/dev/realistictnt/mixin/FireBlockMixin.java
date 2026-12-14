@@ -22,21 +22,22 @@ public abstract class FireBlockMixin {
 		method = "checkBurnOut(Lnet/minecraft/world/level/Level;Lnet/minecraft/core/BlockPos;ILnet/minecraft/util/RandomSource;I)V",
 		at = @At(
 			value = "INVOKE",
-			target = "Lnet/minecraft/world/level/block/TntBlock;prime(Lnet/minecraft/world/level/Level;Lnet/minecraft/core/BlockPos;)Z"
+			target = "Lnet/minecraft/world/level/block/TntBlock;explode(Lnet/minecraft/world/level/Level;Lnet/minecraft/core/BlockPos;)V"
 		)
 	)
-	private boolean realisticTnt$primeBurntValued(
+	private void realisticTnt$primeBurntValued(
 		Level level,
 		BlockPos pos,
-		Operation<Boolean> original,
+		Operation<Void> original,
 		@Local BlockState burnt
 	) {
 		if (!(burnt.getBlock() instanceof ValuedTntBlock)) {
-			return original.call(level, pos);
+			original.call(level, pos);
+			return;
 		}
 		ValuedTntBlock.BURNT_STATE.set(burnt);
 		try {
-			return original.call(level, pos);
+			original.call(level, pos);
 		} finally {
 			ValuedTntBlock.BURNT_STATE.remove();
 		}

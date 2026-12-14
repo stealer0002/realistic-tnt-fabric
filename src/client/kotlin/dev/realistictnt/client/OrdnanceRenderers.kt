@@ -9,112 +9,74 @@ import dev.realistictnt.Sc500Block
 import dev.realistictnt.Sc500Entity
 import dev.realistictnt.ThreeBlockOrdnanceBlock
 import dev.realistictnt.TrocanoEntity
-import net.minecraft.client.renderer.SubmitNodeCollector
-import net.minecraft.client.renderer.block.BlockModelRenderState
-import net.minecraft.client.renderer.block.BlockModelResolver
+import net.minecraft.client.renderer.MultiBufferSource
+import net.minecraft.client.renderer.block.BlockRenderDispatcher
 import net.minecraft.client.renderer.entity.EntityRenderer
 import net.minecraft.client.renderer.entity.EntityRendererProvider
-import net.minecraft.client.renderer.entity.TntMinecartRenderer
-import net.minecraft.client.renderer.entity.TntRenderer
-import net.minecraft.client.renderer.entity.state.EntityRenderState
-import net.minecraft.client.renderer.state.level.CameraRenderState
 import net.minecraft.client.renderer.texture.OverlayTexture
+import net.minecraft.client.renderer.texture.TextureAtlas
 import net.minecraft.core.Direction
+import net.minecraft.resources.ResourceLocation
 import net.minecraft.world.level.block.Block
-import net.minecraft.world.phys.AABB
-
-class ThreeBlockOrdnanceRenderState : EntityRenderState() {
-	var aerial: Boolean = false
-	var freefall: Boolean = false
-	var chuteOpen: Boolean = false
-	var pitch: Float = 0.0f
-	var parachute: Boolean = true
-	var fuseRemainingInTicks: Float = 80.0f
-	var yaw: Float = 0.0f
-	val noseModel: BlockModelRenderState = BlockModelRenderState()
-	val coreModel: BlockModelRenderState = BlockModelRenderState()
-	val tailModel: BlockModelRenderState = BlockModelRenderState()
-	val parachuteModel: BlockModelRenderState = BlockModelRenderState()
-}
+import net.minecraft.world.level.block.state.BlockState
 
 private object OrdnanceRenderHelper {
-	fun extractThreeBlockModels(
-		resolver: BlockModelResolver,
-		parts: MoabDeliveryParts,
-		block: Block,
-		state: ThreeBlockOrdnanceRenderState,
-		useAirModels: Boolean,
-	) {
+	fun threeBlockStates(block: Block, useAirModels: Boolean): Array<BlockState> {
 		val base = block.defaultBlockState().setValue(ThreeBlockOrdnanceBlock.FACING, Direction.NORTH)
 		val nosePart = if (useAirModels) MoabPart.NOSE_AIR else MoabPart.NOSE
 		val corePart = if (useAirModels) MoabPart.CORE_AIR else MoabPart.CORE
 		val tailPart = if (useAirModels) MoabPart.TAIL_AIR else MoabPart.TAIL
-		resolver.update(state.noseModel, base.setValue(ThreeBlockOrdnanceBlock.PART, nosePart), TntRenderer.BLOCK_DISPLAY_CONTEXT)
-		resolver.update(state.coreModel, base.setValue(ThreeBlockOrdnanceBlock.PART, corePart), TntRenderer.BLOCK_DISPLAY_CONTEXT)
-		resolver.update(state.tailModel, base.setValue(ThreeBlockOrdnanceBlock.PART, tailPart), TntRenderer.BLOCK_DISPLAY_CONTEXT)
-		val chuteState = base.setValue(ThreeBlockOrdnanceBlock.PART, MoabPart.PARACHUTE)
-		resolver.update(state.parachuteModel, chuteState, TntRenderer.BLOCK_DISPLAY_CONTEXT)
-		parts.resolve(chuteState)
+		return arrayOf(
+			base.setValue(ThreeBlockOrdnanceBlock.PART, nosePart),
+			base.setValue(ThreeBlockOrdnanceBlock.PART, corePart),
+			base.setValue(ThreeBlockOrdnanceBlock.PART, tailPart),
+			base.setValue(ThreeBlockOrdnanceBlock.PART, MoabPart.PARACHUTE),
+		)
 	}
 
-	fun submitThreeBlockHull(
-		state: ThreeBlockOrdnanceRenderState,
+	fun renderThreeBlockHull(
+		blockRenderer: BlockRenderDispatcher,
+		states: Array<BlockState>,
 		poseStack: PoseStack,
-		collector: SubmitNodeCollector,
+		bufferSource: MultiBufferSource,
+		packedLight: Int,
 		lit: Boolean,
 	) {
-		submitBlockPart(state.coreModel, poseStack, collector, state.lightCoords, lit, state.outlineColor, 0.0f)
-		submitBlockPart(state.noseModel, poseStack, collector, state.lightCoords, lit, state.outlineColor, -1.0f)
-		submitBlockPart(state.tailModel, poseStack, collector, state.lightCoords, lit, state.outlineColor, 1.0f)
+		MoabDeliveryParts.renderBlockPart(blockRenderer, states[1], poseStack, bufferSource, packedLight, lit, 0.0f)
+		MoabDeliveryParts.renderBlockPart(blockRenderer, states[0], poseStack, bufferSource, packedLight, lit, -1.0f)
+		MoabDeliveryParts.renderBlockPart(blockRenderer, states[2], poseStack, bufferSource, packedLight, lit, 1.0f)
 	}
 
-	fun submitPlacedThreeBlock(
-		state: ThreeBlockOrdnanceRenderState,
+	fun renderPlacedThreeBlock(
+		blockRenderer: BlockRenderDispatcher,
+		states: Array<BlockState>,
+		fuse: Float,
 		poseStack: PoseStack,
-		collector: SubmitNodeCollector,
+		bufferSource: MultiBufferSource,
+		packedLight: Int,
 	) {
-		val fuse = state.fuseRemainingInTicks
 		if (fuse < 10.0f) {
-			val swell = 1.0f + TntRenderer.getSwellAmount(fuse)
+			val swell = MoabDeliveryParts.tntSwellScale(fuse)
 			poseStack.scale(swell, swell, swell)
 		}
 		poseStack.translate(-0.5f, 0.0f, -0.5f)
-		submitThreeBlockHull(state, poseStack, collector, lit = TntRenderer.isLit(fuse))
+		renderThreeBlockHull(blockRenderer, states, poseStack, bufferSource, packedLight, lit = MoabDeliveryParts.isTntLit(fuse))
 	}
 
-	fun submitAerialNoseDownHull(
-		state: ThreeBlockOrdnanceRenderState,
+	fun renderAerialNoseDownHull(
+		blockRenderer: BlockRenderDispatcher,
+		states: Array<BlockState>,
+		pitchRaw: Float,
 		poseStack: PoseStack,
-		collector: SubmitNodeCollector,
+		bufferSource: MultiBufferSource,
+		packedLight: Int,
 	) {
-		val pitch = state.pitch.coerceIn(0.0f, 1.0f)
+		val pitch = pitchRaw.coerceIn(0.0f, 1.0f)
 		poseStack.pushPose()
 		poseStack.translate(0.0f, 0.5f + pitch, 0.0f)
-		poseStack.rotateDegrees(Axis.XP, -90.0f * pitch)
+		poseStack.mulPose(Axis.XP.rotationDegrees(-90.0f * pitch))
 		poseStack.translate(-0.5f, -0.5f, -0.5f)
-		submitThreeBlockHull(state, poseStack, collector, lit = false)
-		poseStack.popPose()
-	}
-
-	fun submitBlockPart(
-		model: BlockModelRenderState,
-		poseStack: PoseStack,
-		collector: SubmitNodeCollector,
-		lightCoords: Int,
-		lit: Boolean,
-		outlineColor: Int,
-		zOffset: Float,
-	) {
-		if (model.isEmpty) return
-		poseStack.pushPose()
-		if (zOffset != 0.0f) {
-			poseStack.translate(0.0f, 0.0f, zOffset)
-		}
-		if (lit) {
-			TntMinecartRenderer.submitWhiteSolidBlock(model, poseStack, collector, lightCoords, true, outlineColor)
-		} else {
-			model.submit(poseStack, collector, lightCoords, OverlayTexture.NO_OVERLAY, outlineColor)
-		}
+		renderThreeBlockHull(blockRenderer, states, poseStack, bufferSource, packedLight, lit = false)
 		poseStack.popPose()
 	}
 }
@@ -126,71 +88,54 @@ private object OrdnanceRenderHelper {
 class Rds37Renderer(
 	context: EntityRendererProvider.Context,
 	private val block: Block = ModContent.RDS37,
-) : EntityRenderer<Rds37Entity, ThreeBlockOrdnanceRenderState>(context) {
+) : EntityRenderer<Rds37Entity>(context) {
 
-	private val blockModelResolver: BlockModelResolver = context.blockModelResolver
-	private val parts = MoabDeliveryParts(blockModelResolver)
+	private val blockRenderer: BlockRenderDispatcher = context.blockRenderDispatcher
 
 	init {
 		shadowRadius = 0.7f
 	}
 
-	override fun createRenderState(): ThreeBlockOrdnanceRenderState = ThreeBlockOrdnanceRenderState()
+	override fun getTextureLocation(entity: Rds37Entity): ResourceLocation = TextureAtlas.LOCATION_BLOCKS
 
-	override fun getBoundingBoxForCulling(entity: Rds37Entity, partialTick: Float): AABB =
-		super.getBoundingBoxForCulling(entity, partialTick).inflate(6.0, 8.0, 6.0)
-
-	override fun extractRenderState(entity: Rds37Entity, state: ThreeBlockOrdnanceRenderState, partialTick: Float) {
-		super.extractRenderState(entity, state, partialTick)
-		state.aerial = entity.isAerial()
-		state.freefall = true
-		state.chuteOpen = entity.isChuteOpen()
-		state.pitch = entity.pitchFraction()
-		state.parachute = entity.hasParachute()
-		state.fuseRemainingInTicks = (entity.fuse().toFloat() - partialTick).coerceAtLeast(0.0f)
-		state.yaw = entity.bombYaw()
-		state.ageInTicks = entity.tickCount + partialTick
-
-		OrdnanceRenderHelper.extractThreeBlockModels(
-			resolver = blockModelResolver,
-			parts = parts,
-			block = block,
-			state = state,
-			useAirModels = state.aerial,
-		)
-	}
-
-	override fun submit(
-		state: ThreeBlockOrdnanceRenderState,
+	override fun render(
+		entity: Rds37Entity,
+		entityYaw: Float,
+		partialTick: Float,
 		poseStack: PoseStack,
-		submitNodeCollector: SubmitNodeCollector,
-		cameraState: CameraRenderState,
+		bufferSource: MultiBufferSource,
+		packedLight: Int,
 	) {
-		poseStack.pushPose()
-		poseStack.rotateDegrees(Axis.YP, 180.0f - state.yaw)
+		val aerial = entity.isAerial()
+		val states = OrdnanceRenderHelper.threeBlockStates(block, useAirModels = aerial)
 
-		if (state.aerial) {
-			OrdnanceRenderHelper.submitAerialNoseDownHull(state, poseStack, submitNodeCollector)
-			if (state.parachute && state.chuteOpen && !state.parachuteModel.isEmpty) {
+		poseStack.pushPose()
+		poseStack.mulPose(Axis.YP.rotationDegrees(180.0f - entity.bombYaw()))
+
+		if (aerial) {
+			OrdnanceRenderHelper.renderAerialNoseDownHull(
+				blockRenderer,
+				states,
+				entity.pitchFraction(),
+				poseStack,
+				bufferSource,
+				packedLight,
+			)
+			if (entity.hasParachute() && entity.isChuteOpen()) {
 				poseStack.pushPose()
 				poseStack.translate(0.0f, 2.9f, 0.0f)
 				poseStack.scale(2.2f, 2.2f, 2.2f)
 				poseStack.translate(-0.5f, 0.0f, -0.5f)
-				state.parachuteModel.submit(
-					poseStack,
-					submitNodeCollector,
-					state.lightCoords,
-					OverlayTexture.NO_OVERLAY,
-					state.outlineColor,
-				)
+				blockRenderer.renderSingleBlock(states[3], poseStack, bufferSource, packedLight, OverlayTexture.NO_OVERLAY)
 				poseStack.popPose()
 			}
 		} else {
-			OrdnanceRenderHelper.submitPlacedThreeBlock(state, poseStack, submitNodeCollector)
+			val fuse = (entity.fuse().toFloat() - partialTick).coerceAtLeast(0.0f)
+			OrdnanceRenderHelper.renderPlacedThreeBlock(blockRenderer, states, fuse, poseStack, bufferSource, packedLight)
 		}
 
 		poseStack.popPose()
-		super.submit(state, poseStack, submitNodeCollector, cameraState)
+		super.render(entity, entityYaw, partialTick, poseStack, bufferSource, packedLight)
 	}
 }
 
@@ -201,166 +146,142 @@ class Rds37Renderer(
 class TrocanoRenderer(
 	context: EntityRendererProvider.Context,
 	private val block: Block = ModContent.TROCANO,
-) : EntityRenderer<TrocanoEntity, ThreeBlockOrdnanceRenderState>(context) {
+) : EntityRenderer<TrocanoEntity>(context) {
 
-	private val blockModelResolver: BlockModelResolver = context.blockModelResolver
-	private val parts = MoabDeliveryParts(blockModelResolver)
+	private val blockRenderer: BlockRenderDispatcher = context.blockRenderDispatcher
+	private val parts = MoabDeliveryParts(blockRenderer)
 
 	init {
 		shadowRadius = 0.7f
 	}
 
-	override fun createRenderState(): ThreeBlockOrdnanceRenderState = ThreeBlockOrdnanceRenderState()
+	override fun getTextureLocation(entity: TrocanoEntity): ResourceLocation = TextureAtlas.LOCATION_BLOCKS
 
-	override fun getBoundingBoxForCulling(entity: TrocanoEntity, partialTick: Float): AABB =
-		super.getBoundingBoxForCulling(entity, partialTick).inflate(6.0, 6.0, 6.0)
-
-	override fun extractRenderState(entity: TrocanoEntity, state: ThreeBlockOrdnanceRenderState, partialTick: Float) {
-		super.extractRenderState(entity, state, partialTick)
-		state.aerial = entity.isAerial()
-		state.freefall = entity.stage() == TrocanoEntity.Stage.FREEFALL
-		state.chuteOpen = true
-		state.pitch = entity.pitchFraction()
-		state.parachute = entity.hasParachute()
-		state.fuseRemainingInTicks = (entity.fuse().toFloat() - partialTick).coerceAtLeast(0.0f)
-		state.yaw = entity.bombYaw()
-		state.ageInTicks = entity.tickCount + partialTick
-
-		OrdnanceRenderHelper.extractThreeBlockModels(
-			resolver = blockModelResolver,
-			parts = parts,
-			block = block,
-			state = state,
-			useAirModels = state.aerial && state.freefall,
-		)
-	}
-
-	override fun submit(
-		state: ThreeBlockOrdnanceRenderState,
+	override fun render(
+		entity: TrocanoEntity,
+		entityYaw: Float,
+		partialTick: Float,
 		poseStack: PoseStack,
-		submitNodeCollector: SubmitNodeCollector,
-		cameraState: CameraRenderState,
+		bufferSource: MultiBufferSource,
+		packedLight: Int,
 	) {
+		val aerial = entity.isAerial()
+		val freefall = entity.stage() == TrocanoEntity.Stage.FREEFALL
+		val states = OrdnanceRenderHelper.threeBlockStates(block, useAirModels = aerial && freefall)
+
 		poseStack.pushPose()
-		poseStack.rotateDegrees(Axis.YP, 180.0f - state.yaw)
+		poseStack.mulPose(Axis.YP.rotationDegrees(180.0f - entity.bombYaw()))
 
-		if (state.aerial) {
-			val light = state.lightCoords
-			val outline = state.outlineColor
-			OrdnanceRenderHelper.submitAerialNoseDownHull(state, poseStack, submitNodeCollector)
+		if (aerial) {
+			OrdnanceRenderHelper.renderAerialNoseDownHull(
+				blockRenderer,
+				states,
+				entity.pitchFraction(),
+				poseStack,
+				bufferSource,
+				packedLight,
+			)
 
-			if (state.freefall) {
-				if (state.parachute && !state.parachuteModel.isEmpty) {
+			if (freefall) {
+				if (entity.hasParachute()) {
 					poseStack.pushPose()
 					poseStack.translate(0.0f, 2.9f, 0.0f)
 					poseStack.scale(0.6f, 0.6f, 0.6f)
 					poseStack.translate(-0.5f, 0.0f, -0.5f)
-					state.parachuteModel.submit(poseStack, submitNodeCollector, light, OverlayTexture.NO_OVERLAY, outline)
+					blockRenderer.renderSingleBlock(states[3], poseStack, bufferSource, packedLight, OverlayTexture.NO_OVERLAY)
 					poseStack.popPose()
 				}
 			} else {
-				submitExtraction(poseStack, submitNodeCollector, light, outline)
+				renderExtraction(states[3], poseStack, bufferSource, packedLight)
 			}
 		} else {
-			OrdnanceRenderHelper.submitPlacedThreeBlock(state, poseStack, submitNodeCollector)
+			val fuse = (entity.fuse().toFloat() - partialTick).coerceAtLeast(0.0f)
+			OrdnanceRenderHelper.renderPlacedThreeBlock(blockRenderer, states, fuse, poseStack, bufferSource, packedLight)
 		}
 
 		poseStack.popPose()
-		super.submit(state, poseStack, submitNodeCollector, cameraState)
+		super.render(entity, entityYaw, partialTick, poseStack, bufferSource, packedLight)
 	}
 
-	private fun submitExtraction(poseStack: PoseStack, collector: SubmitNodeCollector, light: Int, outline: Int) {
-		parts.submitBox(parts.metal, poseStack, collector, light, outline, 0.0f, -0.06f, 0.0f, 1.3f, 0.12f, 3.5f)
+	private fun renderExtraction(
+		chuteState: BlockState,
+		poseStack: PoseStack,
+		bufferSource: MultiBufferSource,
+		light: Int,
+	) {
+		parts.renderBox(parts.metal, poseStack, bufferSource, light, 0.0f, -0.06f, 0.0f, 1.3f, 0.12f, 3.5f)
 		val canopyCenter = floatArrayOf(0.0f, 3.2f, 5.6f)
-		parts.submitStrut(parts.metal, poseStack, collector, light, outline, floatArrayOf(-0.5f, 0.9f, 1.4f), floatArrayOf(-0.9f, canopyCenter[1], canopyCenter[2]), 0.05f)
-		parts.submitStrut(parts.metal, poseStack, collector, light, outline, floatArrayOf(0.5f, 0.9f, 1.4f), floatArrayOf(0.9f, canopyCenter[1], canopyCenter[2]), 0.05f)
+		parts.renderStrut(parts.metal, poseStack, bufferSource, light, floatArrayOf(-0.5f, 0.9f, 1.4f), floatArrayOf(-0.9f, canopyCenter[1], canopyCenter[2]), 0.05f)
+		parts.renderStrut(parts.metal, poseStack, bufferSource, light, floatArrayOf(0.5f, 0.9f, 1.4f), floatArrayOf(0.9f, canopyCenter[1], canopyCenter[2]), 0.05f)
 		poseStack.pushPose()
 		poseStack.translate(canopyCenter[0], canopyCenter[1], canopyCenter[2])
 		poseStack.scale(1.4f, 1.4f, 1.4f)
 		poseStack.translate(-0.5f, 0.0f, -0.5f)
-		parts.canopy.submit(poseStack, collector, light, OverlayTexture.NO_OVERLAY, outline)
+		blockRenderer.renderSingleBlock(chuteState, poseStack, bufferSource, light, OverlayTexture.NO_OVERLAY)
 		poseStack.popPose()
 	}
-}
-
-class Sc500RenderState : EntityRenderState() {
-	var aerial: Boolean = false
-	var yaw: Float = 0.0f
-	var pitchDeg: Float = 0.0f
-	var fuseRemainingInTicks: Float = 80.0f
-	val model: BlockModelRenderState = BlockModelRenderState()
 }
 
 /**
  * Renders the 1-block SC 500 general-purpose bomb, pitched along its dive/fall velocity trajectory
  * during Stuka drops or swelling/flashing when primed on the ground.
  */
-class Sc500Renderer(context: EntityRendererProvider.Context) :
-	EntityRenderer<Sc500Entity, Sc500RenderState>(context) {
+class Sc500Renderer(context: EntityRendererProvider.Context) : EntityRenderer<Sc500Entity>(context) {
 
-	private val blockModelResolver: BlockModelResolver = context.blockModelResolver
+	private val blockRenderer: BlockRenderDispatcher = context.blockRenderDispatcher
 
 	init {
 		shadowRadius = 0.45f
 	}
 
-	override fun createRenderState(): Sc500RenderState = Sc500RenderState()
+	override fun getTextureLocation(entity: Sc500Entity): ResourceLocation = TextureAtlas.LOCATION_BLOCKS
 
-	override fun extractRenderState(entity: Sc500Entity, state: Sc500RenderState, partialTick: Float) {
-		super.extractRenderState(entity, state, partialTick)
-		state.aerial = entity.isAerial()
-		state.yaw = entity.bombYaw()
-		state.pitchDeg = entity.bombPitchDeg()
-		state.fuseRemainingInTicks = (entity.fuse().toFloat() - partialTick).coerceAtLeast(0.0f)
-		state.ageInTicks = entity.tickCount + partialTick
-
+	override fun render(
+		entity: Sc500Entity,
+		entityYaw: Float,
+		partialTick: Float,
+		poseStack: PoseStack,
+		bufferSource: MultiBufferSource,
+		packedLight: Int,
+	) {
+		val aerial = entity.isAerial()
 		val blockState = ModContent.SC500.defaultBlockState()
 			.setValue(Sc500Block.FACING, Direction.NORTH)
-			.setValue(Sc500Block.AIR, state.aerial)
-		blockModelResolver.update(state.model, blockState, TntRenderer.BLOCK_DISPLAY_CONTEXT)
-	}
+			.setValue(Sc500Block.AIR, aerial)
 
-	override fun submit(
-		state: Sc500RenderState,
-		poseStack: PoseStack,
-		submitNodeCollector: SubmitNodeCollector,
-		cameraState: CameraRenderState,
-	) {
 		poseStack.pushPose()
-		poseStack.rotateDegrees(Axis.YP, 180.0f - state.yaw)
+		poseStack.mulPose(Axis.YP.rotationDegrees(180.0f - entity.bombYaw()))
 
-		if (state.aerial) {
+		if (aerial) {
 			poseStack.translate(0.0f, 0.5f, 0.0f)
-			poseStack.rotateDegrees(Axis.XP, -state.pitchDeg)
+			poseStack.mulPose(Axis.XP.rotationDegrees(-entity.bombPitchDeg()))
 			poseStack.translate(-0.5f, -0.5f, -0.5f)
-			OrdnanceRenderHelper.submitBlockPart(
-				state.model,
+			MoabDeliveryParts.renderBlockPart(
+				blockRenderer,
+				blockState,
 				poseStack,
-				submitNodeCollector,
-				state.lightCoords,
+				bufferSource,
+				packedLight,
 				lit = false,
-				state.outlineColor,
-				0.0f,
 			)
 		} else {
-			val fuse = state.fuseRemainingInTicks
+			val fuse = (entity.fuse().toFloat() - partialTick).coerceAtLeast(0.0f)
 			if (fuse < 10.0f) {
-				val swell = 1.0f + TntRenderer.getSwellAmount(fuse)
+				val swell = MoabDeliveryParts.tntSwellScale(fuse)
 				poseStack.scale(swell, swell, swell)
 			}
 			poseStack.translate(-0.5f, 0.0f, -0.5f)
-			OrdnanceRenderHelper.submitBlockPart(
-				state.model,
+			MoabDeliveryParts.renderBlockPart(
+				blockRenderer,
+				blockState,
 				poseStack,
-				submitNodeCollector,
-				state.lightCoords,
-				lit = TntRenderer.isLit(fuse),
-				state.outlineColor,
-				0.0f,
+				bufferSource,
+				packedLight,
+				lit = MoabDeliveryParts.isTntLit(fuse),
 			)
 		}
 
 		poseStack.popPose()
-		super.submit(state, poseStack, submitNodeCollector, cameraState)
+		super.render(entity, entityYaw, partialTick, poseStack, bufferSource, packedLight)
 	}
 }

@@ -1,11 +1,13 @@
 package dev.realistictnt.client.mixin;
 
+import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import dev.realistictnt.client.ClientBlastManager;
 import net.minecraft.client.resources.sounds.SoundInstance;
 import net.minecraft.client.sounds.SoundEngine;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 @Mixin(SoundEngine.class)
@@ -14,15 +16,24 @@ public class SoundEngineMixin {
 		method = "play",
 		at = @At(
 			value = "INVOKE",
-			target = "Lnet/minecraft/client/resources/sounds/SoundInstance;getOrResolve(Lnet/minecraft/client/sounds/SoundManager;)Lnet/minecraft/client/sounds/WeighedSoundEvents;",
+			target = "Lnet/minecraft/client/resources/sounds/SoundInstance;resolve(Lnet/minecraft/client/sounds/SoundManager;)Lnet/minecraft/client/sounds/WeighedSoundEvents;",
 			shift = At.Shift.AFTER
 		),
 		cancellable = true
 	)
-	private void realisticTnt$suppressVanillaBoom(SoundInstance sound, CallbackInfoReturnable<SoundEngine.PlayResult> cir) {
+	private void realisticTnt$suppressVanillaBoom(SoundInstance sound, CallbackInfo ci) {
 		if (ClientBlastManager.shouldDropVanillaExplode(sound)) {
-			cir.setReturnValue(SoundEngine.PlayResult.NOT_STARTED);
+			ci.cancel();
 		}
+	}
+
+	// In 1.21.1 play() calls calculateVolume(float, SoundSource) instead of calculateVolume(SoundInstance).
+	@ModifyExpressionValue(
+		method = "play(Lnet/minecraft/client/resources/sounds/SoundInstance;)V",
+		at = @At(value = "INVOKE", target = "Lnet/minecraft/client/sounds/SoundEngine;calculateVolume(FLnet/minecraft/sounds/SoundSource;)F")
+	)
+	private float realisticTnt$initialMuffle(float volume, SoundInstance sound) {
+		return volume * ClientBlastManager.muffleMultiplier(sound);
 	}
 
 	@Inject(

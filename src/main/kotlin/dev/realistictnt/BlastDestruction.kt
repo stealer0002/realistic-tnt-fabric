@@ -73,8 +73,8 @@ object BlastDestruction {
 	private fun chunkGroundSurface(chunk: LevelChunk, x: Int, z: Int): Pair<Int, String>? {
 		val lx = x and 15
 		val lz = z and 15
-		val minY = chunk.minY
-		val maxY = chunk.maxY
+		val minY = chunk.minBuildHeight
+		val maxY = chunk.maxBuildHeight - 1
 		val base = chunk.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, lx, lz) + 1
 		val scanLow = max(minY, base - BlastConstants.RIM_DEPTH)
 		val sections = chunk.sections
@@ -97,8 +97,8 @@ object BlastDestruction {
 			val lx = x and 15
 			val lz = z and 15
 			val sections = chunk.sections
-			val minY = chunk.minY
-			val maxY = chunk.maxY
+			val minY = chunk.minBuildHeight
+			val maxY = chunk.maxBuildHeight - 1
 			BlastMath.fallbackRimBaseline(groundY, minY) { sy ->
 				if (sy !in minY..maxY) "" else WorldOps.blockName(sections[chunk.getSectionIndex(sy)].getBlockState(lx, sy and 15, lz))
 			}
@@ -127,8 +127,8 @@ object BlastDestruction {
 			val lx = x and 15
 			val lz = z and 15
 			val sections = chunk.sections
-			val minY = chunk.minY
-			val maxY = chunk.maxY
+			val minY = chunk.minBuildHeight
+			val maxY = chunk.maxBuildHeight - 1
 			BlastMath.fallbackRimBaseline(groundY, minY) { sy ->
 				if (sy !in minY..maxY) "" else WorldOps.blockName(sections[chunk.getSectionIndex(sy)].getBlockState(lx, sy and 15, lz))
 			}
@@ -148,7 +148,7 @@ object BlastDestruction {
 		val tracker = rimTracker(level)
 		tracker.get(x, z)?.let { return it }
 		val baseline = if (BlastMath.isRimDepositMaterial(surfaceName)) {
-			BlastMath.fallbackRimBaseline(groundY, level.minY) { sy ->
+			BlastMath.fallbackRimBaseline(groundY, level.minBuildHeight) { sy ->
 				WorldOps.blockName(level, x, sy, z)
 			}
 		} else {
@@ -230,8 +230,8 @@ object BlastDestruction {
 			recordColumnBaseline(level, chunk, col.x, col.z)
 			val lx = col.x and 15
 			val lz = col.z and 15
-			val minY = chunk.minY
-			val maxY = chunk.maxY
+			val minY = chunk.minBuildHeight
+			val maxY = chunk.maxBuildHeight - 1
 			val sections = chunk.sections
 			val look: (Int3) -> String = { p ->
 				if (p.y !in minY..maxY) "" else WorldOps.blockName(sections[chunk.getSectionIndex(p.y)].getBlockState(lx, p.y and 15, lz))
@@ -368,7 +368,7 @@ object BlastDestruction {
 		BlastMath.forEachRingColumn(center, from, to) { x, z ->
 			val cx = x shr 4
 			val cz = z shr 4
-			val chunkKey = ChunkPos.pack(cx, cz)
+			val chunkKey = ChunkPos.asLong(cx, cz)
 			if (chunkSource.getChunkNow(cx, cz) == null) {
 				noteMissed(level, blast, chunkKey, DeferredBlastMath.PASS_CARVE, from)
 			} else if (!skipsMissed(blast, chunkKey, DeferredBlastMath.PASS_CARVE)) {
@@ -385,8 +385,8 @@ object BlastDestruction {
 			val chunk = chunkSource.getChunkNow(ChunkPos.getX(chunkKey), ChunkPos.getZ(chunkKey)) ?: continue
 			val sections = chunk.sections
 			val wasEmpty = BooleanArray(sections.size) { sections[it].hasOnlyAir() }
-			val minY = chunk.minY
-			val maxY = chunk.maxY
+			val minY = chunk.minBuildHeight
+			val maxY = chunk.maxBuildHeight - 1
 			val highestSec = chunk.highestFilledSectionIndex
 			val highestFilledY = if (highestSec < 0) minY - 1 else (chunk.getSectionYFromSectionIndex(highestSec) shl 4) + 15
 			var changedHere = 0
@@ -478,7 +478,7 @@ object BlastDestruction {
 		BlastMath.forEachRingColumn(blast.center, from, to) { x, z ->
 			val cx = x shr 4
 			val cz = z shr 4
-			val chunkKey = ChunkPos.pack(cx, cz)
+			val chunkKey = ChunkPos.asLong(cx, cz)
 			if (chunkSource.getChunkNow(cx, cz) == null) {
 				noteMissed(level, blast, chunkKey, DeferredBlastMath.PASS_SCORCH, from)
 			} else if (!skipsMissed(blast, chunkKey, DeferredBlastMath.PASS_SCORCH)) {
@@ -494,8 +494,8 @@ object BlastDestruction {
 			val chunk = chunkSource.getChunkNow(ChunkPos.getX(chunkKey), ChunkPos.getZ(chunkKey)) ?: continue
 			val sections = chunk.sections
 			val wasEmpty = BooleanArray(sections.size) { sections[it].hasOnlyAir() }
-			val minY = chunk.minY
-			val maxY = chunk.maxY
+			val minY = chunk.minBuildHeight
+			val maxY = chunk.maxBuildHeight - 1
 			var changedHere = 0
 
 			for (ci in 0 until cols.count) {
@@ -539,7 +539,7 @@ object BlastDestruction {
 		BlastMath.forEachRingColumn(blast.center, from, to) { x, z ->
 			val cx = x shr 4
 			val cz = z shr 4
-			val chunkKey = ChunkPos.pack(cx, cz)
+			val chunkKey = ChunkPos.asLong(cx, cz)
 			if (chunkSource.getChunkNow(cx, cz) == null) {
 				noteMissed(level, blast, chunkKey, DeferredBlastMath.PASS_RIM, from)
 			} else if (!skipsMissed(blast, chunkKey, DeferredBlastMath.PASS_RIM)) {
@@ -554,8 +554,8 @@ object BlastDestruction {
 			val chunk = chunkSource.getChunkNow(ChunkPos.getX(chunkKey), ChunkPos.getZ(chunkKey)) ?: continue
 			val sections = chunk.sections
 			val wasEmpty = BooleanArray(sections.size) { sections[it].hasOnlyAir() }
-			val minY = chunk.minY
-			val maxY = chunk.maxY
+			val minY = chunk.minBuildHeight
+			val maxY = chunk.maxBuildHeight - 1
 			var changedHere = 0
 
 			for (ci in 0 until cols.count) {
@@ -710,7 +710,7 @@ object BlastDestruction {
 		BlastMath.forEachRingColumn(blast.center, from, to) { x, z ->
 			val cx = x shr 4
 			val cz = z shr 4
-			val chunkKey = ChunkPos.pack(cx, cz)
+			val chunkKey = ChunkPos.asLong(cx, cz)
 			if (chunkSource.getChunkNow(cx, cz) == null) {
 				noteMissed(level, blast, chunkKey, DeferredBlastMath.PASS_LIFT, from)
 			} else if (!skipsMissed(blast, chunkKey, DeferredBlastMath.PASS_LIFT)) {
@@ -744,8 +744,8 @@ object BlastDestruction {
 			val chunk = chunkSource.getChunkNow(ChunkPos.getX(chunkKey), ChunkPos.getZ(chunkKey)) ?: continue
 			val sections = chunk.sections
 			val wasEmpty = BooleanArray(sections.size) { sections[it].hasOnlyAir() }
-			val minY = chunk.minY
-			val maxY = chunk.maxY
+			val minY = chunk.minBuildHeight
+			val maxY = chunk.maxBuildHeight - 1
 			val highestSec = chunk.highestFilledSectionIndex
 			val highestFilledY = if (highestSec < 0) minY - 1 else (chunk.getSectionYFromSectionIndex(highestSec) shl 4) + 15
 			var changedHere = 0
@@ -964,7 +964,7 @@ object BlastDestruction {
 		BlastMath.forEachRingColumn(blast.center, from, to) { x, z ->
 			val cx = x shr 4
 			val cz = z shr 4
-			val chunkKey = ChunkPos.pack(cx, cz)
+			val chunkKey = ChunkPos.asLong(cx, cz)
 			if (chunkSource.getChunkNow(cx, cz) == null) {
 				noteMissed(level, blast, chunkKey, DeferredBlastMath.PASS_IGNITE, from)
 			} else if (!skipsMissed(blast, chunkKey, DeferredBlastMath.PASS_IGNITE)) {
@@ -977,8 +977,8 @@ object BlastDestruction {
 			val chunk = chunkSource.getChunkNow(ChunkPos.getX(chunkKey), ChunkPos.getZ(chunkKey)) ?: continue
 			val sections = chunk.sections
 			val wasEmpty = BooleanArray(sections.size) { sections[it].hasOnlyAir() }
-			val minY = chunk.minY
-			val maxY = chunk.maxY
+			val minY = chunk.minBuildHeight
+			val maxY = chunk.maxBuildHeight - 1
 			var changed = 0
 			for (ci in 0 until cols.count) {
 				if ((ci and 15) == 15 && System.nanoTime() >= deadlineNs) break
@@ -1025,8 +1025,8 @@ object BlastDestruction {
 
 		val sections = chunk.sections
 		val wasEmpty = BooleanArray(sections.size) { sections[it].hasOnlyAir() }
-		val minY = chunk.minY
-		val maxY = chunk.maxY
+		val minY = chunk.minBuildHeight
+		val maxY = chunk.maxBuildHeight - 1
 		val highestSec = chunk.highestFilledSectionIndex
 		val highestFilledY = if (highestSec < 0) minY - 1 else (chunk.getSectionYFromSectionIndex(highestSec) shl 4) + 15
 
@@ -1036,7 +1036,7 @@ object BlastDestruction {
 		val mutablePos = BlockPos.MutableBlockPos()
 		var dugBlocks = 0
 		var bakedBlocks = 0
-		val done = record.doneBefore(chunk.pos.pack(), DeferredBlastMath.PASS_CARVE)
+		val done = record.doneBefore(chunk.pos.toLong(), DeferredBlastMath.PASS_CARVE)
 
 		for (lx in 0 until 16) {
 			val x = minX + lx
@@ -1141,11 +1141,11 @@ object BlastDestruction {
 		val maxR = BlastMath.scorchEnd(record.yieldTnt, record.tuning(), record.profile)
 		val blastId = record.blastId.toULong()
 		var changed = 0
-		val done = record.doneBefore(chunk.pos.pack(), DeferredBlastMath.PASS_SCORCH)
+		val done = record.doneBefore(chunk.pos.toLong(), DeferredBlastMath.PASS_SCORCH)
 		val sections = chunk.sections
 		val wasEmpty = BooleanArray(sections.size) { sections[it].hasOnlyAir() }
-		val minY = chunk.minY
-		val maxY = chunk.maxY
+		val minY = chunk.minBuildHeight
+		val maxY = chunk.maxBuildHeight - 1
 		val air = Blocks.AIR.defaultBlockState()
 		val coarseDirt = Blocks.COARSE_DIRT.defaultBlockState()
 		val mutablePos = BlockPos.MutableBlockPos()
@@ -1193,11 +1193,11 @@ object BlastDestruction {
 		val maxR = BlastMath.rimReach(record.yieldTnt, record.tuning(), record.profile)
 		val blastId = record.blastId.toULong()
 		var piled = 0
-		val done = record.doneBefore(chunk.pos.pack(), DeferredBlastMath.PASS_RIM)
+		val done = record.doneBefore(chunk.pos.toLong(), DeferredBlastMath.PASS_RIM)
 		val sections = chunk.sections
 		val wasEmpty = BooleanArray(sections.size) { sections[it].hasOnlyAir() }
-		val minY = chunk.minY
-		val maxY = chunk.maxY
+		val minY = chunk.minBuildHeight
+		val maxY = chunk.maxBuildHeight - 1
 		val mutablePos = BlockPos.MutableBlockPos()
 		for (lx in 0 until 16) {
 			val x = minX + lx
@@ -1280,11 +1280,11 @@ object BlastDestruction {
 		val tuning = record.tuning()
 		val depth = BlastMath.liftDepth(record.airburst, record.noCrater)
 		var cleared = 0
-		val done = record.doneBefore(chunk.pos.pack(), DeferredBlastMath.PASS_LIFT)
+		val done = record.doneBefore(chunk.pos.toLong(), DeferredBlastMath.PASS_LIFT)
 		val sections = chunk.sections
 		val wasEmpty = BooleanArray(sections.size) { sections[it].hasOnlyAir() }
-		val minY = chunk.minY
-		val maxY = chunk.maxY
+		val minY = chunk.minBuildHeight
+		val maxY = chunk.maxBuildHeight - 1
 		val highestSec = chunk.highestFilledSectionIndex
 		val highestFilledY = if (highestSec < 0) minY - 1 else (chunk.getSectionYFromSectionIndex(highestSec) shl 4) + 15
 		val air = Blocks.AIR.defaultBlockState()
@@ -1363,10 +1363,10 @@ object BlastDestruction {
 		var lit = 0
 		var changed = 0
 		var fuel = 0.0
-		val done = record.doneBefore(chunk.pos.pack(), DeferredBlastMath.PASS_IGNITE)
+		val done = record.doneBefore(chunk.pos.toLong(), DeferredBlastMath.PASS_IGNITE)
 		val fireState = Blocks.FIRE.defaultBlockState()
-		val minY = chunk.minY
-		val maxY = chunk.maxY
+		val minY = chunk.minBuildHeight
+		val maxY = chunk.maxBuildHeight - 1
 		val sections = chunk.sections
 		val wasEmpty = BooleanArray(sections.size) { sections[it].hasOnlyAir() }
 		val mutablePos = BlockPos.MutableBlockPos()
@@ -1422,15 +1422,15 @@ object BlastDestruction {
 				for (z in iz - reach..iz + reach) {
 					val d = BlastMath.columnDistance(centerArr, x, z) / impact.radius
 					if (d >= 1.0) continue
-					byChunk.getOrPut(ChunkPos.pack(x shr 4, z shr 4)) { ColBuf() }.add(x, z)
+					byChunk.getOrPut(ChunkPos.asLong(x shr 4, z shr 4)) { ColBuf() }.add(x, z)
 				}
 			}
 			for ((chunkKey, cols) in byChunk) {
 				val chunk = chunkSource.getChunkNow(ChunkPos.getX(chunkKey), ChunkPos.getZ(chunkKey)) ?: continue
 				val sections = chunk.sections
 				val wasEmpty = BooleanArray(sections.size) { sections[it].hasOnlyAir() }
-				val minY = chunk.minY
-				val maxY = chunk.maxY
+				val minY = chunk.minBuildHeight
+				val maxY = chunk.maxBuildHeight - 1
 				var changedHere = 0
 				for (ci in 0 until cols.count) {
 					val x = cols.x(ci)
@@ -1478,7 +1478,7 @@ object BlastDestruction {
 	/** Claude M31: every window-like block in the registry (glass, tinted/stained glass, panes), any namespace. */
 	private val windowBlocks: Set<Block> by lazy {
 		BuiltInRegistries.BLOCK.entrySet()
-			.filter { BlastMath.isWindowGlass(it.key.identifier().path) }
+			.filter { BlastMath.isWindowGlass(it.key.location().path) }
 			.mapTo(HashSet()) { it.value }
 	}
 
@@ -1487,7 +1487,7 @@ object BlastDestruction {
 		val fixtures = HashSet<Block>()
 		val materials = HashMap<Block, FacadeMath.Material>()
 		for (entry in BuiltInRegistries.BLOCK.entrySet()) {
-			val id = entry.key.identifier()
+			val id = entry.key.location()
 			if (id.namespace == "minecraft" && (id.path in setOf("lantern", "soul_lantern", "flower_pot") ||
 				id.path.startsWith("potted_") || id.path.endsWith("_hanging_sign"))) fixtures.add(entry.value)
 			val material = if (id.namespace == "minecraft") FacadeMath.material(id.path) else FacadeMath.Material.OTHER
@@ -1528,7 +1528,7 @@ object BlastDestruction {
 		if (queue.size >= 64) return
 		for (drop in 1..96) {
 			val below = outside.below(drop)
-			if (below.y < level.minY) break
+			if (below.y < level.minBuildHeight) break
 			val floor = chunk.getBlockState(below)
 			if (!floor.fluidState.isEmpty) break
 			if (!floor.getCollisionShape(level, below).isEmpty) {
@@ -1620,8 +1620,8 @@ object BlastDestruction {
 		val cx = blast.center[0]
 		val cy = blast.center[1]
 		val cz = blast.center[2]
-		val minY = level.minY
-		val maxY = level.maxY
+		val minY = level.minBuildHeight
+		val maxY = level.maxBuildHeight - 1
 		val dyMax = max(kotlin.math.abs(minY - cy), kotlin.math.abs(maxY + 1 - cy))
 		val from2 = from * from
 		val to2 = effectiveTo * effectiveTo
@@ -1662,7 +1662,7 @@ object BlastDestruction {
 			for (si in sections.indices) {
 				val section = sections[si]
 				if (section.hasOnlyAir()) continue
-				val sy0 = (chunk.getMinSectionY() + si) * 16.0
+				val sy0 = (chunk.minSection + si) * 16.0
 				val nearY = max(0.0, max(sy0 - cy, cy - (sy0 + 16.0)))
 				if (near2 + nearY * nearY > to2) continue
 				val farY = max(kotlin.math.abs(sy0 - cy), kotlin.math.abs(sy0 + 16.0 - cy))
@@ -1874,10 +1874,10 @@ object BlastDestruction {
 		val ySpan = min(front, 256.0)
 		val box = AABB(
 			cx - front,
-			max(level.minY.toDouble(), cy - ySpan),
+			max(level.minBuildHeight.toDouble(), cy - ySpan),
 			cz - front,
 			cx + front,
-			min(level.maxY.toDouble(), cy + ySpan),
+			min((level.maxBuildHeight - 1).toDouble(), cy + ySpan),
 			cz + front,
 		)
 		val entities: List<Entity> = level.getEntities(null as Entity?, box)
@@ -1935,7 +1935,7 @@ object BlastDestruction {
 				entity.invulnerableTime = 0
 				BlastEngine.inShockwave.set(true)
 				val hurt = try {
-					entity.hurtServer(level, damageSource, damage)
+					entity.hurt(damageSource, damage)
 				} finally {
 					BlastEngine.inShockwave.set(false)
 				}
@@ -1950,7 +1950,7 @@ object BlastDestruction {
 				enqueueSuction(blast, id, push)
 			}
 			if (entity is ServerPlayer) {
-				entity.connection.send(ClientboundSetEntityMotionPacket(entity))
+				if (!flyingCreative) entity.connection.send(ClientboundSetEntityMotionPacket(entity))
 				if (!entity.isSpectator && net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking.canSend(entity, ShockImpactPayload.TYPE)) {
 					net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking.send(entity, ShockImpactPayload((push / 3.9).toFloat().coerceIn(0f, 1f)))
 				}

@@ -18,7 +18,7 @@ import dev.realistictnt.core.TacticalRemoteState
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking
 import net.minecraft.client.Minecraft
 import net.minecraft.network.chat.Component
-import net.minecraft.resources.Identifier
+import net.minecraft.resources.ResourceLocation
 import net.minecraft.world.entity.player.Player
 import net.minecraft.world.item.ItemStack
 import net.minecraft.world.phys.Vec3
@@ -102,7 +102,7 @@ class TacticalRemotePanel(
 	private var mapMode = true
 
 	private val dimension: String =
-		Minecraft.getInstance().level?.dimension()?.identifier()?.toString() ?: ""
+		Minecraft.getInstance().level?.dimension()?.location()?.toString() ?: ""
 
 	/** Key of [lastTargets]: the world and dimension of the explored-map cache. */
 	private val targetKey: String = Minecraft.getInstance().level?.let { ExploredMap.forLevel(it); ExploredMap.key } ?: dimension
@@ -176,12 +176,16 @@ class TacticalRemotePanel(
 		val bz = snap?.z ?: kotlin.math.floor(wz).toInt()
 		val player = Minecraft.getInstance().player
 		if (!mapped(bx, bz)) {
-			player?.sendOverlayMessage(Component.literal("Terrain not mapped yet: wait a moment for the map to load"))
+			player?.displayClientMessage(Component.literal("Terrain not mapped yet: wait a moment for the map to load"), true)
 			return
 		}
 		target = bx to bz
 		lastTargets[targetKey] = bx to bz
 		preloadTarget()
+	}
+
+	override fun prepareRender() {
+		if (mapMode) mapView.prepareTexture(tick)
 	}
 
 	override fun onTick() {
@@ -192,10 +196,13 @@ class TacticalRemotePanel(
 			val radius = mc.options.renderDistance().get()
 			val span = 2 * radius + 1
 			// Refresh a bounded slice of loaded terrain per tick, including edits while the map stays open.
-			repeat(8) {
+			repeat(4) {
 				refreshIndex = (refreshIndex + 1) % (span * span)
-				ExploredMap.refreshAround(level, (player.blockX shr 4) + refreshIndex % span - radius,
-					(player.blockZ shr 4) + refreshIndex / span - radius, 0)
+				ExploredMap.enqueueIfLoaded(
+					level,
+					(player.blockX shr 4) + refreshIndex % span - radius,
+					(player.blockZ shr 4) + refreshIndex / span - radius,
+				)
 			}
 		}
 		if (mapMode && level != null) {
@@ -479,12 +486,12 @@ class TacticalRemotePanel(
 			selectBomb(OrdnanceRegistry.next(state.selectedId))
 		}
 
-		val cardTex = Identifier.fromNamespaceAndPath("realistic_tnt", entry.cardTexture)
+		val cardTex = ResourceLocation.fromNamespaceAndPath("realistic_tnt", entry.cardTexture)
 		ui.image(x + (w - 96) / 2, y + 22, 96, 54, cardTex)
 
 		val flagPath = entry.flagTexture
 		if (flagPath != null) {
-			ui.image(x + 8, y + 80, 38, 20, Identifier.fromNamespaceAndPath("realistic_tnt", flagPath))
+			ui.image(x + 8, y + 80, 38, 20, ResourceLocation.fromNamespaceAndPath("realistic_tnt", flagPath))
 		}
 		ui.text(x + 52, y + 86, entry.countryLabel, HoloColors.TEXT)
 

@@ -9,11 +9,12 @@ import dev.realistictnt.core.BlastMath
 import dev.realistictnt.core.BlastProfile
 import dev.realistictnt.core.DeferredBlastMath
 import dev.realistictnt.core.Tuning
-import net.minecraft.resources.Identifier
+import net.minecraft.core.HolderLookup
+import net.minecraft.nbt.CompoundTag
+import net.minecraft.nbt.NbtOps
 import net.minecraft.server.level.ServerLevel
 import net.minecraft.util.datafix.DataFixTypes
 import net.minecraft.world.level.saveddata.SavedData
-import net.minecraft.world.level.saveddata.SavedDataType
 
 data class DeferredBlastRecord(
 	val uid: Long,
@@ -198,6 +199,8 @@ class DeferredBlastData(
 	var nextUid: Long = 1L,
 	val records: MutableList<DeferredBlastRecord> = mutableListOf(),
 ) : SavedData() {
+	override fun save(tag: CompoundTag, registries: HolderLookup.Provider): CompoundTag =
+		tag.merge(CODEC.encodeStart(NbtOps.INSTANCE, this).orThrow as CompoundTag)
 	fun recordNew(
 		blastId: Long,
 		center: DoubleArray,
@@ -300,14 +303,13 @@ class DeferredBlastData(
 			}
 		}
 
-		val TYPE: SavedDataType<DeferredBlastData> = SavedDataType(
-			Identifier.fromNamespaceAndPath(RealisticTnt.MOD_ID, "deferred_blasts"),
-			::DeferredBlastData,
-			CODEC,
+		val TYPE: SavedData.Factory<DeferredBlastData> = SavedData.Factory(
+			{ DeferredBlastData() },
+			{ tag, _ -> CODEC.parse(NbtOps.INSTANCE, tag).orThrow },
 			DataFixTypes.LEVEL,
 		)
 
 		fun get(level: ServerLevel): DeferredBlastData =
-			level.dataStorage.computeIfAbsent(TYPE)
+			level.dataStorage.computeIfAbsent(TYPE, "${RealisticTnt.MOD_ID}_deferred_blasts")
 	}
 }

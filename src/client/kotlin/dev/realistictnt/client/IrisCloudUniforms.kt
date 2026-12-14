@@ -4,7 +4,6 @@ import dev.realistictnt.RealisticTnt
 import dev.realistictnt.core.BlastConfig
 import net.fabricmc.loader.api.FabricLoader
 import net.minecraft.client.Minecraft
-import net.minecraft.world.attribute.EnvironmentAttributes
 import org.joml.Vector4f
 import java.lang.reflect.Method
 import java.util.function.Supplier
@@ -87,17 +86,11 @@ object IrisCloudUniforms {
 			val client = Minecraft.getInstance()
 			val level = client.level
 			val distortion = BlastConfig.get().tntDistortion
-			val camPos = client.gameRenderer?.mainCamera()?.position()
-			val camera = client.gameRenderer?.mainCamera()
+			val camPos = client.gameRenderer?.mainCamera?.position
 			cachedCamY = camPos?.y ?: 0.0
-			cachedCloudY = try {
-				(camera?.attributeProbe()?.getValue(EnvironmentAttributes.CLOUD_HEIGHT, 1.0f) as? Float)?.toDouble()
-					?.takeIf { it.isFinite() } ?: DEFAULT_CLOUD_HEIGHT
-			} catch (_: RuntimeException) {
-				DEFAULT_CLOUD_HEIGHT
-			}
+			cachedCloudY = level?.effects()?.cloudHeight?.toDouble()?.takeIf { it.isFinite() } ?: DEFAULT_CLOUD_HEIGHT
 			val next = if (level != null && camPos != null && distortion.isFinite() && distortion > 0f) {
-				val dimension = level.dimension().identifier().toString()
+				val dimension = level.dimension().location().toString()
 				ClientBlastManager.resolveCloudWaves(dimension, camPos.x, camPos.y, camPos.z, distortion)
 			} else {
 				CloudWaveSnapshot.EMPTY

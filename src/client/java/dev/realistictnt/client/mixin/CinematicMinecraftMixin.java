@@ -26,7 +26,7 @@ public abstract class CinematicMinecraftMixin {
 		if (CinematicClient.isActive()) ci.cancel();
 	}
 
-	@Inject(method = "pickBlockOrEntity", at = @At("HEAD"), cancellable = true)
+	@Inject(method = "pickBlock", at = @At("HEAD"), cancellable = true)
 	private void realisticTnt$noPick(CallbackInfo ci) {
 		if (CinematicClient.isActive()) ci.cancel();
 	}

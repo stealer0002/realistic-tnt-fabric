@@ -20,7 +20,7 @@ import java.nio.file.Path
  * Sampling on unload keeps craters and other changes made while the chunk was loaded.
  */
 object ExploredMap {
-	private const val MAX_CHUNKS_PER_TICK = 8
+	private const val MAX_CHUNKS_PER_TICK = 4
 
 	var cache: ExploredMapCache = ExploredMapCache()
 		private set
@@ -73,6 +73,13 @@ object ExploredMap {
 		val k = ExploredMapCache.key(chunk.pos.x, chunk.pos.z)
 		pendingSet.remove(k)
 		sample(level, chunk)
+	}
+
+	fun enqueueIfLoaded(level: ClientLevel, chunkX: Int, chunkZ: Int) {
+		if (level !== Minecraft.getInstance().level) return
+		if (level.chunkSource.getChunk(chunkX, chunkZ, ChunkStatus.FULL, false) != null) {
+			enqueueChunk(level, chunkX, chunkZ)
+		}
 	}
 
 	/** Re-samples the loaded chunks within [radius] chunks of the player, so recent changes show. */
@@ -150,7 +157,7 @@ object ExploredMap {
 				val i = z * 16 + x
 				val y = chunk.getHeight(Heightmap.Types.WORLD_SURFACE, x, z)
 				heights[i] = y
-				if (y < level.minY) continue
+				if (y < level.minBuildHeight) continue
 				pos.set(baseX + x, y, baseZ + z)
 				val color = chunk.getBlockState(pos).getMapColor(level, pos)
 				if (color == MapColor.NONE) continue
@@ -198,7 +205,7 @@ object ExploredMap {
 			?.let { "save:$it" }
 			?: mc.currentServer?.ip?.let { "server:$it" }
 			?: "unknown"
-		val dim = level.dimension().identifier().toString()
+		val dim = level.dimension().location().toString()
 		return mc.gameDirectory.toPath()
 			.resolve("realistic_tnt").resolve("map_cache")
 			.resolve(clean(world)).resolve(clean(dim) + ".bin")

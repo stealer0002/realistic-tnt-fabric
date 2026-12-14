@@ -19,7 +19,7 @@ object TntCommand {
 	fun register(dispatcher: CommandDispatcher<CommandSourceStack>) {
 		dispatcher.register(
 			Commands.literal("tnt")
-				.requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
+				.requires { it.hasPermission(Commands.LEVEL_GAMEMASTERS) }
 				.then(
 					Commands.literal("winter")
 						.executes { ctx ->

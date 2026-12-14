@@ -1,7 +1,8 @@
 package dev.realistictnt.client
 
+import dev.realistictnt.CargoPlaneEntity
 import dev.realistictnt.RealisticTnt
-import net.minecraft.client.model.EntityModel
+import net.minecraft.client.model.HierarchicalModel
 import net.minecraft.client.model.geom.ModelLayerLocation
 import net.minecraft.client.model.geom.ModelPart
 import net.minecraft.client.model.geom.PartPose
@@ -9,8 +10,8 @@ import net.minecraft.client.model.geom.builders.CubeListBuilder
 import net.minecraft.client.model.geom.builders.LayerDefinition
 import net.minecraft.client.model.geom.builders.MeshDefinition
 import net.minecraft.client.model.geom.builders.PartDefinition
-import net.minecraft.client.renderer.rendertype.RenderTypes
-import net.minecraft.resources.Identifier
+import net.minecraft.client.renderer.RenderType
+import net.minecraft.resources.ResourceLocation
 
 /**
  * Code-defined MC-130 (Combat Talon II) model, a C-130 Hercules: 29.8 m long, 40.4 m span, high
@@ -21,30 +22,38 @@ import net.minecraft.resources.Identifier
  * texOffs below matches the painted faces. The model is built at 4 units per metre and the
  * renderer draws it with scale(-4, -4, 4) (the usual entity-model flip), so 1 metre = 1 block.
  */
-class CargoPlaneModel(root: ModelPart) : EntityModel<CargoPlaneRenderState>(root, RenderTypes::entitySolid) {
+class CargoPlaneModel(private val root: ModelPart) : HierarchicalModel<CargoPlaneEntity>(RenderType::entitySolid) {
 	private val ramp: ModelPart = root.getChild("ramp")
 	private val props: List<ModelPart> = (0..3).map { root.getChild("prop$it") }
 
-	override fun setupAnim(state: CargoPlaneRenderState) {
-		super.setupAnim(state)
-		val spin = state.ageInTicks * PROP_SPIN_RAD_PER_TICK
+	override fun root(): ModelPart = root
+
+	override fun setupAnim(
+		entity: CargoPlaneEntity,
+		limbSwing: Float,
+		limbSwingAmount: Float,
+		ageInTicks: Float,
+		netHeadYaw: Float,
+		headPitch: Float,
+	) {
+		val spin = ageInTicks * PROP_SPIN_RAD_PER_TICK
 		for ((i, prop) in props.withIndex()) {
 			// Neighbouring engines turn in opposite directions, as on the real aircraft.
 			prop.zRot = if (i % 2 == 0) spin else -spin
 		}
 		// Model Y is down: a positive x rotation drops the free (rear) end of the ramp.
-		ramp.xRot = RAMP_CLOSED_RAD + (RAMP_OPEN_RAD - RAMP_CLOSED_RAD) * state.rampOpen
+		ramp.xRot = RAMP_CLOSED_RAD + (RAMP_OPEN_RAD - RAMP_CLOSED_RAD) * entity.rampOpen()
 	}
 
 	private class Box(val u: Int, val v: Int, val x: Float, val y: Float, val z: Float, val w: Int, val h: Int, val d: Int)
 
 	companion object {
 		val LAYER: ModelLayerLocation = ModelLayerLocation(
-			Identifier.fromNamespaceAndPath(RealisticTnt.MOD_ID, "cargo_plane"),
+			ResourceLocation.fromNamespaceAndPath(RealisticTnt.MOD_ID, "cargo_plane"),
 			"main",
 		)
 
-		val TEXTURE: Identifier = Identifier.fromNamespaceAndPath(RealisticTnt.MOD_ID, "textures/entity/cargo_plane.png")
+		val TEXTURE: ResourceLocation = ResourceLocation.fromNamespaceAndPath(RealisticTnt.MOD_ID, "textures/entity/cargo_plane.png")
 
 		const val UNITS_PER_METRE: Float = 4.0f
 		private const val PROP_SPIN_RAD_PER_TICK: Float = 0.9f

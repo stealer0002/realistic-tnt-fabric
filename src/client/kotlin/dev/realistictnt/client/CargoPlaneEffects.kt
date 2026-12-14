@@ -7,7 +7,7 @@ import dev.realistictnt.StukaEntity
 import dev.realistictnt.Tu16BomberEntity
 import dev.realistictnt.core.DiveBombDelivery
 import dev.realistictnt.core.OrdnanceRegistry
-import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderEvents
+import net.fabricmc.fabric.api.client.rendering.v1.WorldRenderEvents
 import net.minecraft.client.Minecraft
 import net.minecraft.client.multiplayer.ClientLevel
 import net.minecraft.client.resources.sounds.AbstractTickableSoundInstance
@@ -39,7 +39,7 @@ object CargoPlaneEffects {
 	private var lastLevel: ClientLevel? = null
 
 	init {
-		LevelRenderEvents.COLLECT_SUBMITS.register { ctx -> ContrailRibbonRenderer.onCollectSubmits(ctx) }
+		WorldRenderEvents.AFTER_TRANSLUCENT.register { ctx -> ContrailRibbonRenderer.onWorldRender(ctx) }
 	}
 
 	fun onClientTick(client: Minecraft) {
@@ -55,7 +55,7 @@ object CargoPlaneEffects {
 		ContrailRibbonRenderer.tick()
 		val aliveDrones = HashSet<UUID>()
 		val aliveJerichos = HashSet<UUID>()
-		val listener = if (CinematicClient.isActive()) client.gameRenderer.mainCamera().position() else player.position()
+		val listener = if (CinematicClient.isActive()) client.gameRenderer.mainCamera.position else player.position()
 
 		for (entity in level.entitiesForRendering()) {
 			if (entity.isRemoved) continue

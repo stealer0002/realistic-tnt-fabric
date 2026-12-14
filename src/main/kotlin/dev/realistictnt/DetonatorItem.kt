@@ -11,9 +11,10 @@ import dev.realistictnt.core.ToggleResult
 import net.minecraft.core.BlockPos
 import net.minecraft.core.component.DataComponents
 import net.minecraft.nbt.CompoundTag
+import net.minecraft.nbt.Tag
 import net.minecraft.network.chat.Component
-import net.minecraft.resources.Identifier
 import net.minecraft.resources.ResourceKey
+import net.minecraft.resources.ResourceLocation
 import net.minecraft.core.registries.Registries
 import net.minecraft.server.level.ServerLevel
 import net.minecraft.server.level.ServerPlayer
@@ -21,37 +22,32 @@ import net.minecraft.sounds.SoundEvents
 import net.minecraft.sounds.SoundSource
 import net.minecraft.world.InteractionHand
 import net.minecraft.world.InteractionResult
+import net.minecraft.world.InteractionResultHolder
 import net.minecraft.world.entity.Entity
-import net.minecraft.world.entity.EquipmentSlot
 import net.minecraft.world.entity.player.Player
 import net.minecraft.world.item.Item
 import net.minecraft.world.item.ItemStack
 import net.minecraft.world.item.TooltipFlag
 import net.minecraft.world.item.component.CustomData
-import net.minecraft.world.item.component.TooltipDisplay
 import net.minecraft.world.item.context.UseOnContext
 import net.minecraft.world.level.Level
-import net.minecraft.world.level.gamerules.GameRules
-import java.util.function.Consumer
 import kotlin.math.min
 
 class DetonatorItem(properties: Properties) : Item(properties) {
 
-	@Suppress("OVERRIDE_DEPRECATION")
 	override fun appendHoverText(
 		stack: ItemStack,
 		context: TooltipContext,
-		tooltipDisplay: TooltipDisplay,
-		tooltipAdder: Consumer<Component>,
+		tooltipAdder: MutableList<Component>,
 		flag: TooltipFlag,
 	) {
 		val links = readLinks(stack)
 		val count = links.total()
 		if (count == 0) {
-			tooltipAdder.accept(Component.literal("No TNT linked").withStyle { it.withColor(0xAAAAAA) })
-			tooltipAdder.accept(Component.literal("Right-click TNT to link (unlimited range)").withStyle { it.withColor(0x666666) })
+			tooltipAdder.add(Component.literal("No TNT linked").withStyle { it.withColor(0xAAAAAA) })
+			tooltipAdder.add(Component.literal("Right-click TNT to link (unlimited range)").withStyle { it.withColor(0x666666) })
 		} else {
-			tooltipAdder.accept(
+			tooltipAdder.add(
 				Component.literal("Linked: $count / ${BlastConstants.MAX_LINKS} TNT (GPS active)")
 					.withStyle { it.withColor(0xFFAA00) }
 			)
@@ -59,13 +55,13 @@ class DetonatorItem(properties: Properties) : Item(properties) {
 			for ((dim, pos) in entries.take(3)) {
 				val worth = links.worthOf(dim, pos)
 				val suffix = if (worth > 1L) " (${BlastMath.formatYield(worth)})" else ""
-				tooltipAdder.accept(
+				tooltipAdder.add(
 					Component.literal("GPS Target: ${pos.x}, ${pos.y}, ${pos.z}$suffix")
 						.withStyle { it.withColor(0x55FF55) }
 				)
 			}
 			if (entries.size > 3) {
-				tooltipAdder.accept(
+				tooltipAdder.add(
 					Component.literal("+${entries.size - 3} more linked")
 						.withStyle { it.withColor(0x888888) }
 				)
@@ -99,18 +95,18 @@ class DetonatorItem(properties: Properties) : Item(properties) {
 			return when (val result = links.toggle(dimension, cell, worth)) {
 				is ToggleResult.Linked -> {
 					writeLinks(stack, links)
-					sp?.sendOverlayMessage(Component.literal("Linked ${spec.entry.displayName} at ${core.x}, ${core.y}, ${core.z} (${result.total}/${BlastConstants.MAX_LINKS})"))
+					sp?.displayClientMessage(Component.literal("Linked ${spec.entry.displayName} at ${core.x}, ${core.y}, ${core.z} (${result.total}/${BlastConstants.MAX_LINKS})"), true)
 					level.playSound(null, player.x, player.y, player.z, SoundEvents.NOTE_BLOCK_PLING.value(), SoundSource.PLAYERS, 0.7f, 1.4f)
 					InteractionResult.SUCCESS
 				}
 				is ToggleResult.Unlinked -> {
 					writeLinks(stack, links)
-					sp?.sendOverlayMessage(Component.literal("Unlinked ${spec.entry.displayName} (${result.total}/${BlastConstants.MAX_LINKS})"))
+					sp?.displayClientMessage(Component.literal("Unlinked ${spec.entry.displayName} (${result.total}/${BlastConstants.MAX_LINKS})"), true)
 					level.playSound(null, player.x, player.y, player.z, SoundEvents.NOTE_BLOCK_PLING.value(), SoundSource.PLAYERS, 0.7f, 0.8f)
 					InteractionResult.SUCCESS
 				}
 				is ToggleResult.Full -> {
-					sp?.sendOverlayMessage(Component.literal("Detonator full (${result.max}/${result.max})"))
+					sp?.displayClientMessage(Component.literal("Detonator full (${result.max}/${result.max})"), true)
 					level.playSound(null, player.x, player.y, player.z, SoundEvents.NOTE_BLOCK_PLING.value(), SoundSource.PLAYERS, 0.6f, 0.5f)
 					InteractionResult.FAIL
 				}
@@ -129,41 +125,35 @@ class DetonatorItem(properties: Properties) : Item(properties) {
 		return when (val result = links.toggle(dimension, cell, effectiveYield)) {
 			is ToggleResult.Linked -> {
 				writeLinks(stack, links)
-				sp?.sendOverlayMessage(Component.literal("Linked TNT at ${pos.x}, ${pos.y}, ${pos.z} (${result.total}/${BlastConstants.MAX_LINKS})"))
+				sp?.displayClientMessage(Component.literal("Linked TNT at ${pos.x}, ${pos.y}, ${pos.z} (${result.total}/${BlastConstants.MAX_LINKS})"), true)
 				level.playSound(null, player.x, player.y, player.z, SoundEvents.NOTE_BLOCK_PLING.value(), SoundSource.PLAYERS, 0.7f, 1.4f)
 				InteractionResult.SUCCESS
 			}
 			is ToggleResult.Unlinked -> {
 				writeLinks(stack, links)
-				sp?.sendOverlayMessage(Component.literal("Unlinked TNT (${result.total}/${BlastConstants.MAX_LINKS})"))
+				sp?.displayClientMessage(Component.literal("Unlinked TNT (${result.total}/${BlastConstants.MAX_LINKS})"), true)
 				level.playSound(null, player.x, player.y, player.z, SoundEvents.NOTE_BLOCK_PLING.value(), SoundSource.PLAYERS, 0.7f, 0.8f)
 				InteractionResult.SUCCESS
 			}
 			is ToggleResult.Full -> {
-				sp?.sendOverlayMessage(Component.literal("Detonator full (${result.max}/${result.max})"))
+				sp?.displayClientMessage(Component.literal("Detonator full (${result.max}/${result.max})"), true)
 				level.playSound(null, player.x, player.y, player.z, SoundEvents.NOTE_BLOCK_PLING.value(), SoundSource.PLAYERS, 0.6f, 0.5f)
 				InteractionResult.FAIL
 			}
 		}
 	}
 
-	override fun use(level: Level, player: Player, hand: InteractionHand): InteractionResult {
+	override fun use(level: Level, player: Player, hand: InteractionHand): InteractionResultHolder<ItemStack> {
 		val stack = player.getItemInHand(hand)
 		val links = readLinks(stack)
 		if (level !is ServerLevel) {
-			return if (links.isEmpty()) InteractionResult.CONSUME else InteractionResult.SUCCESS
+			return if (links.isEmpty()) InteractionResultHolder.consume(stack) else InteractionResultHolder.sidedSuccess(stack, level.isClientSide)
 		}
-		val sp = player as? ServerPlayer ?: return InteractionResult.FAIL
+		val sp = player as? ServerPlayer ?: return InteractionResultHolder.fail(stack)
 		if (links.isEmpty()) {
-			sp.sendOverlayMessage(Component.literal("Detonator: no TNT linked"))
+			sp.displayClientMessage(Component.literal("Detonator: no TNT linked"), true)
 			level.playSound(null, player.x, player.y, player.z, SoundEvents.UI_BUTTON_CLICK.value(), SoundSource.PLAYERS, 0.5f, 0.8f)
-			return InteractionResult.CONSUME
-		}
-		// Lighting here skips TntBlock.prime, where vanilla checks the rule, so the detonator checks it itself.
-		if (!level.gameRules.get(GameRules.TNT_EXPLODES)) {
-			sp.sendOverlayMessage(Component.literal("Detonator: TNT is disabled on this world (tntExplodes)"))
-			level.playSound(null, player.x, player.y, player.z, SoundEvents.UI_BUTTON_CLICK.value(), SoundSource.PLAYERS, 0.5f, 0.6f)
-			return InteractionResult.FAIL
+			return InteractionResultHolder.consume(stack)
 		}
 
 		val targets = links.entries()
@@ -176,7 +166,7 @@ class DetonatorItem(properties: Properties) : Item(properties) {
 		val server = level.server
 
 		for ((dim, pos) in targets) {
-			val dimId = Identifier.tryParse(dim)
+			val dimId = ResourceLocation.tryParse(dim)
 			val targetLevel = if (dimId != null) server.getLevel(ResourceKey.create(Registries.DIMENSION, dimId)) else null
 			if (targetLevel == null) {
 				unloaded++
@@ -236,7 +226,7 @@ class DetonatorItem(properties: Properties) : Item(properties) {
 		val summary = DetonatorLinks.fireSummary(lit, missing, unloaded)
 		sp.sendSystemMessage(Component.literal(summary))
 		if (lit == 0) {
-			sp.sendOverlayMessage(Component.literal(summary))
+			sp.displayClientMessage(Component.literal(summary), true)
 		}
 		level.playSound(
 			null,
@@ -249,12 +239,12 @@ class DetonatorItem(properties: Properties) : Item(properties) {
 			if (lit > 0) 1.2f else 0.6f
 		)
 		WorldOps.debug { "detonator fired: lit=$lit, missing=$missing, unloaded=$unloaded" }
-		return if (lit > 0) InteractionResult.SUCCESS else InteractionResult.CONSUME
+		return if (lit > 0) InteractionResultHolder.sidedSuccess(stack, level.isClientSide) else InteractionResultHolder.consume(stack)
 	}
 
-	override fun inventoryTick(stack: ItemStack, level: ServerLevel, entity: Entity, slot: EquipmentSlot?) {
-		if (entity !is ServerPlayer) return
-		if (slot != EquipmentSlot.MAINHAND && slot != EquipmentSlot.OFFHAND) return
+	override fun inventoryTick(stack: ItemStack, level: Level, entity: Entity, slotId: Int, isSelected: Boolean) {
+		if (entity !is ServerPlayer || level !is ServerLevel) return
+		if (!isSelected && entity.offhandItem !== stack) return
 		if (((level.gameTime + entity.id.toLong()) % 20L) != 0L) return
 
 		val links = readLinks(stack)
@@ -298,18 +288,19 @@ class DetonatorItem(properties: Properties) : Item(properties) {
 		fun readLinks(stack: ItemStack): DetonatorLinks {
 			val customData = stack.get(DataComponents.CUSTOM_DATA) ?: return DetonatorLinks()
 			val root = customData.copyTag()
-			val dimsTag = root.getCompound(BlastConstants.LINKS_KEY).orElse(null) ?: return DetonatorLinks()
+			if (!root.contains(BlastConstants.LINKS_KEY, Tag.TAG_COMPOUND.toInt())) return DetonatorLinks()
+			val dimsTag = root.getCompound(BlastConstants.LINKS_KEY)
 			val raw = LinkedHashMap<String, IntArray>()
-			for (dimKey in dimsTag.keySet()) {
-				val arr = dimsTag.getIntArray(dimKey).orElse(null) ?: continue
-				raw[dimKey] = arr
+			for (dimKey in dimsTag.allKeys) {
+				if (!dimsTag.contains(dimKey, Tag.TAG_INT_ARRAY.toInt())) continue
+				raw[dimKey] = dimsTag.getIntArray(dimKey)
 			}
-			val worthsTag = root.getCompound(BlastConstants.LINKS_WORTH_KEY).orElse(null)
-			val rawWorths = if (worthsTag != null) {
+			val rawWorths = if (root.contains(BlastConstants.LINKS_WORTH_KEY, Tag.TAG_COMPOUND.toInt())) {
+				val worthsTag = root.getCompound(BlastConstants.LINKS_WORTH_KEY)
 				LinkedHashMap<String, LongArray>().apply {
-					for (dimKey in worthsTag.keySet()) {
-						val arr = worthsTag.getLongArray(dimKey).orElse(null) ?: continue
-						put(dimKey, arr)
+					for (dimKey in worthsTag.allKeys) {
+						if (!worthsTag.contains(dimKey, Tag.TAG_LONG_ARRAY.toInt())) continue
+						put(dimKey, worthsTag.getLongArray(dimKey))
 					}
 				}
 			} else {

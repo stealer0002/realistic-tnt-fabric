@@ -9,7 +9,7 @@ import net.minecraft.sounds.SoundEvent
 import net.minecraft.sounds.SoundEvents
 import net.minecraft.sounds.SoundSource
 import net.minecraft.world.InteractionHand
-import net.minecraft.world.InteractionResult
+import net.minecraft.world.ItemInteractionResult
 import net.minecraft.world.entity.Entity
 import net.minecraft.world.entity.LivingEntity
 import net.minecraft.world.entity.player.Player
@@ -30,8 +30,6 @@ import net.minecraft.world.level.block.state.StateDefinition
 import net.minecraft.world.level.block.state.properties.BlockStateProperties
 import net.minecraft.world.level.block.state.properties.BooleanProperty
 import net.minecraft.world.level.block.state.properties.EnumProperty
-import net.minecraft.world.level.gamerules.GameRules
-import net.minecraft.world.level.redstone.Orientation
 import net.minecraft.world.level.storage.loot.LootParams
 import net.minecraft.world.phys.BlockHitResult
 import net.minecraft.world.phys.shapes.CollisionContext
@@ -72,18 +70,18 @@ object OrdnanceBlockUtil {
 		player: Player,
 		hand: InteractionHand,
 		igniteFn: (ServerLevel, BlockPos) -> Entity?,
-	): InteractionResult {
+	): ItemInteractionResult {
 		val isFlint = stack.`is`(Items.FLINT_AND_STEEL)
 		val isFireCharge = stack.`is`(Items.FIRE_CHARGE)
 		if (!isFlint && !isFireCharge) {
-			return InteractionResult.PASS
+			return ItemInteractionResult.PASS_TO_DEFAULT_BLOCK_INTERACTION
 		}
 		if (level !is ServerLevel) {
-			return InteractionResult.SUCCESS
+			return ItemInteractionResult.sidedSuccess(level.isClientSide)
 		}
-		val ignited = igniteFn(level, pos) ?: return InteractionResult.PASS
+		val ignited = igniteFn(level, pos) ?: return ItemInteractionResult.PASS_TO_DEFAULT_BLOCK_INTERACTION
 		if (isFlint) {
-			stack.hurtAndBreak(1, player, hand.asEquipmentSlot())
+			stack.hurtAndBreak(1, player, LivingEntity.getSlotForHand(hand))
 			level.playSound(
 				null,
 				ignited.x,
@@ -109,7 +107,7 @@ object OrdnanceBlockUtil {
 				(level.random.nextFloat() - level.random.nextFloat()) * 0.2f + 1.0f,
 			)
 		}
-		return InteractionResult.SUCCESS
+		return ItemInteractionResult.sidedSuccess(level.isClientSide)
 	}
 
 	fun playPrimedSounds(level: ServerLevel, entity: Entity, sirenSound: SoundEvent?) {
@@ -243,7 +241,7 @@ abstract class ThreeBlockOrdnanceBlock(properties: Properties) : Block(propertie
 		level: Level,
 		pos: BlockPos,
 		neighborBlock: Block,
-		orientation: Orientation?,
+		neighborPos: BlockPos,
 		movedByPiston: Boolean,
 	) {
 		if (level !is ServerLevel) return
@@ -260,7 +258,7 @@ abstract class ThreeBlockOrdnanceBlock(properties: Properties) : Block(propertie
 		player: Player,
 		hand: InteractionHand,
 		hitResult: BlockHitResult,
-	): InteractionResult =
+	): ItemInteractionResult =
 		OrdnanceBlockUtil.tryIgniteWithItem(stack, level, pos, player, hand) { serverLevel, blockPos ->
 			igniteBlock(serverLevel, blockPos)
 		}
@@ -294,16 +292,13 @@ abstract class ThreeBlockOrdnanceBlock(properties: Properties) : Block(propertie
 
 	override fun onExplosionHit(
 		state: BlockState,
-		level: ServerLevel,
+		level: Level,
 		pos: BlockPos,
 		explosion: Explosion,
 		dropConsumer: BiConsumer<ItemStack, BlockPos>,
 	) {
+		if (level !is ServerLevel) return
 		if (state.isAir || explosion.blockInteraction == Explosion.BlockInteraction.TRIGGER_BLOCK) {
-			return
-		}
-		if (!level.gameRules.get(GameRules.TNT_EXPLODES)) {
-			super.onExplosionHit(state, level, pos, explosion, dropConsumer)
 			return
 		}
 		if (state.`is`(this)) {
@@ -312,10 +307,8 @@ abstract class ThreeBlockOrdnanceBlock(properties: Properties) : Block(propertie
 		}
 	}
 
-	override fun wasExploded(level: ServerLevel, pos: BlockPos, explosion: Explosion) {
-		if (!level.gameRules.get(GameRules.TNT_EXPLODES)) {
-			return
-		}
+	override fun wasExploded(level: Level, pos: BlockPos, explosion: Explosion) {
+		if (level !is ServerLevel) return
 		if (level.getBlockState(pos).`is`(this)) {
 			val shortFuse = 15 + level.random.nextInt(15)
 			igniteBlock(level, pos, fuseTicks = shortFuse)
@@ -564,7 +557,7 @@ class Sc500Block(properties: Properties) : Block(properties) {
 		level: Level,
 		pos: BlockPos,
 		neighborBlock: Block,
-		orientation: Orientation?,
+		neighborPos: BlockPos,
 		movedByPiston: Boolean,
 	) {
 		if (level !is ServerLevel) return
@@ -581,7 +574,7 @@ class Sc500Block(properties: Properties) : Block(properties) {
 		player: Player,
 		hand: InteractionHand,
 		hitResult: BlockHitResult,
-	): InteractionResult =
+	): ItemInteractionResult =
 		OrdnanceBlockUtil.tryIgniteWithItem(stack, level, pos, player, hand) { serverLevel, blockPos ->
 			ignite(serverLevel, blockPos)
 		}
@@ -603,16 +596,13 @@ class Sc500Block(properties: Properties) : Block(properties) {
 
 	override fun onExplosionHit(
 		state: BlockState,
-		level: ServerLevel,
+		level: Level,
 		pos: BlockPos,
 		explosion: Explosion,
 		dropConsumer: BiConsumer<ItemStack, BlockPos>,
 	) {
+		if (level !is ServerLevel) return
 		if (state.isAir || explosion.blockInteraction == Explosion.BlockInteraction.TRIGGER_BLOCK) {
-			return
-		}
-		if (!level.gameRules.get(GameRules.TNT_EXPLODES)) {
-			super.onExplosionHit(state, level, pos, explosion, dropConsumer)
 			return
 		}
 		if (state.`is`(this)) {
@@ -621,10 +611,8 @@ class Sc500Block(properties: Properties) : Block(properties) {
 		}
 	}
 
-	override fun wasExploded(level: ServerLevel, pos: BlockPos, explosion: Explosion) {
-		if (!level.gameRules.get(GameRules.TNT_EXPLODES)) {
-			return
-		}
+	override fun wasExploded(level: Level, pos: BlockPos, explosion: Explosion) {
+		if (level !is ServerLevel) return
 		if (level.getBlockState(pos).`is`(this)) {
 			val shortFuse = 15 + level.random.nextInt(15)
 			ignite(level, pos, fuseTicks = shortFuse)

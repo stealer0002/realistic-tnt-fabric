@@ -44,8 +44,8 @@
 	],
 	"depends": {
 		"fabricloader": ">=0.20.1",
-		"minecraft": "~26.3",
-		"java": ">=25",
+		"minecraft": "~1.21.1",
+		"java": ">=21",
 		"fabric-api": "*",
 		"fabric-language-kotlin": ">=1.14.2+kotlin.2.4.21"
 	},

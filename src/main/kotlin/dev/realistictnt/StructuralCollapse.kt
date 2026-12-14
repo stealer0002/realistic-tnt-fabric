@@ -89,7 +89,7 @@ object StructuralCollapse {
 
 	/** Reads a block's kind; null when its chunk is not loaded (treated as support). */
 	private fun kindAt(level: ServerLevel, x: Int, y: Int, z: Int, scratch: BlockPos.MutableBlockPos): Kind? {
-		if (y < level.minY || y > level.maxY) return Kind.EMPTY
+		if (y < level.minBuildHeight || y >= level.maxBuildHeight) return Kind.EMPTY
 		val chunk = level.chunkSource.getChunkNow(x shr 4, z shr 4) ?: return null
 		scratch.set(x, y, z)
 		return kindOf(level, chunk.getBlockState(scratch), scratch)
@@ -165,7 +165,7 @@ object StructuralCollapse {
 			val result = CollapseMath.search(
 				x, y, z, spanOf(state),
 				{ sx, sy, sz -> kindAt(level, sx, sy, sz, scratch) },
-				minY = level.minY,
+				minY = level.minBuildHeight,
 			)
 			when (result.verdict) {
 				CollapseMath.Verdict.SUPPORTED -> {}
@@ -248,7 +248,7 @@ object StructuralCollapse {
 	private fun settle(level: ServerLevel, x: Int, y: Int, z: Int, state: BlockState) {
 		val scratch = BlockPos.MutableBlockPos()
 		var landY = y - 1
-		val floor = maxOf(level.minY, y - SETTLE_MAX_DROP)
+		val floor = maxOf(level.minBuildHeight, y - SETTLE_MAX_DROP)
 		while (landY >= floor) {
 			val kind = kindAt(level, x, landY, z, scratch) ?: return
 			if (kind == Kind.ANCHOR || kind == Kind.STRUCTURE) break

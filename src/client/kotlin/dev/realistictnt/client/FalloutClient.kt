@@ -7,14 +7,13 @@ import dev.realistictnt.ModContent
 import dev.realistictnt.RealisticTnt
 import dev.realistictnt.core.FalloutMath
 import dev.realistictnt.core.RadiationMath
-import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElement
 import net.minecraft.client.DeltaTracker
 import net.minecraft.client.Minecraft
-import net.minecraft.client.gui.GuiGraphicsExtractor
+import net.minecraft.client.gui.GuiGraphics
 import net.minecraft.client.resources.sounds.SimpleSoundInstance
 import net.minecraft.client.resources.sounds.SoundInstance
 import net.minecraft.network.chat.Component
-import net.minecraft.resources.Identifier
+import net.minecraft.resources.ResourceLocation
 import net.minecraft.sounds.SoundSource
 import net.minecraft.world.level.levelgen.Heightmap
 import kotlin.math.cos
@@ -28,9 +27,9 @@ import kotlin.math.sin
  * black rain and grey ash fall around the player, and holds the notebook's fallout map.
  */
 object FalloutClient {
-	private val CLICK_ID: Identifier = Identifier.fromNamespaceAndPath(RealisticTnt.MOD_ID, "geiger.click")
-	private val RAIN_ID: Identifier = Identifier.withDefaultNamespace("weather.rain")
-	private val ALARM_ID: Identifier = Identifier.withDefaultNamespace("block.note_block.bit")
+	private val CLICK_ID: ResourceLocation = ResourceLocation.fromNamespaceAndPath(RealisticTnt.MOD_ID, "geiger.click")
+	private val RAIN_ID: ResourceLocation = ResourceLocation.withDefaultNamespace("weather.rain")
+	private val ALARM_ID: ResourceLocation = ResourceLocation.withDefaultNamespace("block.note_block.bit")
 
 	/** A status older than this (ticks) is stale: the server stopped sending, so all is clean. */
 	private const val STALE_TICKS = 40
@@ -296,8 +295,8 @@ object FalloutMapClient {
 }
 
 /** Bottom-left HUD readout while a Geiger counter is held: log dial, readings, direction finder. */
-object GeigerHud : HudElement {
-	val ID: Identifier = Identifier.fromNamespaceAndPath(RealisticTnt.MOD_ID, "geiger_hud")
+object GeigerHud {
+	val ID: ResourceLocation = ResourceLocation.fromNamespaceAndPath(RealisticTnt.MOD_ID, "geiger_hud")
 
 	private val ARROWS = arrayOf("↑", "↗", "→", "↘", "↓", "↙", "←", "↖")
 
@@ -319,7 +318,7 @@ object GeigerHud : HudElement {
 
 	private fun accent(band: Int): Int = BAND[band.coerceIn(0, 5)]
 
-	override fun extractRenderState(gui: GuiGraphicsExtractor, deltaTracker: DeltaTracker) {
+	fun render(gui: GuiGraphics, deltaTracker: DeltaTracker) {
 		if (CinematicClient.isActive()) return
 		val client = Minecraft.getInstance()
 		if (!FalloutClient.holdsGeiger(client)) return
@@ -409,7 +408,7 @@ object GeigerHud : HudElement {
 		gui.fill(x, y, x + 3, y + boxH, if (FalloutClient.alarming) ALARM else accent)
 		var ly = y + padY
 		for ((text, color) in lines) {
-			gui.text(font, text, x + padX + 3, ly, color, true)
+			gui.drawString(font, text, x + padX + 3, ly, color, true)
 			ly += lineStep
 		}
 		// Log dial: 0.1 µSv/h .. 10 Sv/h, one tick per decade, coloured by band, needle at the reading.
@@ -449,18 +448,19 @@ object GeigerHud : HudElement {
  * stage, and, in a really hot field, the white flashes in the eye that astronauts and reactor
  * accidents describe (particles hitting the retina).
  */
-object RadiationOverlay : HudElement {
-	val ID: Identifier = Identifier.fromNamespaceAndPath(RealisticTnt.MOD_ID, "radiation_overlay")
+object RadiationOverlay {
+	val ID: ResourceLocation = ResourceLocation.fromNamespaceAndPath(RealisticTnt.MOD_ID, "radiation_overlay")
 	private val random = java.util.Random()
 
-	override fun extractRenderState(gui: GuiGraphicsExtractor, deltaTracker: DeltaTracker) {
+	fun render(gui: GuiGraphics, deltaTracker: DeltaTracker) {
 		if (CinematicClient.isActive()) return
 		val client = Minecraft.getInstance()
 		val player = client.player ?: return
-		val effect = player.getEffect(dev.realistictnt.RadiationEffects.RADIATION_SICKNESS)
-		val stage = if (effect != null) effect.amplifier + 1 else 0
 		val w = gui.guiWidth()
 		val h = gui.guiHeight()
+		if (w <= 0 || h <= 0) return
+		val effect = player.getEffect(dev.realistictnt.RadiationEffects.RADIATION_SICKNESS)
+		val stage = if (effect != null) effect.amplifier + 1 else 0
 		if (stage > 0) {
 			val t = (player.tickCount + deltaTracker.getGameTimeDeltaPartialTick(false)) / 20.0
 			val pulse = 0.65 + 0.35 * sin(t * (1.2 + stage * 0.5))

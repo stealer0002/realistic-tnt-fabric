@@ -1,6 +1,6 @@
 package dev.realistictnt
 
-import net.fabricmc.fabric.api.creativetab.v1.FabricCreativeModeTab
+import net.fabricmc.fabric.api.itemgroup.v1.FabricItemGroup
 import net.fabricmc.fabric.api.particle.v1.FabricParticleTypes
 import net.fabricmc.fabric.api.registry.FlammableBlockRegistry
 import net.minecraft.core.Registry
@@ -8,8 +8,8 @@ import net.minecraft.core.particles.SimpleParticleType
 import net.minecraft.core.registries.BuiltInRegistries
 import net.minecraft.core.registries.Registries
 import net.minecraft.network.chat.Component
-import net.minecraft.resources.Identifier
 import net.minecraft.resources.ResourceKey
+import net.minecraft.resources.ResourceLocation
 import net.minecraft.server.level.TicketType
 import net.minecraft.world.entity.Entity
 import net.minecraft.world.entity.EntityType
@@ -19,12 +19,14 @@ import net.minecraft.world.item.CreativeModeTab
 import net.minecraft.world.item.Item
 import net.minecraft.world.item.ItemStack
 import net.minecraft.world.item.Items
+import net.minecraft.world.level.ChunkPos
 import net.minecraft.world.level.block.Block
 import net.minecraft.world.level.block.Blocks
 import net.minecraft.world.level.block.RotatedPillarBlock
 import net.minecraft.world.level.block.SoundType
 import net.minecraft.world.level.block.state.BlockBehaviour
 import net.minecraft.world.level.material.MapColor
+import java.util.Comparator
 
 object ModContent {
 	val TNT_X2: ValuedTntBlock = registerValuedTnt("tnt_x2", 2L)
@@ -45,74 +47,72 @@ object ModContent {
 		TNT_X1000000
 	)
 
-	val DETONATOR: Item = registerItem("detonator") { key ->
-		DetonatorItem(Item.Properties().setId(key).stacksTo(1))
+	val DETONATOR: Item = registerItem("detonator") {
+		DetonatorItem(Item.Properties().stacksTo(1))
 	}
 
-	val TACTICAL_REMOTE: Item = registerItem("tactical_remote") { key ->
-		TacticalRemoteItem(Item.Properties().setId(key).stacksTo(1))
+	val TACTICAL_REMOTE: Item = registerItem("tactical_remote") {
+		TacticalRemoteItem(Item.Properties().stacksTo(1))
 	}
 
-	val GEIGER_COUNTER: Item = registerItem("geiger_counter") { key ->
-		GeigerCounterItem(Item.Properties().setId(key).stacksTo(1))
+	val GEIGER_COUNTER: Item = registerItem("geiger_counter") {
+		GeigerCounterItem(Item.Properties().stacksTo(1))
 	}
 
-	val DOSIMETER: Item = registerItem("dosimeter") { key ->
-		DosimeterItem(Item.Properties().setId(key).stacksTo(1))
+	val DOSIMETER: Item = registerItem("dosimeter") {
+		DosimeterItem(Item.Properties().stacksTo(1))
 	}
 
-	val POTASSIUM_IODIDE: Item = registerItem("potassium_iodide") { key ->
+	val POTASSIUM_IODIDE: Item = registerItem("potassium_iodide") {
 		RadiationPillItem(
-			Item.Properties().setId(key).stacksTo(16), "potassium_iodide",
+			Item.Properties().stacksTo(16), "potassium_iodide",
 			{ ModAttachments.IODINE_UNTIL }, dev.realistictnt.core.RadiationMath.IODINE_TICKS,
 		)
 	}
 
-	val PRUSSIAN_BLUE: Item = registerItem("prussian_blue") { key ->
+	val PRUSSIAN_BLUE: Item = registerItem("prussian_blue") {
 		RadiationPillItem(
-			Item.Properties().setId(key).stacksTo(16), "prussian_blue",
+			Item.Properties().stacksTo(16), "prussian_blue",
 			{ ModAttachments.PRUSSIAN_UNTIL }, dev.realistictnt.core.RadiationMath.PRUSSIAN_TICKS,
 		)
 	}
 
-	val MOAB: MoabBlock = registerBlock("moab") { key ->
+	val MOAB: MoabBlock = registerBlock("moab") {
 		MoabBlock(
 			BlockBehaviour.Properties.of()
-				.setId(key)
 				.strength(2.0f)
 				.noOcclusion()
 				.sound(SoundType.METAL)
 		)
 	}
 
-	val RDS37: Rds37Block = registerBlock("rds37") { key ->
-		Rds37Block(ordnanceBlockProperties(key, strength = 2.0f))
+	val RDS37: Rds37Block = registerBlock("rds37") {
+		Rds37Block(ordnanceBlockProperties(strength = 2.0f))
 	}
 
-	val SC500: Sc500Block = registerBlock("sc500") { key ->
-		Sc500Block(ordnanceBlockProperties(key, strength = 1.5f))
+	val SC500: Sc500Block = registerBlock("sc500") {
+		Sc500Block(ordnanceBlockProperties(strength = 1.5f))
 	}
 
-	val TROCANO: TrocanoBlock = registerBlock("trocano") { key ->
-		TrocanoBlock(ordnanceBlockProperties(key, strength = 2.0f))
+	val TROCANO: TrocanoBlock = registerBlock("trocano") {
+		TrocanoBlock(ordnanceBlockProperties(strength = 2.0f))
 	}
 
-	val CASTLE_BRAVO: CastleBravoBlock = registerBlock("castle_bravo") { key ->
-		CastleBravoBlock(ordnanceBlockProperties(key, strength = 2.0f))
+	val CASTLE_BRAVO: CastleBravoBlock = registerBlock("castle_bravo") {
+		CastleBravoBlock(ordnanceBlockProperties(strength = 2.0f))
 	}
 
-	val GBU43: Gbu43Block = registerBlock("gbu43") { key ->
-		Gbu43Block(ordnanceBlockProperties(key, strength = 2.0f))
+	val GBU43: Gbu43Block = registerBlock("gbu43") {
+		Gbu43Block(ordnanceBlockProperties(strength = 2.0f))
 	}
 
-	val MK16: Mk16Block = registerBlock("mk16") { key ->
-		Mk16Block(ordnanceBlockProperties(key, strength = 2.0f))
+	val MK16: Mk16Block = registerBlock("mk16") {
+		Mk16Block(ordnanceBlockProperties(strength = 2.0f))
 	}
 
-	val BOMB_ASSEMBLY_TABLE: BombAssemblyBlock = registerBlock("bomb_assembly_table") { key ->
+	val BOMB_ASSEMBLY_TABLE: BombAssemblyBlock = registerBlock("bomb_assembly_table") {
 		BombAssemblyBlock(
 			BlockBehaviour.Properties.of()
-				.setId(key)
 				.strength(3.5f)
 				.noOcclusion()
 				.sound(SoundType.METAL)
@@ -120,12 +120,12 @@ object ModContent {
 	}
 
 	/** Log the fire ate but left standing: black, brittle, drops charcoal. Keeps the log's axis. */
-	val CHARRED_LOG: RotatedPillarBlock = registerBlock("charred_log") { key ->
-		RotatedPillarBlock(charredProperties(key, 1.0f))
+	val CHARRED_LOG: RotatedPillarBlock = registerBlock("charred_log") {
+		RotatedPillarBlock(charredProperties(1.0f))
 	}
 
-	val CHARRED_PLANKS: Block = registerBlock("charred_planks") { key ->
-		Block(charredProperties(key, 0.8f))
+	val CHARRED_PLANKS: Block = registerBlock("charred_planks") {
+		Block(charredProperties(0.8f))
 	}
 
 	private val MOAB_ENTITY_KEY: ResourceKey<EntityType<*>> = ResourceKey.create(
@@ -140,7 +140,7 @@ object ModContent {
 			.sized(1.4f, 1.0f)
 			.clientTrackingRange(12)
 			.updateInterval(1)
-			.build(MOAB_ENTITY_KEY)
+			.build("moab")
 	)
 
 	private val MOAB_CRADLE_ENTITY_KEY: ResourceKey<EntityType<*>> = ResourceKey.create(
@@ -157,24 +157,19 @@ object ModContent {
 			.clientTrackingRange(12)
 			.updateInterval(2)
 			.noSave()
-			.build(MOAB_CRADLE_ENTITY_KEY)
+			.build("moab_cradle")
 	)
 
 	/** Keeps chunks around the MC-130 loaded and ticking while it crosses them. */
-	val CARGO_PLANE_TICKET: TicketType = Registry.register(
-		BuiltInRegistries.TICKET_TYPE,
-		id("cargo_plane"),
-		TicketType(
-			0L,
-			TicketType.FLAG_LOADING or TicketType.FLAG_SIMULATION or TicketType.FLAG_KEEP_DIMENSION_ACTIVE
-		)
+	val CARGO_PLANE_TICKET: TicketType<ChunkPos> = TicketType.create(
+		"${RealisticTnt.MOD_ID}:cargo_plane",
+		Comparator.comparingLong(ChunkPos::toLong)
 	)
 
 	/** Loads (without ticking) the chunks around a cinematic camera's anchor so they can be sent to the viewer. */
-	val CINEMATIC_TICKET: TicketType = Registry.register(
-		BuiltInRegistries.TICKET_TYPE,
-		id("cinematic"),
-		TicketType(0L, TicketType.FLAG_LOADING)
+	val CINEMATIC_TICKET: TicketType<ChunkPos> = TicketType.create(
+		"${RealisticTnt.MOD_ID}:cinematic",
+		Comparator.comparingLong(ChunkPos::toLong)
 	)
 
 	private val CARGO_PLANE_ENTITY_KEY: ResourceKey<EntityType<*>> = ResourceKey.create(
@@ -190,82 +185,82 @@ object ModContent {
 			.clientTrackingRange(40)
 			.updateInterval(1)
 			.noSave()
-			.build(CARGO_PLANE_ENTITY_KEY)
+			.build("mc130")
 	)
 
-	val RDS37_ENTITY: EntityType<Rds37Entity> = registerEntityType("rds37") { key ->
+	val RDS37_ENTITY: EntityType<Rds37Entity> = registerEntityType("rds37") { path ->
 		EntityType.Builder.of(::Rds37Entity, MobCategory.MISC)
 			.sized(1.4f, 1.0f)
 			.clientTrackingRange(12)
 			.updateInterval(1)
-			.build(key)
+			.build(path)
 	}
 
-	val SC500_ENTITY: EntityType<Sc500Entity> = registerEntityType("sc500") { key ->
+	val SC500_ENTITY: EntityType<Sc500Entity> = registerEntityType("sc500") { path ->
 		EntityType.Builder.of(::Sc500Entity, MobCategory.MISC)
 			.sized(0.9f, 0.9f)
 			.clientTrackingRange(12)
 			.updateInterval(1)
-			.build(key)
+			.build(path)
 	}
 
-	val TROCANO_ENTITY: EntityType<TrocanoEntity> = registerEntityType("trocano") { key ->
+	val TROCANO_ENTITY: EntityType<TrocanoEntity> = registerEntityType("trocano") { path ->
 		EntityType.Builder.of(::TrocanoEntity, MobCategory.MISC)
 			.sized(1.4f, 1.0f)
 			.clientTrackingRange(12)
 			.updateInterval(1)
-			.build(key)
+			.build(path)
 	}
 
-	val CASTLE_BRAVO_ENTITY: EntityType<CastleBravoEntity> = registerEntityType("castle_bravo") { key ->
+	val CASTLE_BRAVO_ENTITY: EntityType<CastleBravoEntity> = registerEntityType("castle_bravo") { path ->
 		EntityType.Builder.of(::CastleBravoEntity, MobCategory.MISC)
 			.sized(1.4f, 1.0f)
 			.clientTrackingRange(12)
 			.updateInterval(1)
-			.build(key)
+			.build(path)
 	}
 
-	val GBU43_ENTITY: EntityType<Gbu43Entity> = registerEntityType("gbu43") { key ->
+	val GBU43_ENTITY: EntityType<Gbu43Entity> = registerEntityType("gbu43") { path ->
 		EntityType.Builder.of(::Gbu43Entity, MobCategory.MISC)
 			.sized(1.4f, 1.0f)
 			.clientTrackingRange(12)
 			.updateInterval(1)
-			.build(key)
+			.build(path)
 	}
 
-	val MK16_ENTITY: EntityType<Mk16Entity> = registerEntityType("mk16") { key ->
+	val MK16_ENTITY: EntityType<Mk16Entity> = registerEntityType("mk16") { path ->
 		EntityType.Builder.of(::Mk16Entity, MobCategory.MISC)
 			.sized(1.4f, 1.0f)
 			.clientTrackingRange(12)
 			.updateInterval(1)
-			.build(key)
+			.build(path)
 	}
 
-	val B36_ENTITY: EntityType<B36BomberEntity> = registerEntityType("b36") { key ->
+	val B36_ENTITY: EntityType<B36BomberEntity> = registerEntityType("b36") { path ->
 		EntityType.Builder.of(::B36BomberEntity, MobCategory.MISC)
 			.sized(50.0f, 12.0f)
 			.clientTrackingRange(40)
 			.updateInterval(1)
 			.noSave()
-			.build(key)
+			.build(path)
 	}
 
-	val TU16_ENTITY: EntityType<Tu16BomberEntity> = registerEntityType("tu16") { key ->
+	val TU16_ENTITY: EntityType<Tu16BomberEntity> = registerEntityType("tu16") { path ->
 		EntityType.Builder.of(::Tu16BomberEntity, MobCategory.MISC)
 			.sized(35.0f, 10.0f)
 			.clientTrackingRange(40)
 			.updateInterval(1)
 			.noSave()
-			.build(key)
+			.build(path)
 	}
 
-	val JU87_ENTITY: EntityType<StukaEntity> = registerEntityType("ju87") { key ->
+	val JU87_ENTITY: EntityType<StukaEntity> = registerEntityType("ju87") { path ->
 		EntityType.Builder.of(::StukaEntity, MobCategory.MISC)
 			.sized(14.0f, 5.0f)
 			.clientTrackingRange(40)
 			.updateInterval(1)
 			.noSave()
-			.build(key)
+			.build(path)
 	}
 
 	/** Black rain streak: soot and fallout washed out of a young nuclear cloud. Client-side only. */
@@ -304,7 +299,7 @@ object ModContent {
 	val CREATIVE_TAB: CreativeModeTab = Registry.register(
 		BuiltInRegistries.CREATIVE_MODE_TAB,
 		CREATIVE_TAB_KEY,
-		FabricCreativeModeTab.builder()
+		FabricItemGroup.builder()
 			.title(Component.translatable("itemGroup.realistic_tnt.tnt"))
 			.icon { ItemStack(TNT_X1000000) }
 			.displayItems { _, output ->
@@ -339,20 +334,20 @@ object ModContent {
 		}
 	}
 
-	private fun id(path: String): Identifier =
-		Identifier.fromNamespaceAndPath(RealisticTnt.MOD_ID, path)
+	private fun id(path: String): ResourceLocation =
+		ResourceLocation.fromNamespaceAndPath(RealisticTnt.MOD_ID, path)
 
 	private fun registerValuedTnt(path: String, worth: Long): ValuedTntBlock {
 		val blockId = id(path)
 		val blockKey = ResourceKey.create(Registries.BLOCK, blockId)
-		val props = BlockBehaviour.Properties.ofFullCopy(Blocks.TNT).setId(blockKey)
+		val props = BlockBehaviour.Properties.ofFullCopy(Blocks.TNT)
 		val block = Registry.register(
 			BuiltInRegistries.BLOCK,
 			blockKey,
 			ValuedTntBlock(worth, props)
 		)
 		val itemKey = ResourceKey.create(Registries.ITEM, blockId)
-		val itemProps = Item.Properties().setId(itemKey).useBlockDescriptionPrefix()
+		val itemProps = Item.Properties()
 		Registry.register(
 			BuiltInRegistries.ITEM,
 			itemKey,
@@ -361,40 +356,38 @@ object ModContent {
 		return block
 	}
 
-	private fun <T : Block> registerBlock(path: String, factory: (ResourceKey<Block>) -> T): T {
+	private fun <T : Block> registerBlock(path: String, factory: () -> T): T {
 		val blockId = id(path)
 		val blockKey = ResourceKey.create(Registries.BLOCK, blockId)
-		val block = Registry.register(BuiltInRegistries.BLOCK, blockKey, factory(blockKey))
+		val block = Registry.register(BuiltInRegistries.BLOCK, blockKey, factory())
 		val itemKey = ResourceKey.create(Registries.ITEM, blockId)
-		val itemProps = Item.Properties().setId(itemKey).useBlockDescriptionPrefix()
+		val itemProps = Item.Properties()
 		Registry.register(BuiltInRegistries.ITEM, itemKey, BlockItem(block, itemProps))
 		return block
 	}
 
-	private fun <T : Item> registerItem(path: String, factory: (ResourceKey<Item>) -> T): T {
+	private fun <T : Item> registerItem(path: String, factory: () -> T): T {
 		val itemKey = ResourceKey.create(Registries.ITEM, id(path))
-		return Registry.register(BuiltInRegistries.ITEM, itemKey, factory(itemKey))
+		return Registry.register(BuiltInRegistries.ITEM, itemKey, factory())
 	}
 
-	private fun charredProperties(key: ResourceKey<Block>, strength: Float): BlockBehaviour.Properties =
+	private fun charredProperties(strength: Float): BlockBehaviour.Properties =
 		BlockBehaviour.Properties.of()
-			.setId(key)
 			.mapColor(MapColor.COLOR_BLACK)
 			.strength(strength)
 			.sound(SoundType.WOOD)
 
-	private fun ordnanceBlockProperties(key: ResourceKey<Block>, strength: Float): BlockBehaviour.Properties =
+	private fun ordnanceBlockProperties(strength: Float): BlockBehaviour.Properties =
 		BlockBehaviour.Properties.of()
-			.setId(key)
 			.strength(strength)
 			.noOcclusion()
 			.sound(SoundType.METAL)
 
 	private fun <T : Entity> registerEntityType(
 		path: String,
-		factory: (ResourceKey<EntityType<*>>) -> EntityType<T>,
+		factory: (String) -> EntityType<T>,
 	): EntityType<T> {
 		val entityKey = ResourceKey.create(Registries.ENTITY_TYPE, id(path))
-		return Registry.register(BuiltInRegistries.ENTITY_TYPE, entityKey, factory(entityKey))
+		return Registry.register(BuiltInRegistries.ENTITY_TYPE, entityKey, factory(path))
 	}
 }

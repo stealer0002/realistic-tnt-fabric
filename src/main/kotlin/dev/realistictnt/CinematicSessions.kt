@@ -49,7 +49,7 @@ object CinematicSessions {
 
 	/** Chunks of view distance this player gets: the smaller of the server's and the client's setting. */
 	fun viewChunks(player: ServerPlayer): Int =
-		minOf(player.level().server.playerList.viewDistance, player.requestedViewDistance()).coerceIn(2, 32)
+		minOf(player.serverLevel().server.playerList.viewDistance, player.requestedViewDistance()).coerceIn(2, 32)
 
 	fun start(player: ServerPlayer, level: ServerLevel, plan: CinePlan, hold: StrikeChunkHolds.Hold) = BlastPerfProfiler.measureAuto(BlastPerfProfiler.Stage.CINEMATIC) {
 		val had = tracker.isActive(player.uuid)
@@ -100,7 +100,7 @@ object CinematicSessions {
 	}
 
 	/** Where the player watches from: the anchor during a cinematic, else the body. */
-	fun viewPos(player: ServerPlayer): Vec3 = anchorPos(player, player.level()) ?: player.position()
+	fun viewPos(player: ServerPlayer): Vec3 = anchorPos(player, player.serverLevel()) ?: player.position()
 
 	private fun anchorIn(player: ServerPlayer, level: ServerLevel): V3? {
 		if (refs.isEmpty()) return null
@@ -219,13 +219,13 @@ object CinematicSessions {
 
 	private fun acquire(level: ServerLevel, chunk: ChunkPos, radius: Int) {
 		if (tickets.acquire(TicketKey(level, chunk, radius))) {
-			level.chunkSource.addTicketWithRadius(ModContent.CINEMATIC_TICKET, chunk, radius)
+			level.chunkSource.addRegionTicket(ModContent.CINEMATIC_TICKET, chunk, radius, chunk)
 		}
 	}
 
 	private fun release(level: ServerLevel, chunk: ChunkPos, radius: Int) {
 		if (tickets.release(TicketKey(level, chunk, radius))) {
-			level.chunkSource.removeTicketWithRadius(ModContent.CINEMATIC_TICKET, chunk, radius)
+			level.chunkSource.removeRegionTicket(ModContent.CINEMATIC_TICKET, chunk, radius, chunk)
 		}
 	}
 

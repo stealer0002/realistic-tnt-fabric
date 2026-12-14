@@ -36,15 +36,16 @@ object StrikeChunkHolds {
 		val prev = ticketCounts[key] ?: 0
 		ticketCounts[key] = prev + 1
 		if (prev == 0) {
-			key.level.chunkSource.addTicketWithRadius(ModContent.CARGO_PLANE_TICKET, key.chunk, key.radius)
+			key.level.chunkSource.addRegionTicket(ModContent.CARGO_PLANE_TICKET, key.chunk, key.radius, key.chunk)
 		}
+		key.level.resetEmptyTime()
 	}
 
 	private fun releaseTicket(key: TicketKey) {
 		val prev = ticketCounts[key] ?: return
 		if (prev <= 1) {
 			ticketCounts.remove(key)
-			key.level.chunkSource.removeTicketWithRadius(ModContent.CARGO_PLANE_TICKET, key.chunk, key.radius)
+			key.level.chunkSource.removeRegionTicket(ModContent.CARGO_PLANE_TICKET, key.chunk, key.radius, key.chunk)
 		} else {
 			ticketCounts[key] = prev - 1
 		}
@@ -114,6 +115,9 @@ object StrikeChunkHolds {
 			if (entity.isRemoved || entity.level() !== level) releaseEntityTicket(entity)
 			else if (entity.chunkPosition() != ticket.chunk) trackEntity(level, entity, ticket.radius)
 		}
+		if (entityTickets.values.any { it.level === level } || holds.any { it.level === level }) {
+			level.resetEmptyTime()
+		}
 		if (holds.isEmpty()) return
 		val live = BlastEngine.blasts.mapTo(HashSet()) { it.id }
 		holds.removeAll { hold ->
@@ -135,7 +139,7 @@ object StrikeChunkHolds {
 		while (it.hasNext()) {
 			val (key, _) = it.next()
 			if (key.level === level) {
-				level.chunkSource.removeTicketWithRadius(ModContent.CARGO_PLANE_TICKET, key.chunk, key.radius)
+				level.chunkSource.removeRegionTicket(ModContent.CARGO_PLANE_TICKET, key.chunk, key.radius, key.chunk)
 				it.remove()
 			}
 		}

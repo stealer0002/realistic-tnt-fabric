@@ -33,7 +33,7 @@ import net.minecraft.core.particles.BlockParticleOption
 import net.minecraft.core.particles.ParticleOptions
 import net.minecraft.core.particles.ParticleTypes
 import net.minecraft.core.registries.BuiltInRegistries
-import net.minecraft.resources.Identifier
+import net.minecraft.resources.ResourceLocation
 import net.minecraft.world.level.ClipContext
 import net.minecraft.world.phys.HitResult
 import net.minecraft.world.phys.Vec3
@@ -354,12 +354,12 @@ object ClientBlastManager {
 			lateTicks = payload.ageTicks,
 			thermobaric = payload.thermobaric,
 		)
-		blast.flashCovered = client.player?.takeIf { it.level().dimension().identifier().toString() == blast.dimension }?.let { dev.realistictnt.WorldOps.hasBlastCover(it, blast.center, optical = true) } ?: false
+		blast.flashCovered = client.player?.takeIf { it.level().dimension().location().toString() == blast.dimension }?.let { dev.realistictnt.WorldOps.hasBlastCover(it, blast.center, optical = true) } ?: false
 		blasts.add(blast)
 		syncCloudScarsIfActive(client, payload.dimension, now)
 
 		val level = client.level ?: return
-		if (level.dimension().identifier().toString() != payload.dimension) return
+		if (level.dimension().location().toString() != payload.dimension) return
 
 		if (!payload.isUpdate) {
 			for (puff in ClientEffectMath.burst(center, payload.power, clampedSize)) {
@@ -445,7 +445,7 @@ object ClientBlastManager {
 
 	fun onBlastPuff(client: Minecraft, payload: BlastPuffPayload) {
 		val level = client.level ?: return
-		if (level.dimension().identifier().toString() != payload.dimension) return
+		if (level.dimension().location().toString() != payload.dimension) return
 		val kinds = PuffKind.entries
 		val idx = payload.kindOrdinal.toInt()
 		if (idx !in kinds.indices) return
@@ -501,7 +501,7 @@ object ClientBlastManager {
 
 		val level = client.level ?: return
 		val player = client.player ?: return
-		val dimension = level.dimension().identifier().toString()
+		val dimension = level.dimension().location().toString()
 		// During a cinematic the viewer is the camera, not the body.
 		val playerPos = CinematicClient.viewerPos()?.let { doubleArrayOf(it.x, it.y, it.z) } ?: doubleArrayOf(player.x, player.y, player.z)
 
@@ -651,7 +651,7 @@ object ClientBlastManager {
 		val soundManager = client.soundManager
 		val random = SoundInstance.createUnseededRandom()
 		for (cue in cues) {
-			val id = Identifier.tryParse(cue.sound) ?: continue
+			val id = ResourceLocation.tryParse(cue.sound) ?: continue
 			val instance = SimpleSoundInstance(
 				id,
 				SoundSource.BLOCKS,
@@ -764,9 +764,9 @@ object ClientBlastManager {
 	private fun resolveBlockState(blockId: String?): BlockState? {
 		if (blockId.isNullOrEmpty()) return null
 		return blockStateCache.getOrPut(blockId) {
-			val id = Identifier.tryParse(blockId) ?: return@getOrPut null
+			val id = ResourceLocation.tryParse(blockId) ?: return@getOrPut null
 			if (!BuiltInRegistries.BLOCK.containsKey(id)) return@getOrPut null
-			BuiltInRegistries.BLOCK.getValue(id).defaultBlockState()
+			BuiltInRegistries.BLOCK.get(id).defaultBlockState()
 		}
 	}
 
@@ -787,7 +787,7 @@ object ClientBlastManager {
 			}
 			PuffKind.BLOCK_CRUMBLE -> {
 				val state = resolveBlockState(puff.blockId) ?: return 0
-				BlockParticleOption(ParticleTypes.BLOCK_CRUMBLE, state)
+				BlockParticleOption(ParticleTypes.BLOCK, state)
 			}
 			PuffKind.SPLASH -> ParticleTypes.SPLASH
 			PuffKind.CLOUD -> ParticleTypes.CLOUD
@@ -824,9 +824,9 @@ object ClientBlastManager {
 	fun computeCameraShake(camera: Camera): FloatArray? {
 		if (blasts.isEmpty()) return null
 		val client = Minecraft.getInstance()
-		val dimension = client.level?.dimension()?.identifier()?.toString() ?: return null
+		val dimension = client.level?.dimension()?.location()?.toString() ?: return null
 		val now = currentNanos(client.isPaused)
-		val pos = camera.position()
+		val pos = camera.position
 		val camAt = doubleArrayOf(pos.x, pos.y, pos.z)
 		// Vanilla's accessibility "Distortion Effects" slider: 0 turns the shake off for motion-sensitive players.
 		val scale = client.options.screenEffectScale().get().toFloat()
@@ -874,7 +874,7 @@ object ClientBlastManager {
 
 	private fun dropsVanillaExplode(sound: SoundInstance): Boolean {
 		if (blasts.isEmpty()) return false
-		if (sound.identifier.namespace != "minecraft" || sound.identifier.path != "entity.generic.explode") {
+		if (sound.location.namespace != "minecraft" || sound.location.path != "entity.generic.explode") {
 			return false
 		}
 		val pitch = try {
@@ -898,7 +898,7 @@ object ClientBlastManager {
 	@JvmStatic
 	fun muffleMultiplier(sound: SoundInstance): Float {
 		val m = muffle ?: return 1.0f
-		if (sound.identifier.namespace == RealisticTnt.MOD_ID) return 1.0f
+		if (sound.location.namespace == RealisticTnt.MOD_ID) return 1.0f
 		val now = currentNanos(Minecraft.getInstance().isPaused)
 		val diff = now - m.fromNanos
 		if (diff < 0L) return 1.0f
@@ -1178,7 +1178,7 @@ object ClientBlastManager {
 	}
 
 	private fun syncCloudScarsIfActive(client: Minecraft, dimension: String, nowNanos: Long) {
-		val clientDim = client.level?.dimension()?.identifier()?.toString()
+		val clientDim = client.level?.dimension()?.location()?.toString()
 		if (clientDim == null || clientDim == dimension) {
 			syncCloudScars(dimension, nowNanos)
 		}
@@ -1217,28 +1217,6 @@ object ClientBlastManager {
 		}
 		activeCloudDimension = dimension
 		return cloudScars.resolve(dimension, camX, camY, camZ, now, distortion, liveCloudInputs(dimension, now))
-	}
-
-	/** Append three center/front + size/recovery/age/distortion pairs to vanilla CloudInfo, in camera-relative blocks. */
-	@JvmStatic
-	fun writeCloudWaves(builder: com.mojang.blaze3d.buffers.Std140Builder, camera: Vec3) {
-		val dimension = Minecraft.getInstance().level?.dimension()?.identifier()?.toString()
-		val distortion = BlastConfig.get().tntDistortion
-		val snapshot = if (dimension != null && !IrisCloudCompat.active() && distortion.isFinite() && distortion > 0.0f) {
-			resolveCloudWaves(dimension, camera.x, camera.y, camera.z, distortion)
-		} else {
-			null
-		}
-		for (k in 0 until BlastConstants.WAVE_SLOTS) {
-			val slot = snapshot?.slot(k)
-			if (slot == null || !slot.active) {
-				builder.putVec4(0f, 0f, 0f, 0f)
-				builder.putVec4(0f, 0f, 0f, 0f)
-				continue
-			}
-			builder.putVec4(slot.posX, slot.posY, slot.posZ, slot.front)
-			builder.putVec4(slot.size, slot.recovery, slot.ageSecs, slot.distortion)
-		}
 	}
 
 	fun hasActiveTsunamis(dimension: String): Boolean {

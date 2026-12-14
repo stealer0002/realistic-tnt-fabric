@@ -31,8 +31,8 @@ object DeferredBlastEngine {
 	}
 
 	private fun chunkNeedsWork(chunk: LevelChunk, records: List<DeferredBlastRecord>): Boolean {
-		val cx = chunk.pos.x()
-		val cz = chunk.pos.z()
+		val cx = chunk.pos.x
+		val cz = chunk.pos.z
 		val appliedEntries = chunk.getAttached(ModAttachments.APPLIED_BLASTS) ?: emptyList()
 
 		for (record in records) {
@@ -106,7 +106,7 @@ object DeferredBlastEngine {
 		if (data.records.isEmpty()) return@measureAuto
 
 		if (chunkNeedsWork(chunk, data.records)) {
-			enqueue(WorldOps.dimensionId(level), chunk.pos.pack())
+			enqueue(WorldOps.dimensionId(level), chunk.pos.toLong())
 		}
 	}
 
@@ -165,7 +165,7 @@ object DeferredBlastEngine {
 				if (!crossed) continue
 				val chunk = level.chunkSource.getChunkNow(cx, cz) ?: continue
 
-				val chunkKey = ChunkPos.pack(cx, cz)
+				val chunkKey = ChunkPos.asLong(cx, cz)
 				if (blast.isChunkMissed(chunkKey, passBit)) {
 					enqueue(dim, chunkKey)
 				} else {
@@ -173,7 +173,7 @@ object DeferredBlastEngine {
 					val merged = DeferredBlastMath.mergeAppliedEntries(existing, blast.deferredUid, passBit)
 					if (merged !== existing) {
 						chunk.setAttached(ModAttachments.APPLIED_BLASTS, merged)
-						chunk.markUnsaved()
+						chunk.setUnsaved(true)
 					}
 				}
 			}
@@ -214,7 +214,7 @@ object DeferredBlastEngine {
 					scanned++
 					val cx = pcx + dx
 					val cz = pcz + dz
-					val chunkKey = ChunkPos.pack(cx, cz)
+					val chunkKey = ChunkPos.asLong(cx, cz)
 					if (chunkKey in seenNow) continue
 					val chunk = level.chunkSource.getChunkNow(cx, cz) ?: continue
 					if (chunkNeedsWork(chunk, nearbyRecords)) {
@@ -376,7 +376,7 @@ object DeferredBlastEngine {
 
 			if (chunkTouched) {
 				chunk.setAttached(ModAttachments.APPLIED_BLASTS, entries)
-				chunk.markUnsaved()
+				chunk.setUnsaved(true)
 			}
 			if (anyDirectCarved) {
 				val trackingPlayers = level.chunkSource.chunkMap.getPlayers(chunk.pos, false)

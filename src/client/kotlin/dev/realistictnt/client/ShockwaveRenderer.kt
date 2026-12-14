@@ -1,94 +1,101 @@
 package dev.realistictnt.client
 
-import com.mojang.blaze3d.buffers.Std140Builder
-import com.mojang.blaze3d.buffers.Std140SizeCalculator
+import com.mojang.blaze3d.pipeline.RenderTarget
 import com.mojang.blaze3d.systems.RenderSystem
-import com.mojang.renderpearl.api.GpuFormat
-import com.mojang.renderpearl.api.buffers.GpuBuffer
-import com.mojang.renderpearl.api.pipeline.BindGroupLayout
-import com.mojang.renderpearl.api.pipeline.ColorTargetState
-import com.mojang.renderpearl.api.pipeline.CompiledRenderPipeline
-import com.mojang.renderpearl.api.pipeline.RenderPipeline
-import com.mojang.renderpearl.api.pipeline.UniformType
-import com.mojang.renderpearl.api.textures.FilterMode
-import com.mojang.renderpearl.api.textures.GpuTexture
-import com.mojang.renderpearl.api.textures.GpuTextureView
 import dev.realistictnt.RealisticTnt
 import dev.realistictnt.core.BlastConfig
 import dev.realistictnt.core.BlastMath
 import dev.realistictnt.core.NuclearWinterMath
-import net.minecraft.client.CloudStatus
+import net.minecraft.client.Camera
+import net.minecraft.client.DeltaTracker
 import net.minecraft.client.Minecraft
+import net.minecraft.client.renderer.DimensionSpecialEffects
 import net.minecraft.client.renderer.GameRenderer
-import net.minecraft.client.renderer.MappableRingBuffer
-import net.minecraft.client.renderer.RenderPipelines
-import net.minecraft.client.renderer.state.level.LevelRenderState
-import net.minecraft.resources.Identifier
-import net.minecraft.world.level.dimension.DimensionType
+import net.minecraft.resources.ResourceLocation
 import org.joml.Matrix4f
-import java.util.Optional
+import org.lwjgl.BufferUtils
+import org.lwjgl.opengl.GL11
+import org.lwjgl.opengl.GL12
+import org.lwjgl.opengl.GL13
+import org.lwjgl.opengl.GL14
+import org.lwjgl.opengl.GL15
+import org.lwjgl.opengl.GL20
+import org.lwjgl.opengl.GL30
+import org.lwjgl.opengl.GL31
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import kotlin.math.cos
 import kotlin.math.sin
 
+/**
+ * OpenGL 3.3 post-processing shockwave, fireball, mushroom cloud, tsunami and nuclear-winter
+ * sky renderer for Minecraft 1.21.1, with dual-depth capture (opaque + final), Fabulous
+ * translucent-target depth support, and Iris shaderpack compatibility.
+ */
 object ShockwaveRenderer {
-	private val PIPELINE: RenderPipeline = RenderPipeline.builder(RenderPipelines.POST_PROCESSING_SNIPPET)
-		.withLocation(Identifier.fromNamespaceAndPath(RealisticTnt.MOD_ID, "pipeline/shockwave"))
-		.withVertexShader(Identifier.withDefaultNamespace("core/screenquad"))
-		.withFragmentShader(Identifier.fromNamespaceAndPath(RealisticTnt.MOD_ID, "post/shockwave"))
-		.withColorTargetState(ColorTargetState.DEFAULT)
-		.withDepthStencilState(Optional.empty())
-		.withCull(false)
-		.withBindGroupLayout(
-			BindGroupLayout.builder()
-				.withUniform("InSampler", UniformType.COMBINED_IMAGE_SAMPLER)
-				.withUniform("DepthSampler", UniformType.COMBINED_IMAGE_SAMPLER)
-				.withUniform("OpaqueDepthSampler", UniformType.COMBINED_IMAGE_SAMPLER)
-				.withUniform("ShockwaveUniforms", UniformType.UNIFORM_BUFFER)
-				.build()
-		)
-		.build()
+	private val VERT_ID = ResourceLocation.fromNamespaceAndPath(RealisticTnt.MOD_ID, "shaders/post/shockwave.vsh")
+	private val FRAG_ID = ResourceLocation.fromNamespaceAndPath(RealisticTnt.MOD_ID, "shaders/post/shockwave.fsh")
 
-	// 4x mat4 (256 B) + 39x vec4 (624 B) = 880 bytes. The vec4 count, the write order in renderInternal
-	// and the ShockwaveUniforms block in shockwave.fsh must change together (a mismatch fails silently:
-	// the pipeline just falls back to the Layer 1 effects).
-	private const val UBO_VEC4S: Int = 39
-	private val UBO_SIZE: Int = Std140SizeCalculator().apply {
-		repeat(4) { putMat4f() }
-		repeat(UBO_VEC4S) { putVec4() }
-	}.get()
+	// 4x mat4 (256 B) + 39x vec4 (624 B) = 880 bytes, std140 layout matching ShockwaveUniforms in shockwave.fsh.
+	internal const val UBO_MAT4S: Int = 4
+	internal const val UBO_VEC4S: Int = 39
+	internal const val UBO_SIZE: Int = UBO_MAT4S * 64 + UBO_VEC4S * 16
+
+	private const val UBO_BINDING_POINT: Int = 0
+	private const val DEFAULT_CLOUD_HEIGHT: Float = 192.33f
 
 	private var frameIndex: Int = 0
+	private var programId: Int = 0
+	private var vaoId: Int = 0
+	private var uboId: Int = 0
+	private val uboBuffer: ByteBuffer = ByteBuffer.allocateDirect(UBO_SIZE).order(ByteOrder.nativeOrder())
 
-	private var scratchTex: GpuTexture? = null
-	private var scratchView: GpuTextureView? = null
+	private var scratchTexId: Int = 0
+	private var scratchFboId: Int = 0
 	private var scratchWidth: Int = 0
 	private var scratchHeight: Int = 0
-	private var scratchFormat: GpuFormat? = null
-	private var uboRing: MappableRingBuffer? = null
+	private var scratchInternalFormat: Int = 0
 
-	private var opaqueDepth: GpuTexture? = null
-	private var opaqueView: GpuTextureView? = null
-	private var depthSource: GpuTexture? = null
-	private var depthCaptureFailed = false
-	private var capturedThisFrame = false
-	private var irisOpaqueSource: GpuTexture? = null
-	private var irisOpaqueView: GpuTextureView? = null
+	private var opaqueDepthTexId: Int = 0
+	private var opaqueDepthFboId: Int = 0
+	private var opaqueDepthWidth: Int = 0
+	private var opaqueDepthHeight: Int = 0
+	private var opaqueDepthFormat: Int = 0
+	private var depthCaptureFailed: Boolean = false
+	private var capturedThisFrame: Boolean = false
+
+	private var compileAttempted: Boolean = false
+	private var failedLogged: Boolean = false
+	private var compiledLogged: Boolean = false
+
+	@Volatile
+	private var compiledReady: Boolean = false
+
+	private val invViewRot = Matrix4f()
+	private val invProj = Matrix4f()
+	private val viewportBuf = BufferUtils.createIntBuffer(4)
+	private val colorMaskBuf = BufferUtils.createByteBuffer(4)
 
 	@JvmStatic
-	fun beginFrame() { capturedThisFrame = false }
+	fun beginFrame() {
+		capturedThisFrame = false
+	}
+
+	@JvmStatic
+	fun isShaderActive(): Boolean = compiledReady
 
 	@JvmStatic
 	fun needsOpaqueDepth(): Boolean {
 		val level = Minecraft.getInstance().level ?: return false
-		val dim = level.dimension().identifier().toString()
-		// With a shaderpack the active pass is Iris' gbuffer pass; splitting it would draw the rest of the world into
-		// the vanilla target. Iris keeps its own pre-translucent depth (resolveIrisOpaqueView), so skip the copy.
-		return !depthCaptureFailed && compiledReady && !IrisCloudCompat.active() &&
+		val dim = level.dimension().location().toString()
+		// With a shaderpack Iris keeps its own pre-translucent depth (IrisCloudCompat.opaqueDepthTextureId).
+		return !depthCaptureFailed && !capturedThisFrame && compiledReady && !IrisCloudCompat.active() &&
 			(ClientBlastManager.hasActiveBlasts(dim) || (BlastConfig.get().tsunamiShader && ClientBlastManager.hasActiveTsunamis(dim)))
 	}
 
 	@JvmStatic
-	fun captureOpaqueDepth(target: com.mojang.blaze3d.pipeline.RenderTarget) {
+	fun captureOpaqueDepth(target: RenderTarget?) {
+		if (target == null || capturedThisFrame) return
 		try {
 			copyOpaqueDepth(target)
 		} catch (e: RuntimeException) {
@@ -98,144 +105,207 @@ object ShockwaveRenderer {
 		}
 	}
 
-	private fun copyOpaqueDepth(target: com.mojang.blaze3d.pipeline.RenderTarget) {
-		val source = target.getDepthTexture() ?: return
-		val device = RenderSystem.getDevice()
-		if (source !== depthSource) {
-			releaseOpaqueDepth()
-			opaqueDepth = device.createTexture("realistic_tnt:opaque_depth",
-				GpuTexture.USAGE_COPY_DST or GpuTexture.USAGE_TEXTURE_BINDING, source.format, target.width, target.height, 1, 1)
-			opaqueView = device.createTextureView(opaqueDepth!!)
-			depthSource = source
+	private fun copyOpaqueDepth(target: RenderTarget) {
+		val srcDepthId = target.depthTextureId
+		val w = target.width
+		val h = target.height
+		if (srcDepthId <= 0 || w <= 0 || h <= 0) return
+
+		val prevDrawFbo = GL11.glGetInteger(GL30.GL_DRAW_FRAMEBUFFER_BINDING)
+		val prevReadFbo = GL11.glGetInteger(GL30.GL_READ_FRAMEBUFFER_BINDING)
+		val prevActiveTex = GL11.glGetInteger(GL13.GL_ACTIVE_TEXTURE)
+		GL13.glActiveTexture(GL13.GL_TEXTURE0)
+		val prevTex = GL11.glGetInteger(GL11.GL_TEXTURE_BINDING_2D)
+		try {
+			GL11.glBindTexture(GL11.GL_TEXTURE_2D, srcDepthId)
+			val queriedFmt = GL11.glGetTexLevelParameteri(GL11.GL_TEXTURE_2D, 0, GL11.GL_TEXTURE_INTERNAL_FORMAT)
+			val internalFmt = if (queriedFmt != 0) queriedFmt else GL14.GL_DEPTH_COMPONENT24
+
+			if (opaqueDepthTexId == 0 || opaqueDepthWidth != w || opaqueDepthHeight != h || opaqueDepthFormat != internalFmt) {
+				releaseOpaqueDepth()
+				val tex = GL11.glGenTextures()
+				GL11.glBindTexture(GL11.GL_TEXTURE_2D, tex)
+				val (uploadFmt, uploadType, attachment) = depthFormatSpec(internalFmt)
+				GL11.glTexImage2D(GL11.GL_TEXTURE_2D, 0, internalFmt, w, h, 0, uploadFmt, uploadType, null as ByteBuffer?)
+				GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MIN_FILTER, GL11.GL_NEAREST)
+				GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MAG_FILTER, GL11.GL_NEAREST)
+				GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_WRAP_S, GL12.GL_CLAMP_TO_EDGE)
+				GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_WRAP_T, GL12.GL_CLAMP_TO_EDGE)
+				GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL14.GL_TEXTURE_COMPARE_MODE, GL11.GL_NONE)
+
+				val fbo = GL30.glGenFramebuffers()
+				GL30.glBindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, fbo)
+				GL30.glFramebufferTexture2D(GL30.GL_DRAW_FRAMEBUFFER, attachment, GL11.GL_TEXTURE_2D, tex, 0)
+				GL11.glDrawBuffer(GL11.GL_NONE)
+				GL11.glReadBuffer(GL11.GL_NONE)
+				val status = GL30.glCheckFramebufferStatus(GL30.GL_DRAW_FRAMEBUFFER)
+				if (status != GL30.GL_FRAMEBUFFER_COMPLETE) {
+					GL30.glDeleteFramebuffers(fbo)
+					GL11.glDeleteTextures(tex)
+					throw IllegalStateException("Opaque depth FBO incomplete: 0x${status.toString(16)}")
+				}
+				opaqueDepthTexId = tex
+				opaqueDepthFboId = fbo
+				opaqueDepthWidth = w
+				opaqueDepthHeight = h
+				opaqueDepthFormat = internalFmt
+			}
+
+			GL30.glBindFramebuffer(GL30.GL_READ_FRAMEBUFFER, target.frameBufferId)
+			GL30.glBindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, opaqueDepthFboId)
+			GL30.glBlitFramebuffer(0, 0, w, h, 0, 0, w, h, GL11.GL_DEPTH_BUFFER_BIT, GL11.GL_NEAREST)
+			capturedThisFrame = true
+		} finally {
+			GL13.glActiveTexture(GL13.GL_TEXTURE0)
+			GL11.glBindTexture(GL11.GL_TEXTURE_2D, prevTex)
+			GL13.glActiveTexture(prevActiveTex)
+			GL30.glBindFramebuffer(GL30.GL_READ_FRAMEBUFFER, prevReadFbo)
+			GL30.glBindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, prevDrawFbo)
 		}
-		device.createCommandEncoder().copyTextureToTexture(source, opaqueDepth!!, 0, 0, 0, 0, 0, target.width, target.height)
-		capturedThisFrame = true
+	}
+
+	private fun depthFormatSpec(internalFmt: Int): Triple<Int, Int, Int> = when (internalFmt) {
+		GL30.GL_DEPTH24_STENCIL8 -> Triple(GL30.GL_DEPTH_STENCIL, GL30.GL_UNSIGNED_INT_24_8, GL30.GL_DEPTH_STENCIL_ATTACHMENT)
+		GL30.GL_DEPTH32F_STENCIL8 -> Triple(GL30.GL_DEPTH_STENCIL, GL30.GL_FLOAT_32_UNSIGNED_INT_24_8_REV, GL30.GL_DEPTH_STENCIL_ATTACHMENT)
+		GL30.GL_DEPTH_COMPONENT32F -> Triple(GL11.GL_DEPTH_COMPONENT, GL11.GL_FLOAT, GL30.GL_DEPTH_ATTACHMENT)
+		else -> Triple(GL11.GL_DEPTH_COMPONENT, GL11.GL_UNSIGNED_INT, GL30.GL_DEPTH_ATTACHMENT)
 	}
 
 	private fun releaseOpaqueDepth() {
-		opaqueView?.close()
-		opaqueDepth?.close()
-		opaqueView = null
-		opaqueDepth = null
-		depthSource = null
-		capturedThisFrame = false
-		releaseIrisOpaqueDepth()
-	}
-
-	private fun releaseIrisOpaqueDepth() {
-		irisOpaqueView?.close()
-		irisOpaqueView = null
-		irisOpaqueSource = null
-	}
-
-	private fun resolveIrisOpaqueView(device: com.mojang.renderpearl.api.device.GpuDevice, w: Int, h: Int): GpuTextureView? {
-		return try {
-			val tex = IrisCloudCompat.opaqueDepthTexture() ?: run {
-				releaseIrisOpaqueDepth()
-				return null
-			}
-			if (tex.isClosed || tex.getWidth(0) != w || tex.getHeight(0) != h) {
-				releaseIrisOpaqueDepth()
-				return null
-			}
-			if (tex !== irisOpaqueSource || irisOpaqueView == null) {
-				irisOpaqueView?.close()
-				irisOpaqueView = device.createTextureView(tex)
-				irisOpaqueSource = tex
-			}
-			irisOpaqueView
-		} catch (_: RuntimeException) {
-			releaseIrisOpaqueDepth()
-			null
+		if (opaqueDepthFboId != 0) {
+			GL30.glDeleteFramebuffers(opaqueDepthFboId)
+			opaqueDepthFboId = 0
 		}
+		if (opaqueDepthTexId != 0) {
+			GL11.glDeleteTextures(opaqueDepthTexId)
+			opaqueDepthTexId = 0
+		}
+		opaqueDepthWidth = 0
+		opaqueDepthHeight = 0
+		opaqueDepthFormat = 0
+		capturedThisFrame = false
 	}
-
-	private var failedLogged = false
-	private var compiledLogged = false
-
-	@Volatile
-	private var compiledReady = false
-
-	@Volatile
-	private var lastSkyboxOverworld = true
-
-	@JvmStatic
-	fun isShaderActive(): Boolean = compiledReady
-
-	private val invViewRot = Matrix4f()
-	private val invProj = Matrix4f()
-	private val FALLBACK_SKY = org.joml.Vector3f(0.47f, 0.65f, 1.0f)
 
 	@JvmStatic
 	fun onShadersReloaded() {
+		RenderSystem.assertOnRenderThread()
+		deleteProgram()
+		releaseOpaqueDepth()
 		depthCaptureFailed = false
+		compileAttempted = false
 		failedLogged = false
 		compiledLogged = false
 		compiledReady = false
+		ensureProgram()
+	}
+
+	private fun ensureProgram(): Boolean {
+		if (programId != 0) return true
+		if (compileAttempted) return false
+		compileAttempted = true
 		try {
-			val compiled = RenderSystem.getCompiledPipelineNullable(PIPELINE)
-			if (compiled != null) {
-				compiledReady = true
-				if (!compiledLogged) {
-					compiledLogged = true
-					RealisticTnt.LOGGER.info("Realistic TNT shockwave post-processing shader compiled successfully")
-				}
-			} else if (!failedLogged) {
-				failedLogged = true
-				RealisticTnt.LOGGER.warn("Shockwave post-processing shader unavailable; falling back to Layer 1 effects")
+			val vertSrc = loadShaderSource(VERT_ID, "/assets/realistic_tnt/shaders/post/shockwave.vsh")
+			val fragSrc = loadShaderSource(FRAG_ID, "/assets/realistic_tnt/shaders/post/shockwave.fsh")
+			val vert = compileShader(GL20.GL_VERTEX_SHADER, vertSrc, "shockwave.vsh")
+			val frag = try {
+				compileShader(GL20.GL_FRAGMENT_SHADER, fragSrc, "shockwave.fsh")
+			} catch (t: Throwable) {
+				GL20.glDeleteShader(vert)
+				throw t
 			}
+			val prog = GL20.glCreateProgram()
+			GL20.glAttachShader(prog, vert)
+			GL20.glAttachShader(prog, frag)
+			GL20.glLinkProgram(prog)
+			GL20.glDeleteShader(vert)
+			GL20.glDeleteShader(frag)
+			if (GL20.glGetProgrami(prog, GL20.GL_LINK_STATUS) == GL11.GL_FALSE) {
+				val log = GL20.glGetProgramInfoLog(prog)
+				GL20.glDeleteProgram(prog)
+				throw IllegalStateException("Shockwave shader link failed: $log")
+			}
+			val uboIndex = GL31.glGetUniformBlockIndex(prog, "ShockwaveUniforms")
+			if (uboIndex == GL31.GL_INVALID_INDEX) {
+				GL20.glDeleteProgram(prog)
+				throw IllegalStateException("ShockwaveUniforms UBO block not found in linked shader")
+			}
+			GL31.glUniformBlockBinding(prog, uboIndex, UBO_BINDING_POINT)
+
+			val prevProg = GL11.glGetInteger(GL20.GL_CURRENT_PROGRAM)
+			try {
+				GL20.glUseProgram(prog)
+				GL20.glUniform1i(GL20.glGetUniformLocation(prog, "InSampler"), 0)
+				GL20.glUniform1i(GL20.glGetUniformLocation(prog, "DepthSampler"), 1)
+				GL20.glUniform1i(GL20.glGetUniformLocation(prog, "OpaqueDepthSampler"), 2)
+			} finally {
+				GL20.glUseProgram(prevProg)
+			}
+
+			programId = prog
+			compiledReady = true
+			if (!compiledLogged) {
+				compiledLogged = true
+				RealisticTnt.LOGGER.info("Realistic TNT 1.21.1 shockwave post-processing shader compiled successfully")
+			}
+			return true
 		} catch (t: Throwable) {
 			compiledReady = false
 			if (!failedLogged) {
 				failedLogged = true
-				RealisticTnt.LOGGER.warn("Shockwave shader warmup failed; falling back to Layer 1 effects: {}", t.message)
+				RealisticTnt.LOGGER.warn("Shockwave post-processing shader unavailable; falling back to Layer 1 effects: {}", t.message)
 			}
+			return false
 		}
 	}
 
+	private fun loadShaderSource(id: ResourceLocation, classpathFallback: String): String {
+		val rm = Minecraft.getInstance().resourceManager
+		val res = rm.getResource(id)
+		if (res.isPresent) {
+			return res.get().open().bufferedReader(Charsets.UTF_8).use { it.readText() }
+		}
+		val stream = ShockwaveRenderer::class.java.getResourceAsStream(classpathFallback)
+			?: throw IllegalStateException("Missing shader resource: $id")
+		return stream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+	}
+
+	private fun compileShader(type: Int, src: String, label: String): Int {
+		val id = GL20.glCreateShader(type)
+		GL20.glShaderSource(id, src)
+		GL20.glCompileShader(id)
+		if (GL20.glGetShaderi(id, GL20.GL_COMPILE_STATUS) == GL11.GL_FALSE) {
+			val log = GL20.glGetShaderInfoLog(id)
+			GL20.glDeleteShader(id)
+			throw IllegalStateException("$label compilation failed: $log")
+		}
+		return id
+	}
+
 	@JvmStatic
-	fun render(gameRenderer: GameRenderer, levelState: LevelRenderState, effectiveProj: Matrix4f) {
+	fun render(
+		gameRenderer: GameRenderer,
+		camera: Camera,
+		deltaTracker: DeltaTracker,
+		viewRot: Matrix4f,
+		effectiveProj: Matrix4f,
+	) {
 		val client = Minecraft.getInstance()
 		val level = client.level ?: return
-		val dimension = level.dimension().identifier().toString()
+		val dimension = level.dimension().location().toString()
 		val tuning = BlastConfig.get()
-		val skyState = levelState.skyRenderState
-		val isOverworldSky = skyState.skybox == DimensionType.Skybox.OVERWORLD
-		lastSkyboxOverworld = isOverworldSky
-		// Claude M18: the volumetric weather clouds are gone, so with no blast and no tsunami the pass
-		// (and its full-screen colour copy) is skipped entirely and vanilla clouds draw as usual.
+		val isOverworldSky = level.effects().skyType() == DimensionSpecialEffects.SkyType.NORMAL
 		val hasBlasts = ClientBlastManager.hasActiveBlasts(dimension)
 		val hasTsunamis = tuning.tsunamiShader && ClientBlastManager.hasActiveTsunamis(dimension)
-		// Claude M32: a nuclear winter keeps the pass on to darken the sky, even with nothing exploding.
 		val hasWinter = isOverworldSky && NuclearWinterClient.isVisible(dimension)
-		if (!hasBlasts && !hasTsunamis && !hasWinter && ClientBlastManager.impactIntensity() * tuning.tntDistortion <= 0.001f) return
-
-		val compiled: CompiledRenderPipeline = try {
-			RenderSystem.getCompiledPipelineNullable(PIPELINE)
-		} catch (t: Throwable) {
-			compiledReady = false
-			if (!failedLogged) {
-				failedLogged = true
-				RealisticTnt.LOGGER.warn("Shockwave pipeline compilation threw exception; falling back to Layer 1 effects: {}", t.message)
-			}
-			return
-		} ?: run {
-			compiledReady = false
-			if (!failedLogged) {
-				failedLogged = true
-				RealisticTnt.LOGGER.warn("Shockwave pipeline failed to compile; falling back to Layer 1 effects")
-			}
+		if (!hasBlasts && !hasTsunamis && !hasWinter && ClientBlastManager.impactIntensity() * tuning.tntDistortion <= 0.001f) {
+			// Ensure warmup happens once so needsOpaqueDepth() is ready before the first blast frame.
+			if (!compileAttempted) ensureProgram()
 			return
 		}
-
-		compiledReady = true
-		if (!compiledLogged) {
-			compiledLogged = true
-			RealisticTnt.LOGGER.info("Realistic TNT shockwave post-processing shader active")
-		}
+		if (!ensureProgram()) return
 
 		try {
-			renderInternal(gameRenderer, levelState, effectiveProj, dimension, compiled)
+			renderInternal(client, camera, deltaTracker, viewRot, effectiveProj, dimension, isOverworldSky)
 		} catch (t: Throwable) {
 			if (!failedLogged) {
 				failedLogged = true
@@ -250,128 +320,157 @@ object ShockwaveRenderer {
 	}
 
 	private fun renderInternal(
-		gameRenderer: GameRenderer,
-		levelState: LevelRenderState,
+		client: Minecraft,
+		camera: Camera,
+		deltaTracker: DeltaTracker,
+		viewRot: Matrix4f,
 		effectiveProj: Matrix4f,
 		dimension: String,
-		compiled: CompiledRenderPipeline,
+		isOverworld: Boolean,
 	) {
-		val target = gameRenderer.mainRenderTarget()
-		val colorTex = target.getColorTexture() ?: return
-		val colorView = target.getColorTextureView() ?: return
-		val depthView = target.getDepthTextureView() ?: return
-
+		val level = client.level ?: return
+		val target = client.mainRenderTarget
+		val colorTexId = target.colorTextureId
 		val w = target.width
 		val h = target.height
-		if (w <= 0 || h <= 0) return
-
-		val device = RenderSystem.getDevice()
-		ensureResources(device, w, h, colorTex.format)
-		val dstTex = scratchTex ?: return
-		val dstView = scratchView ?: return
-		val ring = uboRing ?: return
-
-		val encoder = device.createCommandEncoder()
-		encoder.copyTextureToTexture(colorTex, dstTex, 0, 0, 0, 0, 0, w, h)
-
-		val camState = levelState.cameraRenderState
-		val camPos = camState.pos
-		val viewRot = camState.viewRotationMatrix
-		invViewRot.set(viewRot).invert()
-		invProj.set(effectiveProj).invert()
-
-		val zZeroToOne = if (device.deviceInfo.isZZeroToOne) 1.0f else 0.0f
-		val tuning = BlastConfig.get()
-		val skyState = levelState.skyRenderState
-		val isOverworld = skyState.skybox == DimensionType.Skybox.OVERWORLD
-		val cloudProfile = IrisCloudCompat.snapshot(levelState.cloudHeight, isOverworld)
-		val sunX: Float
-		val sunY: Float
-		val sunZ: Float
-		if (isOverworld) {
-			val a = skyState.sunAngle.toDouble()
-			// Shaderpacks tilt the sun path (sunPathRotation, Iris: Y(-90)·Z(rot)·X(angle)); match it so the cloud is lit from the pack's sun.
-			val tilt = Math.toRadians(IrisCloudCompat.sunPathRotation().toDouble())
-			sunX = (-sin(a)).toFloat()
-			sunY = (cos(tilt) * cos(a)).toFloat()
-			sunZ = (-sin(tilt) * cos(a)).toFloat()
+		// In Fabulous graphics mode, the transparency chain blits a fullscreen quad into mainRenderTarget,
+		// overwriting its depth; read the preserved world depth from LevelRenderer.translucentTarget instead.
+		val depthTarget = if (Minecraft.useShaderTransparency()) {
+			client.levelRenderer.getTranslucentTarget()?.takeIf { it.width == w && it.height == h && it.depthTextureId > 0 } ?: target
 		} else {
-			sunX = 0.0f
-			sunY = 0.35f
-			sunZ = 0.0f
+			target
 		}
-		val lightX = if (sunY >= 0.0f) sunX else -sunX
-		val lightY = if (sunY >= 0.0f) sunY else -sunY
-		val lightZ = if (sunY >= 0.0f) sunZ else -sunZ
-		// Iris shaderpacks (Complementary, Bliss) can leave skyColor unset on the frame we render.
-		val skyColor: org.joml.Vector3fc = (skyState.skyColor as org.joml.Vector3fc?) ?: FALLBACK_SKY
-		val slots = ClientBlastManager.activeSlots(dimension, camPos.x, camPos.y, camPos.z)
-		val activeWaves = if (tuning.tsunamiShader) {
-			ClientBlastManager.activeTsunamis(dimension, maxSlots = 2)
-		} else {
-			emptyList()
-		}
+		val depthTexId = depthTarget.depthTextureId
+		if (colorTexId <= 0 || depthTexId <= 0 || w <= 0 || h <= 0) return
 
+		val prevDrawFbo = GL11.glGetInteger(GL30.GL_DRAW_FRAMEBUFFER_BINDING)
+		val prevReadFbo = GL11.glGetInteger(GL30.GL_READ_FRAMEBUFFER_BINDING)
+		val prevProg = GL11.glGetInteger(GL20.GL_CURRENT_PROGRAM)
+		val prevVao = GL11.glGetInteger(GL30.GL_VERTEX_ARRAY_BINDING)
+		val prevUbo = GL11.glGetInteger(GL31.GL_UNIFORM_BUFFER_BINDING)
+		val prevActiveTex = GL11.glGetInteger(GL13.GL_ACTIVE_TEXTURE)
+		GL13.glActiveTexture(GL13.GL_TEXTURE0)
+		val prevTex0 = GL11.glGetInteger(GL11.GL_TEXTURE_BINDING_2D)
+		GL13.glActiveTexture(GL13.GL_TEXTURE1)
+		val prevTex1 = GL11.glGetInteger(GL11.GL_TEXTURE_BINDING_2D)
+		GL13.glActiveTexture(GL13.GL_TEXTURE2)
+		val prevTex2 = GL11.glGetInteger(GL11.GL_TEXTURE_BINDING_2D)
+		viewportBuf.clear()
+		GL11.glGetIntegerv(GL11.GL_VIEWPORT, viewportBuf)
+		val prevVpX = viewportBuf.get(0)
+		val prevVpY = viewportBuf.get(1)
+		val prevVpW = viewportBuf.get(2)
+		val prevVpH = viewportBuf.get(3)
+		colorMaskBuf.clear()
+		GL11.glGetBooleanv(GL11.GL_COLOR_WRITEMASK, colorMaskBuf)
+		val prevMaskR = colorMaskBuf.get(0).toInt() != 0
+		val prevMaskG = colorMaskBuf.get(1).toInt() != 0
+		val prevMaskB = colorMaskBuf.get(2).toInt() != 0
+		val prevMaskA = colorMaskBuf.get(3).toInt() != 0
+		val prevDepthTest = GL11.glIsEnabled(GL11.GL_DEPTH_TEST)
+		val prevDepthMask = GL11.glGetBoolean(GL11.GL_DEPTH_WRITEMASK)
+		val prevCull = GL11.glIsEnabled(GL11.GL_CULL_FACE)
+		val prevBlend = GL11.glIsEnabled(GL11.GL_BLEND)
+		val prevScissor = GL11.glIsEnabled(GL11.GL_SCISSOR_TEST)
 
-		val opaque = if (capturedThisFrame && target.getDepthTexture() === depthSource) {
-			opaqueView
-		} else if (IrisCloudCompat.active()) {
-			resolveIrisOpaqueView(device, w, h)
-		} else {
-			null
-		}
-		val opaqueFlag = if (opaque != null) 1.0f else 0.0f
+		try {
+			ensureResources(colorTexId, w, h)
+			if (scratchTexId == 0 || scratchFboId == 0 || vaoId == 0 || uboId == 0) return
 
-		val ubo = ring.currentBuffer()
-		ubo.map(false, true).use { mapped ->
-			val builder = Std140Builder.intoBuffer(mapped.data())
-			builder.putMat4f(viewRot)
-			builder.putMat4f(invViewRot)
-			builder.putMat4f(effectiveProj)
-			builder.putMat4f(invProj)
-			builder.putVec4(wrapCoord(camPos.x), camPos.y.toFloat(), wrapCoord(camPos.z), zZeroToOne)
-			builder.putVec4(w.toFloat(), h.toFloat(), tuning.tntFlash, tuning.tntDistortion)
-			builder.putVec4(sunX, sunY, sunZ, tuning.tntDetail.toFloat())
+			// 1. Copy current scene color from mainRenderTarget into scratch texture.
+			GL30.glBindFramebuffer(GL30.GL_READ_FRAMEBUFFER, target.frameBufferId)
+			GL30.glBindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, scratchFboId)
+			GL30.glBlitFramebuffer(0, 0, w, h, 0, 0, w, h, GL11.GL_COLOR_BUFFER_BIT, GL11.GL_NEAREST)
+
+			// 2. Assemble ShockwaveUniforms (exact 880-byte std140 layout).
+			val partialTick = deltaTracker.getGameTimeDeltaPartialTick(false)
+			val camPos = camera.position
+			invViewRot.set(viewRot).invert()
+			invProj.set(effectiveProj).invert()
+
+			val tuning = BlastConfig.get()
+			val irisActive = IrisCloudCompat.active()
+			val rawCloudH = level.effects().cloudHeight
+			val cloudHeight = if (rawCloudH.isFinite()) rawCloudH else DEFAULT_CLOUD_HEIGHT
+			val cloudProfile = IrisCloudCompat.snapshot(cloudHeight, isOverworld)
+
+			val sunX: Float
+			val sunY: Float
+			val sunZ: Float
+			if (isOverworld) {
+				val a = level.getSunAngle(partialTick).toDouble()
+				val tilt = Math.toRadians(IrisCloudCompat.sunPathRotation().toDouble())
+				sunX = (-sin(a)).toFloat()
+				sunY = (cos(tilt) * cos(a)).toFloat()
+				sunZ = (-sin(tilt) * cos(a)).toFloat()
+			} else {
+				sunX = 0.0f
+				sunY = 0.35f
+				sunZ = 0.0f
+			}
+			val lightX = if (sunY >= 0.0f) sunX else -sunX
+			val lightY = if (sunY >= 0.0f) sunY else -sunY
+			val lightZ = if (sunY >= 0.0f) sunZ else -sunZ
+			val skyColor = level.getSkyColor(camPos, partialTick)
+			val slots = ClientBlastManager.activeSlots(dimension, camPos.x, camPos.y, camPos.z)
+			val activeWaves = if (tuning.tsunamiShader) {
+				ClientBlastManager.activeTsunamis(dimension, maxSlots = 2)
+			} else {
+				emptyList()
+			}
+
+			val opaqueId = when {
+				capturedThisFrame && opaqueDepthTexId != 0 && opaqueDepthWidth == w && opaqueDepthHeight == h -> opaqueDepthTexId
+				irisActive -> IrisCloudCompat.opaqueDepthTextureId().takeIf { it > 0 && GL11.glIsTexture(it) } ?: 0
+				else -> 0
+			}
+			val opaqueFlag = if (opaqueId != 0) 1.0f else 0.0f
+
+			uboBuffer.clear()
+			putMat4(uboBuffer, viewRot)
+			putMat4(uboBuffer, invViewRot)
+			putMat4(uboBuffer, effectiveProj)
+			putMat4(uboBuffer, invProj)
+			// CameraPosAndZMode.w = 0.0f for 1.21.1 standard OpenGL [-1, 1] NDC depth.
+			putVec4(uboBuffer, wrapCoord(camPos.x), camPos.y.toFloat(), wrapCoord(camPos.z), 0.0f)
+			putVec4(uboBuffer, w.toFloat(), h.toFloat(), tuning.tntFlash, tuning.tntDistortion)
+			putVec4(uboBuffer, sunX, sunY, sunZ, tuning.tntDetail.toFloat())
 			val mushroomMinSize = BlastMath.visualSize(tuning.mushroomMinYield)
 			val mushroomFullSize = BlastMath.visualSize(tuning.mushroomFullYield)
-			builder.putVec4(lightX, lightY, lightZ, mushroomMinSize)
-			builder.putVec4(skyColor.x(), skyColor.y(), skyColor.z(), mushroomFullSize)
+			putVec4(uboBuffer, lightX, lightY, lightZ, mushroomMinSize)
+			putVec4(uboBuffer, skyColor.x.toFloat(), skyColor.y.toFloat(), skyColor.z.toFloat(), mushroomFullSize)
 			for (i in 0 until 6) {
 				val v = slots[i]
-				builder.putVec4(v[0], v[1], v[2], v[3])
+				putVec4(uboBuffer, v[0], v[1], v[2], v[3])
 			}
-			// Shaderpack cloud displacement only runs when a profile can identify a safe layer and the pack is not natively patched.
-			val packSky = cloudProfile.layer?.isFinite() == true
-			builder.putVec4(ClientBlastManager.impactIntensity(), if (packSky && !cloudProfile.nativePatched) 1f else 0f,
-				if (packSky) cloudProfile.layer!! - camPos.y.toFloat() else 0f, opaqueFlag)
-			// Tsunami slots (vec4 #13..#34, 11 vec4 per slot)
+			val packCloudLayer = cloudProfile.layer
+			val packSky = packCloudLayer != null && packCloudLayer.isFinite()
+			putVec4(
+				uboBuffer,
+				ClientBlastManager.impactIntensity(),
+				if (packSky && !cloudProfile.nativePatched) 1.0f else 0.0f,
+				if (packSky) packCloudLayer - camPos.y.toFloat() else 0.0f,
+				opaqueFlag,
+			)
 			for (slot in 0 until 2) {
 				val entry = activeWaves.getOrNull(slot)
 				if (entry == null) {
-					repeat(11) { builder.putVec4(0.0f, 0.0f, 0.0f, 0.0f) }
+					repeat(11) { putVec4(uboBuffer, 0.0f, 0.0f, 0.0f, 0.0f) }
 				} else {
 					val (wave, ageSecs, fade) = entry
-					builder.putVec4(
+					putVec4(
+						uboBuffer,
 						(wave.cx - camPos.x).toFloat(),
 						(wave.seaLevel - camPos.y).toFloat(),
 						(wave.cz - camPos.z).toFloat(),
 						ageSecs,
 					)
-					builder.putVec4(
-						wave.peakHeight,
-						wave.speedBlocksPerSec,
-						wave.startRadius,
-						wave.travelDist,
-					)
-					builder.putVec4(
-						wave.thickness,
-						wave.seed,
-						if (tuning.tsunamiShader) 1.0f else 0.0f,
-						fade,
-					)
+					putVec4(uboBuffer, wave.peakHeight, wave.speedBlocksPerSec, wave.startRadius, wave.travelDist)
+					putVec4(uboBuffer, wave.thickness, wave.seed, if (tuning.tsunamiShader) 1.0f else 0.0f, fade)
 					for (chunk in 0 until 4) {
 						val o = chunk * 4
-						builder.putVec4(
+						putVec4(
+							uboBuffer,
 							wave.sectorScales.getOrElse(o) { 0.0f },
 							wave.sectorScales.getOrElse(o + 1) { 0.0f },
 							wave.sectorScales.getOrElse(o + 2) { 0.0f },
@@ -380,7 +479,8 @@ object ShockwaveRenderer {
 					}
 					for (chunk in 0 until 4) {
 						val o = chunk * 4
-						builder.putVec4(
+						putVec4(
+							uboBuffer,
 							wave.sectorStartR.getOrElse(o) { 0.0f },
 							wave.sectorStartR.getOrElse(o + 1) { 0.0f },
 							wave.sectorStartR.getOrElse(o + 2) { 0.0f },
@@ -389,64 +489,161 @@ object ShockwaveRenderer {
 					}
 				}
 			}
-			// CloudDrift (vec4 #35): w = frame index for the per-frame jitter of the marches.
 			frameIndex = (frameIndex + 1) and 1023
-			builder.putVec4(levelState.cloudHeight - camPos.y.toFloat(), if (IrisCloudCompat.active()) 1.0f else 0.0f, 0.0f, frameIndex.toFloat())
-			// Claude M32: Blast0Drift..Blast2Drift (vec4 #36..#38): xz = wind drift of the cap, w = cloud life secs.
+			putVec4(uboBuffer, cloudHeight - camPos.y.toFloat(), if (irisActive) 1.0f else 0.0f, 0.0f, frameIndex.toFloat())
 			for (i in 6 until 9) {
 				val v = slots[i]
-				builder.putVec4(v[0], v[1], v[2], v[3])
+				putVec4(uboBuffer, v[0], v[1], v[2], v[3])
 			}
-			// WinterParams (vec4 #39): x = nuclear winter intensity, y = sunlight let through, z = dry lightning flash.
 			val winter = if (isOverworld && NuclearWinterClient.isVisible(dimension)) NuclearWinterClient.intensity(dimension) else 0.0f
-			builder.putVec4(winter, NuclearWinterMath.sunlight(winter), if (isOverworld) NuclearWinterClient.skyFlash() else 0.0f, 0.0f)
-			builder.get()
-		}
+			putVec4(uboBuffer, winter, NuclearWinterMath.sunlight(winter), if (isOverworld) NuclearWinterClient.skyFlash() else 0.0f, 0.0f)
+			uboBuffer.flip()
 
-		val samplers = RenderSystem.getSamplerCache()
-		encoder.createRenderPass({ "realistic_tnt:shockwave" }, colorView, Optional.empty()).use { pass ->
-			pass.setPipeline(compiled)
-			RenderSystem.bindDefaultUniforms(pass)
-			pass.setUniform("InSampler", dstView, samplers.getClampToEdge(FilterMode.LINEAR))
-			pass.setUniform("DepthSampler", depthView, samplers.getClampToEdge(FilterMode.NEAREST))
-			pass.setUniform("OpaqueDepthSampler", opaque ?: depthView, samplers.getClampToEdge(FilterMode.NEAREST))
-			pass.setUniform("ShockwaveUniforms", ubo)
-			pass.draw(3, 1, 0, 0)
+			GL15.glBindBuffer(GL31.GL_UNIFORM_BUFFER, uboId)
+			GL15.glBufferSubData(GL31.GL_UNIFORM_BUFFER, 0L, uboBuffer)
+			GL30.glBindBufferBase(GL31.GL_UNIFORM_BUFFER, UBO_BINDING_POINT, uboId)
+
+			// 3. Draw fullscreen triangle back into mainRenderTarget.
+			GL30.glBindFramebuffer(GL30.GL_FRAMEBUFFER, target.frameBufferId)
+			GL11.glViewport(0, 0, w, h)
+			GL11.glColorMask(true, true, true, true)
+			GL11.glDisable(GL11.GL_DEPTH_TEST)
+			GL11.glDepthMask(false)
+			GL11.glDisable(GL11.GL_CULL_FACE)
+			GL11.glDisable(GL11.GL_BLEND)
+			GL11.glDisable(GL11.GL_SCISSOR_TEST)
+
+			GL13.glActiveTexture(GL13.GL_TEXTURE0)
+			GL11.glBindTexture(GL11.GL_TEXTURE_2D, scratchTexId)
+			GL13.glActiveTexture(GL13.GL_TEXTURE1)
+			GL11.glBindTexture(GL11.GL_TEXTURE_2D, depthTexId)
+			GL13.glActiveTexture(GL13.GL_TEXTURE2)
+			GL11.glBindTexture(GL11.GL_TEXTURE_2D, if (opaqueId != 0) opaqueId else depthTexId)
+
+			GL20.glUseProgram(programId)
+			GL30.glBindVertexArray(vaoId)
+			GL11.glDrawArrays(GL11.GL_TRIANGLES, 0, 3)
+		} finally {
+			GL30.glBindVertexArray(prevVao)
+			GL20.glUseProgram(prevProg)
+			GL15.glBindBuffer(GL31.GL_UNIFORM_BUFFER, prevUbo)
+			GL13.glActiveTexture(GL13.GL_TEXTURE2)
+			GL11.glBindTexture(GL11.GL_TEXTURE_2D, prevTex2)
+			GL13.glActiveTexture(GL13.GL_TEXTURE1)
+			GL11.glBindTexture(GL11.GL_TEXTURE_2D, prevTex1)
+			GL13.glActiveTexture(GL13.GL_TEXTURE0)
+			GL11.glBindTexture(GL11.GL_TEXTURE_2D, prevTex0)
+			GL13.glActiveTexture(prevActiveTex)
+			GL30.glBindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, prevDrawFbo)
+			GL30.glBindFramebuffer(GL30.GL_READ_FRAMEBUFFER, prevReadFbo)
+			GL11.glViewport(prevVpX, prevVpY, prevVpW, prevVpH)
+			GL11.glColorMask(prevMaskR, prevMaskG, prevMaskB, prevMaskA)
+			GL11.glDepthMask(prevDepthMask)
+			if (prevDepthTest) GL11.glEnable(GL11.GL_DEPTH_TEST) else GL11.glDisable(GL11.GL_DEPTH_TEST)
+			if (prevCull) GL11.glEnable(GL11.GL_CULL_FACE) else GL11.glDisable(GL11.GL_CULL_FACE)
+			if (prevBlend) GL11.glEnable(GL11.GL_BLEND) else GL11.glDisable(GL11.GL_BLEND)
+			if (prevScissor) GL11.glEnable(GL11.GL_SCISSOR_TEST) else GL11.glDisable(GL11.GL_SCISSOR_TEST)
 		}
-		ring.rotate()
 	}
 
-	private fun ensureResources(device: com.mojang.renderpearl.api.device.GpuDevice, w: Int, h: Int, format: GpuFormat) {
-		if (scratchTex == null || scratchWidth != w || scratchHeight != h || scratchFormat != format) {
-			scratchView?.close()
-			scratchTex?.close()
-			val usage = GpuTexture.USAGE_COPY_DST or GpuTexture.USAGE_TEXTURE_BINDING
-			val tex = device.createTexture("realistic_tnt:shockwave_src", usage, format, w, h, 1, 1)
-			scratchTex = tex
-			scratchView = device.createTextureView(tex)
+	private fun ensureResources(srcColorTexId: Int, w: Int, h: Int) {
+		GL13.glActiveTexture(GL13.GL_TEXTURE0)
+		GL11.glBindTexture(GL11.GL_TEXTURE_2D, srcColorTexId)
+		val queried = GL11.glGetTexLevelParameteri(GL11.GL_TEXTURE_2D, 0, GL11.GL_TEXTURE_INTERNAL_FORMAT)
+		val internalFmt = if (queried != 0) queried else GL11.GL_RGBA8
+
+		if (scratchTexId == 0 || scratchWidth != w || scratchHeight != h || scratchInternalFormat != internalFmt) {
+			if (scratchFboId != 0) {
+				GL30.glDeleteFramebuffers(scratchFboId)
+				scratchFboId = 0
+			}
+			if (scratchTexId != 0) {
+				GL11.glDeleteTextures(scratchTexId)
+				scratchTexId = 0
+			}
+			val tex = GL11.glGenTextures()
+			GL11.glBindTexture(GL11.GL_TEXTURE_2D, tex)
+			val pixelType = if (internalFmt == GL30.GL_RGBA16F || internalFmt == GL30.GL_RGBA32F || internalFmt == GL30.GL_R11F_G11F_B10F) {
+				GL11.GL_FLOAT
+			} else {
+				GL11.GL_UNSIGNED_BYTE
+			}
+			GL11.glTexImage2D(GL11.GL_TEXTURE_2D, 0, internalFmt, w, h, 0, GL11.GL_RGBA, pixelType, null as ByteBuffer?)
+			GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MIN_FILTER, GL11.GL_LINEAR)
+			GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MAG_FILTER, GL11.GL_LINEAR)
+			GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_WRAP_S, GL12.GL_CLAMP_TO_EDGE)
+			GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_WRAP_T, GL12.GL_CLAMP_TO_EDGE)
+
+			val fbo = GL30.glGenFramebuffers()
+			GL30.glBindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, fbo)
+			GL30.glFramebufferTexture2D(GL30.GL_DRAW_FRAMEBUFFER, GL30.GL_COLOR_ATTACHMENT0, GL11.GL_TEXTURE_2D, tex, 0)
+			val status = GL30.glCheckFramebufferStatus(GL30.GL_DRAW_FRAMEBUFFER)
+			if (status != GL30.GL_FRAMEBUFFER_COMPLETE) {
+				GL30.glDeleteFramebuffers(fbo)
+				GL11.glDeleteTextures(tex)
+				throw IllegalStateException("Scratch color FBO incomplete: 0x${status.toString(16)}")
+			}
+			scratchTexId = tex
+			scratchFboId = fbo
 			scratchWidth = w
 			scratchHeight = h
-			scratchFormat = format
+			scratchInternalFormat = internalFmt
 		}
-		if (uboRing == null) {
-			val usage = GpuBuffer.USAGE_UNIFORM or GpuBuffer.USAGE_MAP_WRITE
-			uboRing = MappableRingBuffer({ "realistic_tnt:shockwave_ubo" }, usage, UBO_SIZE)
+		if (vaoId == 0) {
+			vaoId = GL30.glGenVertexArrays()
+		}
+		if (uboId == 0) {
+			uboId = GL15.glGenBuffers()
+			GL15.glBindBuffer(GL31.GL_UNIFORM_BUFFER, uboId)
+			GL15.glBufferData(GL31.GL_UNIFORM_BUFFER, UBO_SIZE.toLong(), GL15.GL_DYNAMIC_DRAW)
+		}
+	}
+
+	internal fun putMat4(buf: ByteBuffer, m: Matrix4f) {
+		buf.putFloat(m.m00()).putFloat(m.m01()).putFloat(m.m02()).putFloat(m.m03())
+		buf.putFloat(m.m10()).putFloat(m.m11()).putFloat(m.m12()).putFloat(m.m13())
+		buf.putFloat(m.m20()).putFloat(m.m21()).putFloat(m.m22()).putFloat(m.m23())
+		buf.putFloat(m.m30()).putFloat(m.m31()).putFloat(m.m32()).putFloat(m.m33())
+	}
+
+	internal fun putVec4(buf: ByteBuffer, x: Float, y: Float, z: Float, w: Float) {
+		buf.putFloat(x)
+		buf.putFloat(y)
+		buf.putFloat(z)
+		buf.putFloat(w)
+	}
+
+	private fun deleteProgram() {
+		if (programId != 0) {
+			GL20.glDeleteProgram(programId)
+			programId = 0
 		}
 	}
 
 	@JvmStatic
 	fun close() {
+		deleteProgram()
 		releaseOpaqueDepth()
-		releaseIrisOpaqueDepth()
-		scratchView?.close()
-		scratchView = null
-		scratchTex?.close()
-		scratchTex = null
+		if (scratchFboId != 0) {
+			GL30.glDeleteFramebuffers(scratchFboId)
+			scratchFboId = 0
+		}
+		if (scratchTexId != 0) {
+			GL11.glDeleteTextures(scratchTexId)
+			scratchTexId = 0
+		}
 		scratchWidth = 0
 		scratchHeight = 0
-		scratchFormat = null
-		uboRing?.close()
-		uboRing = null
+		scratchInternalFormat = 0
+		if (vaoId != 0) {
+			GL30.glDeleteVertexArrays(vaoId)
+			vaoId = 0
+		}
+		if (uboId != 0) {
+			GL15.glDeleteBuffers(uboId)
+			uboId = 0
+		}
+		compileAttempted = false
 		compiledReady = false
 	}
 }

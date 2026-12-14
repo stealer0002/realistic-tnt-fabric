@@ -1,6 +1,7 @@
 {
   "parent": "minecraft:item/generated",
   "textures": {
-    "layer0": "realistic_tnt:item/detonator_nosignal"
+    "layer0": "realistic_tnt:item/detonator_nosignal",
+    "layer1": "realistic_tnt:item/detonator_led_nosignal"
   }
 }

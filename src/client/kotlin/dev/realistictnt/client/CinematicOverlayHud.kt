@@ -1,22 +1,22 @@
 package dev.realistictnt.client
 
 import dev.realistictnt.RealisticTnt
-import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElement
+import net.fabricmc.fabric.api.client.rendering.v1.HudRenderCallback
 import net.minecraft.client.DeltaTracker
 import net.minecraft.client.Minecraft
-import net.minecraft.client.gui.GuiGraphicsExtractor
+import net.minecraft.client.gui.GuiGraphics
 import net.minecraft.network.chat.Component
-import net.minecraft.resources.Identifier
+import net.minecraft.resources.ResourceLocation
 import kotlin.math.max
 
 /**
  * Cinema overlay drawn during active cinematic strike shots: 11.5% top/bottom letterbox black bars,
  * brief cut fade / detonation flash transitions inside the frame, and a skip hint in the bottom bar.
  */
-object CinematicOverlayHud : HudElement {
-	val ID: Identifier = Identifier.fromNamespaceAndPath(RealisticTnt.MOD_ID, "cinematic_overlay")
+object CinematicOverlayHud : HudRenderCallback {
+	val ID: ResourceLocation = ResourceLocation.fromNamespaceAndPath(RealisticTnt.MOD_ID, "cinematic_overlay")
 
-	override fun extractRenderState(gui: GuiGraphicsExtractor, deltaTracker: DeltaTracker) {
+	override fun onHudRender(gui: GuiGraphics, deltaTracker: DeltaTracker) {
 		if (!CinematicClient.isActive()) return
 		val w = gui.guiWidth()
 		val h = gui.guiHeight()
@@ -58,11 +58,11 @@ object CinematicOverlayHud : HudElement {
 		gui.fill(boxX, boxY, boxX + 1, boxY + boxH, UiPalette.CYAN)
 		gui.fill(boxX + boxW - 1, boxY, boxX + boxW, boxY + boxH, UiPalette.CYAN)
 		val pose = gui.pose()
-		pose.pushMatrix()
-		pose.translate((boxX + padX * scale), (boxY + padY * scale))
-		pose.scale(scale, scale)
-		gui.text(font, hint, 0, 0, UiPalette.TEXT, true)
-		pose.popMatrix()
+		pose.pushPose()
+		pose.translate(boxX + padX * scale, boxY + padY * scale, 0.0f)
+		pose.scale(scale, scale, 1.0f)
+		gui.drawString(font, hint, 0, 0, UiPalette.TEXT, true)
+		pose.popPose()
 	}
 
 	/** Last hint text drawn (for QA). */

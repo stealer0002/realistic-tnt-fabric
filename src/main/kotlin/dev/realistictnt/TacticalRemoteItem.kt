@@ -18,25 +18,24 @@ import dev.realistictnt.core.StrikeTargeting
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking
 import net.minecraft.core.component.DataComponents
 import net.minecraft.nbt.CompoundTag
+import net.minecraft.nbt.Tag
 import net.minecraft.network.chat.Component
 import net.minecraft.server.level.ServerLevel
 import net.minecraft.server.level.ServerPlayer
 import net.minecraft.sounds.SoundEvents
 import net.minecraft.sounds.SoundSource
 import net.minecraft.world.InteractionHand
-import net.minecraft.world.InteractionResult
+import net.minecraft.world.InteractionResultHolder
 import net.minecraft.world.entity.Entity
 import net.minecraft.world.entity.player.Player
 import net.minecraft.world.item.Item
 import net.minecraft.world.item.ItemStack
 import net.minecraft.world.item.TooltipFlag
 import net.minecraft.world.item.component.CustomData
-import net.minecraft.world.item.component.TooltipDisplay
 import net.minecraft.world.level.Level
 import net.minecraft.world.level.levelgen.Heightmap
 import net.minecraft.world.phys.Vec3
 import java.util.Locale
-import java.util.function.Consumer
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.floor
@@ -45,21 +44,19 @@ import kotlin.math.sqrt
 
 class TacticalRemoteItem(properties: Properties) : Item(properties) {
 
-	@Suppress("OVERRIDE_DEPRECATION")
 	override fun appendHoverText(
 		stack: ItemStack,
 		context: TooltipContext,
-		tooltipDisplay: TooltipDisplay,
-		tooltipAdder: Consumer<Component>,
+		tooltipAdder: MutableList<Component>,
 		flag: TooltipFlag,
 	) {
 		val state = readState(stack)
 		val entry = state.selectedEntry()
-		tooltipAdder.accept(
+		tooltipAdder.add(
 			Component.literal("Ordnance: ${entry.code} ${entry.displayName}")
 				.withStyle { it.withColor(0xFFAA00) }
 		)
-		tooltipAdder.accept(
+		tooltipAdder.add(
 			Component.literal("Power: ${formatMult(state.powerMult)}x (${BlastMath.formatYield(state.effectiveYield())})")
 				.withStyle { it.withColor(0x55FF55) }
 		)
@@ -76,7 +73,7 @@ class TacticalRemoteItem(properties: Properties) : Item(properties) {
 			entry.supportsParachute -> "Parachute: ${if (state.parachute) "On" else "Off"}"
 			else -> "Dive release"
 		}
-		tooltipAdder.accept(
+		tooltipAdder.add(
 			Component.literal("$burstText · $chuteText")
 				.withStyle { it.withColor(0xAAAAAA) }
 		)
@@ -85,24 +82,25 @@ class TacticalRemoteItem(properties: Properties) : Item(properties) {
 			DeliveryType.SURFACE_SHOT -> "Countdown: ${SURFACE_SHOT_COUNTDOWN_TICKS / 20} s"
 			else -> "Drop Alt: ${state.dropAltitude}m"
 		}
-		tooltipAdder.accept(
+		tooltipAdder.add(
 			Component.literal(altText)
 				.withStyle { it.withColor(0xAAAAAA) }
 		)
-		tooltipAdder.accept(
+		tooltipAdder.add(
 			Component.literal("Right-click / [${entry.defaultKeyLabel}] to open the map and launch")
 				.withStyle { it.withColor(0x666666) }
 		)
 	}
 
-	override fun use(level: Level, player: Player, hand: InteractionHand): InteractionResult {
+	override fun use(level: Level, player: Player, hand: InteractionHand): InteractionResultHolder<ItemStack> {
+		val stack = player.getItemInHand(hand)
 		if (level !is ServerLevel) {
-			return InteractionResult.SUCCESS
+			return InteractionResultHolder.sidedSuccess(stack, level.isClientSide)
 		}
-		val sp = player as? ServerPlayer ?: return InteractionResult.FAIL
+		val sp = player as? ServerPlayer ?: return InteractionResultHolder.fail(stack)
 		// The target comes from the notebook map only: aiming at the ground used to drop the bomb on the player.
 		ServerPlayNetworking.send(sp, OpenTacticalRemotePayload(hand == InteractionHand.OFF_HAND))
-		return InteractionResult.SUCCESS
+		return InteractionResultHolder.sidedSuccess(stack, level.isClientSide)
 	}
 
 	companion object {
@@ -129,20 +127,21 @@ class TacticalRemoteItem(properties: Properties) : Item(properties) {
 		fun readState(stack: ItemStack): TacticalRemoteState {
 			val customData = stack.get(DataComponents.CUSTOM_DATA) ?: return TacticalRemoteState()
 			val root = customData.copyTag()
-			val tag = root.getCompound(REMOTE_TAG_KEY).orElse(null) ?: return TacticalRemoteState()
+			if (!root.contains(REMOTE_TAG_KEY, Tag.TAG_COMPOUND.toInt())) return TacticalRemoteState()
+			val tag = root.getCompound(REMOTE_TAG_KEY)
 			return TacticalRemoteState(
-				selectedId = tag.getStringOr(KEY_SELECTED_ID, OrdnanceRegistry.MOAB.id),
-				airburst = tag.getBooleanOr(KEY_AIRBURST, true),
-				parachute = tag.getBooleanOr(KEY_PARACHUTE, true),
-				siren = tag.getBooleanOr(KEY_SIREN, true),
-				powerMult = tag.getFloatOr(KEY_POWER_MULT, 1.0f),
-				burstHeight = tag.getIntOr(KEY_BURST_HEIGHT, 10),
-				dropSpeed = tag.getFloatOr(KEY_DROP_SPEED, 1.0f),
-				dropAltitude = tag.getIntOr(KEY_DROP_ALTITUDE, OrdnanceSpec.DEFAULT_DROP_ALTITUDE),
-				strikeRange = tag.getIntOr(KEY_STRIKE_RANGE, OrdnanceSpec.DEFAULT_STRIKE_RANGE),
-				cooldownTicks = tag.getIntOr(KEY_COOLDOWN_TICKS, OrdnanceSpec.DEFAULT_COOLDOWN_TICKS),
-				formation = tag.getIntOr(KEY_FORMATION, StrikeFormation.DEFAULT_SIZE),
-				cinematic = tag.getBooleanOr(KEY_CINEMATIC, true),
+				selectedId = if (tag.contains(KEY_SELECTED_ID)) tag.getString(KEY_SELECTED_ID) else OrdnanceRegistry.MOAB.id,
+				airburst = if (tag.contains(KEY_AIRBURST)) tag.getBoolean(KEY_AIRBURST) else true,
+				parachute = if (tag.contains(KEY_PARACHUTE)) tag.getBoolean(KEY_PARACHUTE) else true,
+				siren = if (tag.contains(KEY_SIREN)) tag.getBoolean(KEY_SIREN) else true,
+				powerMult = if (tag.contains(KEY_POWER_MULT)) tag.getFloat(KEY_POWER_MULT) else 1.0f,
+				burstHeight = if (tag.contains(KEY_BURST_HEIGHT)) tag.getInt(KEY_BURST_HEIGHT) else 10,
+				dropSpeed = if (tag.contains(KEY_DROP_SPEED)) tag.getFloat(KEY_DROP_SPEED) else 1.0f,
+				dropAltitude = if (tag.contains(KEY_DROP_ALTITUDE)) tag.getInt(KEY_DROP_ALTITUDE) else OrdnanceSpec.DEFAULT_DROP_ALTITUDE,
+				strikeRange = if (tag.contains(KEY_STRIKE_RANGE)) tag.getInt(KEY_STRIKE_RANGE) else OrdnanceSpec.DEFAULT_STRIKE_RANGE,
+				cooldownTicks = if (tag.contains(KEY_COOLDOWN_TICKS)) tag.getInt(KEY_COOLDOWN_TICKS) else OrdnanceSpec.DEFAULT_COOLDOWN_TICKS,
+				formation = if (tag.contains(KEY_FORMATION)) tag.getInt(KEY_FORMATION) else StrikeFormation.DEFAULT_SIZE,
+				cinematic = if (tag.contains(KEY_CINEMATIC)) tag.getBoolean(KEY_CINEMATIC) else true,
 			).sanitized()
 		}
 
@@ -173,7 +172,7 @@ class TacticalRemoteItem(properties: Properties) : Item(properties) {
 		 * surface itself. There is no range limit: the aircraft comes from afar.
 		 */
 		fun fireStrike(player: ServerPlayer, stack: ItemStack, targetX: Double, targetZ: Double): Boolean {
-			if (!StrikeChunkHolds.canLaunch(player.uuid) || player.cooldowns.isOnCooldown(stack)) {
+			if (!StrikeChunkHolds.canLaunch(player.uuid) || player.cooldowns.isOnCooldown(stack.item)) {
 				return false
 			}
 			if (!StrikeRules.tryStrike(player)) return false
@@ -182,11 +181,12 @@ class TacticalRemoteItem(properties: Properties) : Item(properties) {
 			val entry = state.selectedEntry()
 			val bombs = if (entry.deliveryType == DeliveryType.DIVE) StrikeFormation.sanitize(state.formation) else 1
 			if (!StrikeRules.hasBombs(player, entry.blockId, entry.displayName, bombs)) return false
-			val level = player.level()
+			val level = player.serverLevel()
 			if (!StrikeTargeting.coordsValid(targetX, targetZ) || !level.worldBorder.isWithinBounds(targetX, targetZ)) {
-				player.sendOverlayMessage(
+				player.displayClientMessage(
 					Component.literal("Target is outside the world border")
-						.withStyle { it.withColor(0xFF5555) }
+						.withStyle { it.withColor(0xFF5555) },
+					true,
 				)
 				level.playSound(null, player.x, player.y, player.z, SoundEvents.UI_BUTTON_CLICK.value(), SoundSource.PLAYERS, 0.6f, 0.6f)
 				return false
@@ -220,8 +220,8 @@ class TacticalRemoteItem(properties: Properties) : Item(properties) {
 
 			val aircraft: List<Entity> = when (entry.deliveryType) {
 				DeliveryType.CARGO_DROP -> {
-					val minY = (level.minY + 4).toDouble()
-					val maxY = (level.maxY - 4).toDouble().coerceAtLeast(minY)
+					val minY = (level.minBuildHeight + 4).toDouble()
+					val maxY = (level.maxBuildHeight - 1 - 4).toDouble().coerceAtLeast(minY)
 					val planeY = (target.y + state.dropAltitude.toDouble()).coerceIn(minY, maxY)
 					val startX = CargoPlaneEntity.startX(target.x, hx)
 					val startZ = CargoPlaneEntity.startZ(target.z, hz)
@@ -255,8 +255,8 @@ class TacticalRemoteItem(properties: Properties) : Item(properties) {
 						dropAltitude = state.dropAltitude,
 						parachute = state.parachute,
 						dropSpeed = state.dropSpeed,
-						minBuildY = level.minY,
-						maxBuildY = level.maxY,
+						minBuildY = level.minBuildHeight,
+						maxBuildY = level.maxBuildHeight - 1,
 						entry = entry,
 					)
 					pathX = start.startX
@@ -307,7 +307,7 @@ class TacticalRemoteItem(properties: Properties) : Item(properties) {
 						targetZ = target.z,
 						hx = hx,
 						hz = hz,
-						maxBuildY = level.maxY.toDouble(),
+						maxBuildY = (level.maxBuildHeight - 1).toDouble(),
 					)
 					val count = StrikeFormation.sanitize(state.formation)
 					val rear = StrikeFormation.slot(count - 1).back
@@ -330,7 +330,7 @@ class TacticalRemoteItem(properties: Properties) : Item(properties) {
 							targetZ = aimZ,
 							hx = hx,
 							hz = hz,
-							maxBuildY = level.maxY.toDouble(),
+							maxBuildY = (level.maxBuildHeight - 1).toDouble(),
 						)
 						val slot = StrikeFormation.slot(index)
 						val sx = leadPlan.startX - hx * slot.back - hz * slot.side
@@ -369,7 +369,7 @@ class TacticalRemoteItem(properties: Properties) : Item(properties) {
 			var diveStartZ = pathZ
 			val diveAimChunks = if (entry.deliveryType == DeliveryType.DIVE) {
 				val count = StrikeFormation.sanitize(state.formation)
-				val lead = DiveBombDelivery.divePlan(target.x, target.y, target.z, hx, hz, level.maxY.toDouble())
+				val lead = DiveBombDelivery.divePlan(target.x, target.y, target.z, hx, hz, (level.maxBuildHeight - 1).toDouble())
 				diveStartX = lead.diveStartX
 				diveStartZ = lead.diveStartZ
 				val chunks = LinkedHashSet<Int2>()
@@ -400,7 +400,7 @@ class TacticalRemoteItem(properties: Properties) : Item(properties) {
 			}
 			if (state.cinematic) {
 				val burst = if (entry.detonationMode == DetonationMode.AIRBURST) {
-					entry.effectiveBurstHeight(target.y, level.maxY.toDouble())
+					entry.effectiveBurstHeight(target.y, (level.maxBuildHeight - 1).toDouble())
 				} else {
 					0.0
 				}
@@ -434,15 +434,16 @@ class TacticalRemoteItem(properties: Properties) : Item(properties) {
 			val modeLabel = when (entry.detonationMode) {
 				DetonationMode.CONTACT -> if (entry.deliveryType == DeliveryType.SURFACE_SHOT) "Surface burst" else "Contact"
 				DetonationMode.AIRBURST -> if (entry.burstHeight > 10.0) {
-					"Airburst ${entry.effectiveBurstHeight(target.y, level.maxY.toDouble()).toInt()}m"
+					"Airburst ${entry.effectiveBurstHeight(target.y, (level.maxBuildHeight - 1).toDouble()).toInt()}m"
 				} else {
 					"Airburst ${entry.burstHeight}m"
 				}
 			}
-			player.sendOverlayMessage(
+			player.displayClientMessage(
 				Component.literal(
 					"${entry.code} ${entry.displayName} ${if (entry.deliveryType == DeliveryType.SURFACE_SHOT) "armed, firing in ${SURFACE_SHOT_COUNTDOWN_TICKS / 20} s" else "inbound"} (${target.x.toInt()}, ${target.y.toInt()}, ${target.z.toInt()}) · $modeLabel · ${BlastMath.formatYield(state.effectiveYield())} (${formatMult(state.powerMult)}x)"
-				).withStyle { it.withColor(0xFFAA00) }
+				).withStyle { it.withColor(0xFFAA00) },
+				true,
 			)
 			return true
 		}

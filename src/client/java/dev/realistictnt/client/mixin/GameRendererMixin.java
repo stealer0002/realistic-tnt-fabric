@@ -1,61 +1,74 @@
 package dev.realistictnt.client.mixin;
 
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import dev.realistictnt.client.CinematicClient;
 import dev.realistictnt.client.ShockwaveRenderer;
+import net.minecraft.client.Camera;
+import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.renderer.GameRenderer;
-import net.minecraft.client.renderer.state.GameRenderState;
+import net.minecraft.client.renderer.LevelRenderer;
+import net.minecraft.client.renderer.LightTexture;
+import net.minecraft.server.packs.resources.ResourceProvider;
 import org.joml.Matrix4f;
-import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
-import org.spongepowered.asm.mixin.Shadow;
-import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
-import org.spongepowered.asm.mixin.injection.ModifyArg;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 @Mixin(GameRenderer.class)
 public class GameRendererMixin {
-	@Shadow @Final private GameRenderState gameRenderState;
-
-	@Unique
-	private final Matrix4f realisticTnt$lastLevelProj = new Matrix4f();
-
-	@ModifyArg(
+	@WrapOperation(
 		method = "renderLevel",
 		at = @At(
 			value = "INVOKE",
-			target = "Lnet/minecraft/client/renderer/ProjectionMatrixBuffer;getBuffer(Lorg/joml/Matrix4f;)Lcom/mojang/renderpearl/api/buffers/GpuBufferSlice;"
-		),
-		index = 0
-	)
-	private Matrix4f realisticTnt$captureProjMatrix(Matrix4f proj) {
-		ShockwaveRenderer.beginFrame();
-		this.realisticTnt$lastLevelProj.set(proj);
-		return proj;
-	}
-
-	@Inject(
-		method = "renderLevel",
-		at = @At(
-			value = "INVOKE",
-			target = "Lnet/minecraft/client/renderer/LevelRenderer;render(Lcom/mojang/blaze3d/resource/GraphicsResourceAllocator;ZLnet/minecraft/client/renderer/state/level/CameraRenderState;Lcom/mojang/renderpearl/api/buffers/GpuBufferSlice;Lorg/joml/Vector4f;ZZ)V",
-			shift = At.Shift.AFTER
+			target = "Lnet/minecraft/client/renderer/LevelRenderer;renderLevel(Lnet/minecraft/client/DeltaTracker;ZLnet/minecraft/client/Camera;Lnet/minecraft/client/renderer/GameRenderer;Lnet/minecraft/client/renderer/LightTexture;Lorg/joml/Matrix4f;Lorg/joml/Matrix4f;)V"
 		)
 	)
-	private void realisticTnt$renderShockwave(CallbackInfo ci) {
-		ShockwaveRenderer.render((GameRenderer) (Object) this, this.gameRenderState.levelRenderState, this.realisticTnt$lastLevelProj);
+	private void realisticTnt$wrapRenderLevel(
+		LevelRenderer instance,
+		DeltaTracker deltaTracker,
+		boolean renderBlockOutline,
+		Camera camera,
+		GameRenderer gameRenderer,
+		LightTexture lightTexture,
+		Matrix4f frustumMatrix,
+		Matrix4f projectionMatrix,
+		Operation<Void> original
+	) {
+		ShockwaveRenderer.beginFrame();
+		original.call(instance, deltaTracker, renderBlockOutline, camera, gameRenderer, lightTexture, frustumMatrix, projectionMatrix);
+		ShockwaveRenderer.render(gameRenderer, camera, deltaTracker, frustumMatrix, projectionMatrix);
 	}
 
 	/** No first-person hand while the cinematic camera is away from the body. */
 	@Inject(method = "renderItemInHand", at = @At("HEAD"), cancellable = true)
 	private void realisticTnt$noHandInCinematic(
-		net.minecraft.client.renderer.state.level.CameraRenderState camera,
-		net.minecraft.client.renderer.state.level.PlayerRenderState player,
-		com.mojang.renderpearl.api.textures.GpuTextureView target,
+		Camera camera,
+		float partialTick,
+		Matrix4f projectionMatrix,
 		CallbackInfo ci
 	) {
-		if (dev.realistictnt.client.CinematicClient.isActive()) ci.cancel();
+		if (CinematicClient.isActive()) ci.cancel();
+	}
+
+	/** Override FOV during cinematic sequences (replaces 26.3 Camera.calculateFov). */
+	@Inject(method = "getFov", at = @At("RETURN"), cancellable = true)
+	private void realisticTnt$cinematicFov(
+		Camera camera,
+		float partialTick,
+		boolean useFovSetting,
+		CallbackInfoReturnable<Double> cir
+	) {
+		if (CinematicClient.isActive()) {
+			cir.setReturnValue((double) CinematicClient.currentFov());
+		}
+	}
+
+	@Inject(method = "reloadShaders", at = @At("TAIL"))
+	private void realisticTnt$reloadShockwaveShader(ResourceProvider resourceProvider, CallbackInfo ci) {
+		ShockwaveRenderer.onShadersReloaded();
 	}
 
 	@Inject(method = "close", at = @At("HEAD"))

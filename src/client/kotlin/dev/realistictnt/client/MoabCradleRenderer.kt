@@ -7,42 +7,37 @@ import dev.realistictnt.MoabPart
 import dev.realistictnt.ModContent
 import dev.realistictnt.ThreeBlockOrdnanceBlock
 import dev.realistictnt.core.OrdnanceRegistry
-import net.minecraft.client.renderer.SubmitNodeCollector
-import net.minecraft.client.renderer.block.BlockModelResolver
+import net.minecraft.client.renderer.MultiBufferSource
+import net.minecraft.client.renderer.block.BlockRenderDispatcher
 import net.minecraft.client.renderer.entity.EntityRenderer
 import net.minecraft.client.renderer.entity.EntityRendererProvider
-import net.minecraft.client.renderer.entity.state.EntityRenderState
-import net.minecraft.client.renderer.state.level.CameraRenderState
 import net.minecraft.client.renderer.texture.OverlayTexture
+import net.minecraft.client.renderer.texture.TextureAtlas
 import net.minecraft.core.Direction
-import net.minecraft.world.phys.AABB
-
-class MoabCradleRenderState : EntityRenderState() {
-	var yaw: Float = 0.0f
-	var ordnanceId: String = OrdnanceRegistry.MOAB.id
-}
+import net.minecraft.resources.ResourceLocation
 
 /**
  * The empty MOAB cradle left under its extraction chute after separation: a flat pallet with the
  * canopy hanging above it on rigging struts.
  */
-class MoabCradleRenderer(context: EntityRendererProvider.Context) : EntityRenderer<MoabCradleEntity, MoabCradleRenderState>(context) {
-	private val parts = MoabDeliveryParts(context.blockModelResolver)
+class MoabCradleRenderer(context: EntityRendererProvider.Context) : EntityRenderer<MoabCradleEntity>(context) {
+	private val blockRenderer: BlockRenderDispatcher = context.blockRenderDispatcher
+	private val parts = MoabDeliveryParts(blockRenderer)
 
 	init {
 		shadowRadius = 1.2f
 	}
 
-	override fun createRenderState(): MoabCradleRenderState = MoabCradleRenderState()
+	override fun getTextureLocation(entity: MoabCradleEntity): ResourceLocation = TextureAtlas.LOCATION_BLOCKS
 
-	override fun getBoundingBoxForCulling(entity: MoabCradleEntity, partialTick: Float): AABB =
-		super.getBoundingBoxForCulling(entity, partialTick).inflate(4.0, 8.0, 4.0)
-
-	override fun extractRenderState(entity: MoabCradleEntity, state: MoabCradleRenderState, partialTick: Float) {
-		super.extractRenderState(entity, state, partialTick)
-		state.yaw = entity.cradleYaw()
-		state.ordnanceId = entity.ordnanceId
-		// The canopy must match the bomb that was dropped, or it visibly changes mid-drop.
+	override fun render(
+		entity: MoabCradleEntity,
+		entityYaw: Float,
+		partialTick: Float,
+		poseStack: PoseStack,
+		bufferSource: MultiBufferSource,
+		packedLight: Int,
+	) {
 		val block = when (entity.ordnanceId) {
 			OrdnanceRegistry.TROCANO.id -> ModContent.TROCANO
 			OrdnanceRegistry.RDS37.id -> ModContent.RDS37
@@ -50,31 +45,21 @@ class MoabCradleRenderer(context: EntityRendererProvider.Context) : EntityRender
 			OrdnanceRegistry.GBU43.id -> ModContent.GBU43
 			else -> ModContent.MOAB
 		}
-		val chute = block.defaultBlockState()
+		val chuteState = block.defaultBlockState()
 			.setValue(ThreeBlockOrdnanceBlock.FACING, Direction.NORTH)
 			.setValue(ThreeBlockOrdnanceBlock.PART, MoabPart.PARACHUTE)
-		parts.resolve(chute)
-	}
 
-	override fun submit(
-		state: MoabCradleRenderState,
-		poseStack: PoseStack,
-		submitNodeCollector: SubmitNodeCollector,
-		cameraState: CameraRenderState,
-	) {
 		poseStack.pushPose()
 		// Same convention as the bomb: local -Z is the heading, +Z is aft.
-		poseStack.rotateDegrees(Axis.YP, 180.0f - state.yaw)
-		val light = state.lightCoords
-		val outline = state.outlineColor
+		poseStack.mulPose(Axis.YP.rotationDegrees(180.0f - entity.cradleYaw()))
 		// Pallet: a flat frame with the bomb's footprint, bottom at the entity origin.
-		parts.submitBox(parts.metal, poseStack, submitNodeCollector, light, outline, 0.0f, 0.06f, 0.0f, 1.3f, 0.12f, 3.5f)
+		parts.renderBox(parts.metal, poseStack, bufferSource, packedLight, 0.0f, 0.06f, 0.0f, 1.3f, 0.12f, 3.5f)
 		// Canopy above the pallet, on four struts from the pallet corners.
 		val canopyY = 6.0f
 		for (sx in listOf(-1.0f, 1.0f)) {
 			for (sz in listOf(-1.0f, 1.0f)) {
-				parts.submitStrut(
-					parts.metal, poseStack, submitNodeCollector, light, outline,
+				parts.renderStrut(
+					parts.metal, poseStack, bufferSource, packedLight,
 					floatArrayOf(0.65f * sx, 0.12f, 1.75f * sz),
 					floatArrayOf(0.9f * sx, canopyY - 0.1f, 0.0f),
 					0.05f,
@@ -85,10 +70,10 @@ class MoabCradleRenderer(context: EntityRendererProvider.Context) : EntityRender
 		poseStack.translate(0.0f, canopyY, 0.0f)
 		poseStack.scale(1.4f, 1.4f, 1.4f)
 		poseStack.translate(-0.5f, 0.0f, -0.5f)
-		parts.canopy.submit(poseStack, submitNodeCollector, light, OverlayTexture.NO_OVERLAY, outline)
+		blockRenderer.renderSingleBlock(chuteState, poseStack, bufferSource, packedLight, OverlayTexture.NO_OVERLAY)
 		poseStack.popPose()
 
 		poseStack.popPose()
-		super.submit(state, poseStack, submitNodeCollector, cameraState)
+		super.render(entity, entityYaw, partialTick, poseStack, bufferSource, packedLight)
 	}
 }

@@ -5,7 +5,7 @@ import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking
 import net.minecraft.network.RegistryFriendlyByteBuf
 import net.minecraft.network.codec.StreamCodec
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload
-import net.minecraft.resources.Identifier
+import net.minecraft.resources.ResourceLocation
 
 /**
  * What the client needs about radiation where its player stands, sent every half second.
@@ -33,7 +33,7 @@ data class FalloutStatusPayload(
 
 	companion object {
 		val TYPE: CustomPacketPayload.Type<FalloutStatusPayload> =
-			CustomPacketPayload.Type(Identifier.fromNamespaceAndPath(RealisticTnt.MOD_ID, "fallout_status"))
+			CustomPacketPayload.Type(ResourceLocation.fromNamespaceAndPath(RealisticTnt.MOD_ID, "fallout_status"))
 
 		val CODEC: StreamCodec<RegistryFriendlyByteBuf, FalloutStatusPayload> = StreamCodec.of(
 			{ buf, p ->
@@ -72,7 +72,7 @@ data class FalloutMapRequestPayload(
 
 	companion object {
 		val TYPE: CustomPacketPayload.Type<FalloutMapRequestPayload> =
-			CustomPacketPayload.Type(Identifier.fromNamespaceAndPath(RealisticTnt.MOD_ID, "fallout_map_request"))
+			CustomPacketPayload.Type(ResourceLocation.fromNamespaceAndPath(RealisticTnt.MOD_ID, "fallout_map_request"))
 
 		val CODEC: StreamCodec<RegistryFriendlyByteBuf, FalloutMapRequestPayload> = StreamCodec.of(
 			{ buf, p ->
@@ -105,7 +105,7 @@ class FalloutMapPayload(
 		const val MAX_PUFF_FLOATS = 3 * 128
 
 		val TYPE: CustomPacketPayload.Type<FalloutMapPayload> =
-			CustomPacketPayload.Type(Identifier.fromNamespaceAndPath(RealisticTnt.MOD_ID, "fallout_map"))
+			CustomPacketPayload.Type(ResourceLocation.fromNamespaceAndPath(RealisticTnt.MOD_ID, "fallout_map"))
 
 		val CODEC: StreamCodec<RegistryFriendlyByteBuf, FalloutMapPayload> = StreamCodec.of(
 			{ buf, p ->
@@ -143,9 +143,9 @@ object FalloutNetworking {
 	private val mapGate = dev.realistictnt.core.RateGate<java.util.UUID>(5)
 
 	fun init() {
-		PayloadTypeRegistry.clientboundPlay().register(FalloutStatusPayload.TYPE, FalloutStatusPayload.CODEC)
-		PayloadTypeRegistry.clientboundPlay().register(FalloutMapPayload.TYPE, FalloutMapPayload.CODEC)
-		PayloadTypeRegistry.serverboundPlay().register(FalloutMapRequestPayload.TYPE, FalloutMapRequestPayload.CODEC)
+		PayloadTypeRegistry.playS2C().register(FalloutStatusPayload.TYPE, FalloutStatusPayload.CODEC)
+		PayloadTypeRegistry.playS2C().register(FalloutMapPayload.TYPE, FalloutMapPayload.CODEC)
+		PayloadTypeRegistry.playC2S().register(FalloutMapRequestPayload.TYPE, FalloutMapRequestPayload.CODEC)
 
 		ServerPlayNetworking.registerGlobalReceiver(FalloutMapRequestPayload.TYPE) { payload, context ->
 			context.server().execute {

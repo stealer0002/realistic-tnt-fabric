@@ -9,6 +9,7 @@ import net.minecraft.network.syncher.SynchedEntityData
 import net.minecraft.server.level.ServerLevel
 import net.minecraft.world.entity.EntityType
 import net.minecraft.world.level.Level
+import net.minecraft.world.phys.AABB
 import net.minecraft.world.phys.Vec3
 import kotlin.math.atan2
 import kotlin.math.cos
@@ -80,6 +81,8 @@ class StukaEntity(type: EntityType<StukaEntity>, level: Level) : AbstractStrikeA
 		yRot = yaw
 		deltaMovement = Vec3(divePlan.hx * currentSpeed, 0.0, divePlan.hz * currentSpeed)
 	}
+
+	override fun getBoundingBoxForCulling(): AABB = boundingBox.inflate(15.0, 15.0, 15.0)
 
 	override fun defineSynchedData(builder: SynchedEntityData.Builder) {
 		builder.define(DATA_YAW, 0.0f)
@@ -242,7 +245,7 @@ class StukaEntity(type: EntityType<StukaEntity>, level: Level) : AbstractStrikeA
 		val vx = p.hx * step.horizSpeed
 		val vy = step.vy
 		val vz = p.hz * step.horizSpeed
-		val nextY = min(y + vy, (level.maxY - 6).toDouble())
+		val nextY = min(y + vy, (level.maxBuildHeight - 7).toDouble())
 		setPos(x + vx, nextY, z + vz)
 		deltaMovement = Vec3(vx, nextY - y, vz)
 		syncFlightState(pitchDeg = pitch.toFloat(), rollDeg = 0.0f, brakes = brakes, speed = currentSpeed)
@@ -254,13 +257,13 @@ class StukaEntity(type: EntityType<StukaEntity>, level: Level) : AbstractStrikeA
 
 	private fun tickDeparting(level: ServerLevel) {
 		currentSpeed = DiveBombDelivery.LEVEL_SPEED
-		val ceilingY = (level.maxY - 10).toDouble()
+		val ceilingY = (level.maxBuildHeight - 11).toDouble()
 		val pitch = if (y >= ceilingY) 0.0 else DEPART_CLIMB_PITCH_DEG
 		val pitchRad = Math.toRadians(pitch)
 		val vx = headingX * cos(pitchRad) * currentSpeed
 		val vy = -sin(pitchRad) * currentSpeed
 		val vz = headingZ * cos(pitchRad) * currentSpeed
-		val nextY = min(y + vy, (level.maxY - 6).toDouble())
+		val nextY = min(y + vy, (level.maxBuildHeight - 7).toDouble())
 		setPos(x + vx, nextY, z + vz)
 		deltaMovement = Vec3(vx, nextY - y, vz)
 		syncFlightState(pitchDeg = pitch.toFloat(), rollDeg = 0.0f, brakes = 0.0f, speed = currentSpeed)

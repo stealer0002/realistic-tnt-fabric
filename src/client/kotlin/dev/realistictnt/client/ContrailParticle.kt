@@ -3,10 +3,10 @@ package dev.realistictnt.client
 import net.minecraft.client.multiplayer.ClientLevel
 import net.minecraft.client.particle.Particle
 import net.minecraft.client.particle.ParticleProvider
-import net.minecraft.client.particle.SingleQuadParticle
+import net.minecraft.client.particle.ParticleRenderType
 import net.minecraft.client.particle.SpriteSet
+import net.minecraft.client.particle.TextureSheetParticle
 import net.minecraft.core.particles.SimpleParticleType
-import net.minecraft.util.RandomSource
 
 /**
  * A condensation-trail puff. Each puff is laid where an engine or wingtip was, grows slowly,
@@ -22,9 +22,10 @@ class ContrailParticle(
 	dy: Double,
 	dz: Double,
 	sprites: SpriteSet,
-) : SingleQuadParticle(level, x, y, z, dx, dy, dz, sprites.first()) {
+) : TextureSheetParticle(level, x, y, z, dx, dy, dz) {
 
 	init {
+		pickSprite(sprites)
 		lifetime = LIFETIME_TICKS + random.nextInt(LIFETIME_JITTER_TICKS)
 		quadSize = START_SIZE
 		alpha = PEAK_ALPHA
@@ -47,7 +48,7 @@ class ContrailParticle(
 		}
 	}
 
-	override fun getLayer(): SingleQuadParticle.Layer = SingleQuadParticle.Layer.TRANSLUCENT
+	override fun getRenderType(): ParticleRenderType = ParticleRenderType.PARTICLE_SHEET_TRANSLUCENT
 
 	class Provider(private val sprites: SpriteSet) : ParticleProvider<SimpleParticleType> {
 		override fun createParticle(
@@ -59,7 +60,6 @@ class ContrailParticle(
 			dx: Double,
 			dy: Double,
 			dz: Double,
-			random: RandomSource,
 		): Particle = ContrailParticle(level, x, y, z, dx, dy, dz, sprites)
 	}
 

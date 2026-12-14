@@ -4,7 +4,7 @@ import net.minecraft.core.Holder
 import net.minecraft.core.Registry
 import net.minecraft.core.registries.BuiltInRegistries
 import net.minecraft.core.registries.Registries
-import net.minecraft.resources.Identifier
+import net.minecraft.resources.ResourceLocation
 import net.minecraft.resources.ResourceKey
 import net.minecraft.server.level.ServerLevel
 import net.minecraft.world.damagesource.DamageSource
@@ -29,7 +29,8 @@ import net.minecraft.world.entity.player.Player
 class RadiationSicknessEffect : MobEffect(MobEffectCategory.HARMFUL, COLOR) {
 	override fun shouldApplyEffectTickThisTick(duration: Int, amplifier: Int): Boolean = duration % 20 == 0
 
-	override fun applyEffectTick(level: ServerLevel, entity: LivingEntity, amplifier: Int): Boolean {
+	override fun applyEffectTick(entity: LivingEntity, amplifier: Int): Boolean {
+		val level = entity.level() as? ServerLevel ?: return true
 		val stage = amplifier + 1
 		if (entity is Player) {
 			entity.causeFoodExhaustion(0.4f * stage)
@@ -42,7 +43,7 @@ class RadiationSicknessEffect : MobEffect(MobEffectCategory.HARMFUL, COLOR) {
 			else -> true
 		}
 		if (hit) {
-			entity.hurtServer(level, RadiationEffects.damage(level), if (stage >= 5) 2.0f else 1.0f)
+			entity.hurt(RadiationEffects.damage(level), if (stage >= 5) 2.0f else 1.0f)
 		}
 		return true
 	}
@@ -55,21 +56,21 @@ class RadiationSicknessEffect : MobEffect(MobEffectCategory.HARMFUL, COLOR) {
 
 object RadiationEffects {
 	val DAMAGE_KEY: ResourceKey<DamageType> =
-		ResourceKey.create(Registries.DAMAGE_TYPE, Identifier.fromNamespaceAndPath(RealisticTnt.MOD_ID, "radiation"))
+		ResourceKey.create(Registries.DAMAGE_TYPE, ResourceLocation.fromNamespaceAndPath(RealisticTnt.MOD_ID, "radiation"))
 
 	val RADIATION_SICKNESS: Holder<MobEffect> = Registry.registerForHolder(
 		BuiltInRegistries.MOB_EFFECT,
-		Identifier.fromNamespaceAndPath(RealisticTnt.MOD_ID, "radiation_sickness"),
+		ResourceLocation.fromNamespaceAndPath(RealisticTnt.MOD_ID, "radiation_sickness"),
 		RadiationSicknessEffect()
 			.addAttributeModifier(
 				Attributes.MOVEMENT_SPEED,
-				Identifier.fromNamespaceAndPath(RealisticTnt.MOD_ID, "effect.radiation_sickness.speed"),
+				ResourceLocation.fromNamespaceAndPath(RealisticTnt.MOD_ID, "effect.radiation_sickness.speed"),
 				-0.05,
 				AttributeModifier.Operation.ADD_MULTIPLIED_TOTAL,
 			)
 			.addAttributeModifier(
 				Attributes.ATTACK_DAMAGE,
-				Identifier.fromNamespaceAndPath(RealisticTnt.MOD_ID, "effect.radiation_sickness.attack"),
+				ResourceLocation.fromNamespaceAndPath(RealisticTnt.MOD_ID, "effect.radiation_sickness.attack"),
 				-0.08,
 				AttributeModifier.Operation.ADD_MULTIPLIED_TOTAL,
 			),

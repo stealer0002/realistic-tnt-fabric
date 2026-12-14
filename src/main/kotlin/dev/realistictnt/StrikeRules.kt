@@ -3,11 +3,10 @@ package dev.realistictnt
 import dev.realistictnt.core.BlastConfig
 import net.minecraft.commands.Commands
 import net.minecraft.core.registries.BuiltInRegistries
-import net.minecraft.resources.Identifier
-import net.minecraft.world.item.Item
 import net.minecraft.network.chat.Component
+import net.minecraft.resources.ResourceLocation
 import net.minecraft.server.level.ServerPlayer
-import net.minecraft.world.level.gamerules.GameRules
+import net.minecraft.world.item.Item
 import java.util.UUID
 
 /**
@@ -20,19 +19,18 @@ object StrikeRules {
 	private val lastStrike = HashMap<UUID, Long>()
 
 	private fun isHost(player: ServerPlayer): Boolean =
-		player.level().server.isSingleplayerOwner(player.nameAndId())
+		player.serverLevel().server.isSingleplayerOwner(player.gameProfile)
 
 	fun mayTarget(player: ServerPlayer): Boolean {
 		if (isHost(player) || !BlastConfig.get().strikeOpsOnly) return true
-		return Commands.hasPermission<net.minecraft.commands.CommandSourceStack>(Commands.LEVEL_GAMEMASTERS).test(player.createCommandSourceStack())
+		return player.hasPermissions(Commands.LEVEL_GAMEMASTERS)
 	}
 
 	/** Checks the rules and tells the player why a strike is refused. Records the strike when it passes. */
 	fun tryStrike(player: ServerPlayer): Boolean {
-		if (!player.level().gameRules.get(GameRules.TNT_EXPLODES)) return refuse(player, "TNT is disabled on this world (tntExplodes)")
 		if (!mayTarget(player)) return refuse(player, "Only operators can call strikes on this server")
 		if (isHost(player)) return true
-		val now = player.level().server.tickCount.toLong()
+		val now = player.serverLevel().server.tickCount.toLong()
 		val wait = BlastConfig.get().strikeCooldownSecs * 20L
 		val prev = lastStrike[player.uuid]
 		if (prev != null && now >= prev && now - prev < wait) {
@@ -43,12 +41,12 @@ object StrikeRules {
 
 	/** Called once the strike is actually in the air. */
 	fun noteStrike(player: ServerPlayer) {
-		lastStrike[player.uuid] = player.level().server.tickCount.toLong()
+		lastStrike[player.uuid] = player.serverLevel().server.tickCount.toLong()
 	}
 
 	private fun bombItem(blockId: String): Item? {
-		val id = Identifier.tryParse(blockId) ?: return null
-		return if (BuiltInRegistries.ITEM.containsKey(id)) BuiltInRegistries.ITEM.getValue(id) else null
+		val id = ResourceLocation.tryParse(blockId) ?: return null
+		return if (BuiltInRegistries.ITEM.containsKey(id)) BuiltInRegistries.ITEM.get(id) else null
 	}
 
 	private fun countOf(player: ServerPlayer, item: Item): Int {
@@ -86,7 +84,7 @@ object StrikeRules {
 	}
 
 	private fun refuse(player: ServerPlayer, why: String): Boolean {
-		player.sendOverlayMessage(Component.literal(why).withStyle { it.withColor(0xFF5555) })
+		player.displayClientMessage(Component.literal(why).withStyle { it.withColor(0xFF5555) }, true)
 		return false
 	}
 }

@@ -1,20 +1,18 @@
 {
 	"required": true,
 	"package": "dev.realistictnt.client.mixin",
-	"compatibilityLevel": "JAVA_25",
+	"compatibilityLevel": "JAVA_21",
 	"plugin": "dev.realistictnt.client.mixin.IrisMixinPlugin",
 	"client": [
 		"CinematicCameraMixin",
 		"CinematicHudMixin",
 		"CinematicInputMixin",
-		"ClientInputAccessor",
 		"CinematicFreezeMixin",
 		"CinematicMinecraftMixin",
 		"CameraShakeMixin",
 		"GameRendererMixin",
 		"OpaqueDepthMixin",
 		"CloudWaveMixin",
-		"ShaderManagerMixin",
 		"SoundEngineMixin",
 		"IrisCommonUniformsMixin",
 		"IrisTransformPatcherMixin"
