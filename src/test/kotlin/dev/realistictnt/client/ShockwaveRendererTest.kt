@@ -118,4 +118,28 @@ class ShockwaveRendererTest {
 		assertTrue(cloudFsh.contains("if (color.a < 0.1)"))
 		assertFalse(cloudJson.contains("CloudFrustumMat"))
 	}
+
+	@Test
+	fun postPassUsesColorOnlyOutputFboToAvoidDepthFeedbackLoop() {
+		val src = Files.readString(Path.of("src/client/kotlin/dev/realistictnt/client/ShockwaveRenderer.kt"))
+		val renderStart = src.indexOf("private fun renderInternal")
+		val ensureStart = src.indexOf("private fun ensureResources", renderStart)
+		assertTrue(renderStart >= 0 && ensureStart > renderStart)
+		val renderBody = src.substring(renderStart, ensureStart)
+
+		// Regression guard: drawing back into target.frameBufferId while sampling DepthSampler =
+		// target.depthTextureId violates OpenGL 3.3 §4.4.3 and races with renderItemInHand's
+		// subsequent glClear(GL_DEPTH_BUFFER_BIT), leaking the explosion cloud across the top strip.
+		assertFalse(renderBody.contains("GL30.glBindFramebuffer(GL30.GL_FRAMEBUFFER, target.frameBufferId)"))
+		val bindOutIdx = renderBody.indexOf("GL30.glBindFramebuffer(GL30.GL_FRAMEBUFFER, outputFboId)")
+		val attachIdx = renderBody.indexOf("GL30.glFramebufferTexture2D(GL30.GL_FRAMEBUFFER, GL30.GL_COLOR_ATTACHMENT0, GL11.GL_TEXTURE_2D, colorTexId, 0)")
+		val drawIdx = renderBody.indexOf("GL11.glDrawArrays(GL11.GL_TRIANGLES, 0, 3)")
+		val detachIdx = renderBody.indexOf("GL30.glFramebufferTexture2D(GL30.GL_FRAMEBUFFER, GL30.GL_COLOR_ATTACHMENT0, GL11.GL_TEXTURE_2D, 0, 0)")
+		assertTrue(bindOutIdx >= 0 && attachIdx > bindOutIdx && drawIdx > attachIdx && detachIdx > drawIdx)
+		assertFalse(renderBody.contains("GL30.GL_DEPTH_ATTACHMENT"))
+
+		// Cleanup and MainTarget depth upload type match.
+		assertTrue(src.contains("GL30.glDeleteFramebuffers(outputFboId)"))
+		assertTrue(src.contains("GL30.GL_DEPTH_COMPONENT32F, GL11.GL_DEPTH_COMPONENT -> Triple(GL11.GL_DEPTH_COMPONENT, GL11.GL_FLOAT, GL30.GL_DEPTH_ATTACHMENT)"))
+	}
 }

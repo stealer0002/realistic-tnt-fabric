@@ -57,6 +57,10 @@ object ShockwaveRenderer {
 	private var scratchWidth: Int = 0
 	private var scratchHeight: Int = 0
 	private var scratchInternalFormat: Int = 0
+	private var outputFboId: Int = 0
+	private var validatedOutputColorTexId: Int = 0
+	private var validatedOutputWidth: Int = 0
+	private var validatedOutputHeight: Int = 0
 
 	private var opaqueDepthTexId: Int = 0
 	private var opaqueDepthFboId: Int = 0
@@ -180,7 +184,7 @@ object ShockwaveRenderer {
 	private fun depthFormatSpec(internalFmt: Int): Triple<Int, Int, Int> = when (internalFmt) {
 		GL30.GL_DEPTH24_STENCIL8 -> Triple(GL30.GL_DEPTH_STENCIL, GL30.GL_UNSIGNED_INT_24_8, GL30.GL_DEPTH_STENCIL_ATTACHMENT)
 		GL30.GL_DEPTH32F_STENCIL8 -> Triple(GL30.GL_DEPTH_STENCIL, GL30.GL_FLOAT_32_UNSIGNED_INT_24_8_REV, GL30.GL_DEPTH_STENCIL_ATTACHMENT)
-		GL30.GL_DEPTH_COMPONENT32F -> Triple(GL11.GL_DEPTH_COMPONENT, GL11.GL_FLOAT, GL30.GL_DEPTH_ATTACHMENT)
+		GL30.GL_DEPTH_COMPONENT32F, GL11.GL_DEPTH_COMPONENT -> Triple(GL11.GL_DEPTH_COMPONENT, GL11.GL_FLOAT, GL30.GL_DEPTH_ATTACHMENT)
 		else -> Triple(GL11.GL_DEPTH_COMPONENT, GL11.GL_UNSIGNED_INT, GL30.GL_DEPTH_ATTACHMENT)
 	}
 
@@ -204,6 +208,9 @@ object ShockwaveRenderer {
 		RenderSystem.assertOnRenderThread()
 		deleteProgram()
 		releaseOpaqueDepth()
+		validatedOutputColorTexId = 0
+		validatedOutputWidth = 0
+		validatedOutputHeight = 0
 		depthCaptureFailed = false
 		compileAttempted = false
 		failedLogged = false
@@ -396,10 +403,11 @@ object ShockwaveRenderer {
 		val prevCull = GL11.glIsEnabled(GL11.GL_CULL_FACE)
 		val prevBlend = GL11.glIsEnabled(GL11.GL_BLEND)
 		val prevScissor = GL11.glIsEnabled(GL11.GL_SCISSOR_TEST)
+		var outputAttached = false
 
 		try {
 			ensureResources(colorTexId, w, h)
-			if (scratchTexId == 0 || scratchFboId == 0 || vaoId == 0 || uboId == 0) return
+			if (scratchTexId == 0 || scratchFboId == 0 || outputFboId == 0 || vaoId == 0 || uboId == 0) return
 
 			// 1. Copy current scene color from mainRenderTarget into scratch texture.
 			// Scissor test and color writemask affect glBlitFramebuffer, and GL_READ_BUFFER must be COLOR_ATTACHMENT0.
@@ -529,9 +537,26 @@ object ShockwaveRenderer {
 			GL15.glBufferSubData(GL31.GL_UNIFORM_BUFFER, 0L, uboBuffer)
 			GL30.glBindBufferBase(GL31.GL_UNIFORM_BUFFER, UBO_BINDING_POINT, uboId)
 
-			// 3. Draw fullscreen triangle back into mainRenderTarget.
-			GL30.glBindFramebuffer(GL30.GL_FRAMEBUFFER, target.frameBufferId)
+			// 3. Draw fullscreen triangle into mainRenderTarget's color texture via a color-only FBO
+			// (no depth attachment). Binding target.frameBufferId while sampling target.depthTextureId
+			// is an OpenGL 3.3 §4.4.3 rendering feedback loop (even with depth test/writes disabled):
+			// on NVIDIA, the driver omits the WAR barrier before GameRenderer.renderItemInHand's
+			// glClear(GL_DEPTH_BUFFER_BIT), letting the fast Z-clear overwrite depth to 1.0 under the
+			// last top-of-screen shader warps (leaking the explosion cloud across the top strip).
+			GL30.glBindFramebuffer(GL30.GL_FRAMEBUFFER, outputFboId)
+			GL30.glFramebufferTexture2D(GL30.GL_FRAMEBUFFER, GL30.GL_COLOR_ATTACHMENT0, GL11.GL_TEXTURE_2D, colorTexId, 0)
+			outputAttached = true
 			GL11.glDrawBuffer(GL30.GL_COLOR_ATTACHMENT0)
+			GL11.glReadBuffer(GL30.GL_COLOR_ATTACHMENT0)
+			if (validatedOutputColorTexId != colorTexId || validatedOutputWidth != w || validatedOutputHeight != h) {
+				val status = GL30.glCheckFramebufferStatus(GL30.GL_FRAMEBUFFER)
+				if (status != GL30.GL_FRAMEBUFFER_COMPLETE) {
+					throw IllegalStateException("Shockwave output FBO incomplete: 0x${status.toString(16)}")
+				}
+				validatedOutputColorTexId = colorTexId
+				validatedOutputWidth = w
+				validatedOutputHeight = h
+			}
 			GL11.glViewport(0, 0, w, h)
 			GL11.glColorMask(true, true, true, true)
 			GL11.glDisable(GL11.GL_DEPTH_TEST)
@@ -555,6 +580,12 @@ object ShockwaveRenderer {
 			GL30.glBindVertexArray(vaoId)
 			GL11.glDrawArrays(GL11.GL_TRIANGLES, 0, 3)
 		} finally {
+			// Detach mainRenderTarget's color texture before leaving so outputFboId never retains
+			// a zombie reference to old VRAM across window resizes, fullscreen toggles, or Iris reloads.
+			if (outputAttached && outputFboId != 0) {
+				GL30.glBindFramebuffer(GL30.GL_FRAMEBUFFER, outputFboId)
+				GL30.glFramebufferTexture2D(GL30.GL_FRAMEBUFFER, GL30.GL_COLOR_ATTACHMENT0, GL11.GL_TEXTURE_2D, 0, 0)
+			}
 			GL30.glBindVertexArray(prevVao)
 			GL20.glUseProgram(prevProg)
 			GL30.glBindBufferBase(GL31.GL_UNIFORM_BUFFER, UBO_BINDING_POINT, prevUboBinding0)
@@ -633,6 +664,9 @@ object ShockwaveRenderer {
 			scratchHeight = h
 			scratchInternalFormat = internalFmt
 		}
+		if (outputFboId == 0) {
+			outputFboId = GL30.glGenFramebuffers()
+		}
 		if (vaoId == 0) {
 			vaoId = GL30.glGenVertexArrays()
 		}
@@ -668,6 +702,13 @@ object ShockwaveRenderer {
 	fun close() {
 		deleteProgram()
 		releaseOpaqueDepth()
+		if (outputFboId != 0) {
+			GL30.glDeleteFramebuffers(outputFboId)
+			outputFboId = 0
+		}
+		validatedOutputColorTexId = 0
+		validatedOutputWidth = 0
+		validatedOutputHeight = 0
 		if (scratchFboId != 0) {
 			GL30.glDeleteFramebuffers(scratchFboId)
 			scratchFboId = 0
