@@ -35,22 +35,34 @@ object CloudWaveUniforms {
 			null
 		}
 		var anyActive = false
+		if (snapshot != null) {
+			for (k in 0 until BlastConstants.WAVE_SLOTS) {
+				if (snapshot.slot(k).active) {
+					anyActive = true
+					break
+				}
+			}
+		}
+		if (anyActive) {
+			invFrustum.set(frustumMatrix).invert()
+			localToCam.set(invFrustum).mul(modelViewMatrix)
+			if (!invFrustum.isFinite || !localToCam.isFinite) {
+				anyActive = false
+			}
+		}
 		for (k in 0 until BlastConstants.WAVE_SLOTS) {
-			val slot = snapshot?.slot(k)
+			val slot = if (anyActive) snapshot?.slot(k) else null
 			val uPos = shader.getUniform(posNames[k])
 			val uMeta = if (k == 0) uMeta0 else shader.getUniform(metaNames[k])
 			if (slot == null || !slot.active) {
 				uPos?.set(0f, 0f, 0f, 0f)
 				uMeta?.set(0f, 0f, 0f, 0f)
 			} else {
-				anyActive = true
 				uPos?.set(slot.posX, slot.posY, slot.posZ, slot.front)
 				uMeta?.set(slot.size, slot.recovery, slot.ageSecs, slot.distortion)
 			}
 		}
 		if (anyActive) {
-			invFrustum.set(frustumMatrix).invert()
-			localToCam.set(invFrustum).mul(modelViewMatrix)
 			shader.getUniform("CloudFrustumMat")?.set(frustumMatrix)
 			shader.getUniform("CloudLocalToCam")?.set(localToCam)
 		}

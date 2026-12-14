@@ -643,7 +643,9 @@ class TacticalRemotePanel(
 		state = newState.sanitized()
 		powerMemory.remember(state.selectedId, state.powerMult)
 		RemoteAccess.resolve(offHand)?.let { TacticalRemoteItem.writeState(it, state) }
-		ClientPlayNetworking.send(SaveTacticalRemotePayload(offHand, state))
+		if (ClientPlayNetworking.canSend(SaveTacticalRemotePayload.TYPE)) {
+			ClientPlayNetworking.send(SaveTacticalRemotePayload(offHand, state))
+		}
 	}
 
 	/** Saves the configuration, sends the strike onto the map target and closes the panel. */
@@ -652,7 +654,9 @@ class TacticalRemotePanel(
 		applyState(state)
 		val entry = selectedEntry()
 		StrikeLog.expect(targetKey, StrikeLog.Entry(t.first, t.second, entry.code, BlastMath.formatYield(state.effectiveYield())))
-		ClientPlayNetworking.send(FireTacticalStrikePayload(offHand, dimension, t.first + 0.5, t.second + 0.5))
+		if (ClientPlayNetworking.canSend(FireTacticalStrikePayload.TYPE)) {
+			ClientPlayNetworking.send(FireTacticalStrikePayload(offHand, dimension, t.first + 0.5, t.second + 0.5))
+		}
 		HoloPanelController.close()
 	}
 }

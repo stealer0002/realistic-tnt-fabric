@@ -320,6 +320,7 @@ object GeigerHud {
 
 	fun render(gui: GuiGraphics, deltaTracker: DeltaTracker) {
 		if (CinematicClient.isActive()) return
+		if (gui.guiWidth() <= 0 || gui.guiHeight() <= 0) return
 		val client = Minecraft.getInstance()
 		if (!FalloutClient.holdsGeiger(client)) return
 		val player = client.player ?: return

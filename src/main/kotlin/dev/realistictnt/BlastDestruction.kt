@@ -359,7 +359,8 @@ object BlastDestruction {
 	 */
 	fun carve(level: ServerLevel, dimension: String, blast: BlastState, from: Double, to: Double) {
 		val radius = BlastMath.craterRadius(blast.yieldTnt, BlastConfig.get(), blast.profile)
-		val floorY = BlastMath.craterFloor(dimension)
+		val dimFloor = BlastMath.craterFloor(dimension)
+		val floorY = if (blast.center[1] <= dimFloor + 8.0) level.minBuildHeight + 1 else max(dimFloor, level.minBuildHeight + 1)
 		val blastId = blast.id.toULong()
 		val fused = blast.yieldTnt >= BlastConstants.GLASS_YIELD
 		val center = blast.center
@@ -404,7 +405,7 @@ object BlastDestruction {
 				var colClearedLo = Int.MAX_VALUE
 				var colClearedHi = Int.MIN_VALUE
 				val airburstFloor = if (blast.airburst) {
-					BlastMath.airburstSurfaceFloor(minY, chunk.getHeight(Heightmap.Types.WORLD_SURFACE, lx, lz))
+					BlastMath.airburstSurfaceFloor(minY, chunk.getHeight(Heightmap.Types.WORLD_SURFACE, lx, lz) + 1)
 				} else {
 					minY
 				}
@@ -1019,7 +1020,8 @@ object BlastDestruction {
 		val center = record.centerArray()
 		val radius = record.radius()
 		val maxR = radius * 1.1
-		val floorY = BlastMath.craterFloor(dimension)
+		val dimFloor = BlastMath.craterFloor(dimension)
+		val floorY = if (center[1] <= dimFloor + 8.0) level.minBuildHeight + 1 else max(dimFloor, level.minBuildHeight + 1)
 		val blastId = record.blastId.toULong()
 		val fused = record.yieldTnt >= BlastConstants.GLASS_YIELD
 
@@ -1050,7 +1052,7 @@ object BlastDestruction {
 				recordColumnBaseline(level, chunk, x, z)
 
 				val airburstFloor = if (record.airburst) {
-					BlastMath.airburstSurfaceFloor(minY, chunk.getHeight(Heightmap.Types.WORLD_SURFACE, lx, lz))
+					BlastMath.airburstSurfaceFloor(minY, chunk.getHeight(Heightmap.Types.WORLD_SURFACE, lx, lz) + 1)
 				} else {
 					minY
 				}
@@ -1824,16 +1826,17 @@ object BlastDestruction {
 				continue
 			}
 			val entity = level.getEntity(target.entityId)
-			if (entity == null || entity.isRemoved) {
+			if (entity == null || entity.isRemoved || entity.isSpectator) {
 				it.remove()
 				continue
 			}
+			val flyingCreative = entity is net.minecraft.world.entity.player.Player && entity.isCreative && entity.abilities.flying
 			val impulse = ThermobaricProfile.suctionImpulseAt(target.ticksLeft, target.perTickImpulse)
 			val dx = blast.center[0] - entity.x
 			val dy = blast.center[1] - entity.y
 			val dz = blast.center[2] - entity.z
 			val dist = sqrt(dx * dx + dy * dy + dz * dz)
-			if (impulse > 0.0 && dist > 1.0) {
+			if (!flyingCreative && impulse > 0.0 && dist > 1.0) {
 				val ux = dx / dist
 				val uy = max(dy / dist, 0.0) * 0.35
 				val uz = dz / dist

@@ -112,6 +112,11 @@ object HoloPanelController {
 			close()
 			return
 		}
+		if (client.isPaused) {
+			panel.hoveredIndex = -1
+			panel.onPointer(null, false)
+			return
+		}
 		panel.advanceTick()
 		// A vanilla screen (pause menu, chat, inventory) takes the mouse, so the panel does not take input.
 		if (client.screen != null) {

@@ -23,7 +23,6 @@ import net.minecraft.sounds.SoundSource
 import net.minecraft.world.InteractionHand
 import net.minecraft.world.item.Item
 import net.minecraft.world.item.ItemStack
-import net.minecraft.world.level.block.Block
 
 data class TrailPoint(
 	val x: Double,
@@ -534,6 +533,11 @@ private fun writeOptV3(buf: RegistryFriendlyByteBuf, v: V3?) {
 
 private fun readOptV3(buf: RegistryFriendlyByteBuf): V3? = if (buf.readBoolean()) readV3(buf) else null
 
+private fun readFiniteIn(buf: RegistryFriendlyByteBuf, min: Double, max: Double, fallback: Double): Double {
+	val v = buf.readDouble()
+	return if (v.isFinite()) v.coerceIn(min, max) else fallback
+}
+
 /** Server to client: a cinematic camera starts for this strike. The plan is the server's own. */
 data class CinematicStartPayload(val plan: CinePlan) : CustomPacketPayload {
 	override fun type(): CustomPacketPayload.Type<CinematicStartPayload> = TYPE
@@ -561,12 +565,12 @@ data class CinematicStartPayload(val plan: CinePlan) : CustomPacketPayload {
 						id = buf.readUtf(32),
 						target = readV3(buf),
 						base = readV3(buf),
-						fwdX = buf.readDouble(),
-						fwdZ = buf.readDouble(),
-						size = buf.readDouble().coerceIn(1.0, 4000.0),
-						effectHeight = buf.readDouble().coerceIn(0.0, 2000.0),
+						fwdX = readFiniteIn(buf, -1.0, 1.0, 1.0),
+						fwdZ = readFiniteIn(buf, -1.0, 1.0, 0.0),
+						size = readFiniteIn(buf, 1.0, 4000.0, 1.0),
+						effectHeight = readFiniteIn(buf, 0.0, 2000.0, 0.0),
 						formation = buf.readVarInt().coerceIn(1, 90),
-						viewSpan = buf.readDouble().coerceIn(64.0, 2000.0),
+						viewSpan = readFiniteIn(buf, 64.0, 2000.0, 64.0),
 					)
 				)
 			},
@@ -703,6 +707,7 @@ object ModNetworking {
 		ServerPlayNetworking.registerGlobalReceiver(FireTacticalStrikePayload.TYPE) { payload, context ->
 			context.server().execute {
 				val player = context.player()
+				if (!player.isAlive || player.isSpectator) return@execute
 				// Per player: the target travels with the request and is checked against this player's level.
 				if (payload.dimension != WorldOps.dimensionId(player.serverLevel())) return@execute
 				if (!StrikeTargeting.coordsValid(payload.x, payload.z)) return@execute
@@ -714,6 +719,7 @@ object ModNetworking {
 		ServerPlayNetworking.registerGlobalReceiver(PreloadTacticalTargetPayload.TYPE) { payload, context ->
 			context.server().execute {
 				val player = context.player()
+				if (!player.isAlive || player.isSpectator) return@execute
 				val level = player.serverLevel()
 				if (payload.dimension != WorldOps.dimensionId(level)) return@execute
 				if (!StrikeTargeting.coordsValid(payload.x, payload.z) || !level.worldBorder.isWithinBounds(payload.x, payload.z)) return@execute
@@ -754,9 +760,11 @@ object ModNetworking {
 	private fun handleAssembleOrdnance(player: ServerPlayer, payload: AssembleOrdnancePayload) {
 		val level = player.serverLevel()
 		val pos = payload.tablePos
-		if (!level.isInWorldBounds(pos)) return
+		if (!player.isAlive || player.isSpectator) return
+		if (!level.isInWorldBounds(pos) || !level.worldBorder.isWithinBounds(pos)) return
 		if (player.distanceToSqr(pos.x + 0.5, pos.y + 0.5, pos.z + 0.5) > 64.0) return
-		if (!level.getBlockState(pos).`is`(ModContent.BOMB_ASSEMBLY_TABLE)) return
+		val chunk = level.chunkSource.getChunkNow(pos.x shr 4, pos.z shr 4) ?: return
+		if (!chunk.getBlockState(pos).`is`(ModContent.BOMB_ASSEMBLY_TABLE)) return
 
 		val recipe = OrdnanceRegistry.recipeById(payload.recipeId) ?: return
 		val outputItem = resolveRegisteredItem(recipe.outputItemId) ?: return
@@ -804,11 +812,10 @@ object ModNetworking {
 		}
 
 		val crafted = ItemStack(outputItem, 1)
-		// inv.add() empties the stack, so read the name first (it used to say "Assembled Air").
+		// placeItemBackInInventory empties/moves the stack, so read the name first (it used to say "Assembled Air").
 		val craftedName = crafted.hoverName.string
-		if (!inv.add(crafted)) {
-			Block.popResource(level, player.blockPosition(), crafted)
-		}
+		// Inventory handles overflow as a player drop independently of the doTileDrops game rule.
+		inv.placeItemBackInInventory(crafted, false)
 		inv.setChanged()
 		player.inventoryMenu.broadcastChanges()
 		level.playSound(null, pos, SoundEvents.ANVIL_USE, SoundSource.BLOCKS, 0.8f, 1.1f)

@@ -27,7 +27,7 @@ data class LodTileRequestPayload(val dimension: String, val step: Int, val tx: I
 
 		val CODEC: StreamCodec<RegistryFriendlyByteBuf, LodTileRequestPayload> = StreamCodec.of(
 			{ buf, p ->
-				buf.writeUtf(p.dimension)
+				buf.writeUtf(p.dimension, 128)
 				buf.writeVarInt(p.step)
 				buf.writeInt(p.tx)
 				buf.writeInt(p.tz)
@@ -49,7 +49,7 @@ class LodTilePayload(val dimension: String, val step: Int, val tx: Int, val tz: 
 
 		val CODEC: StreamCodec<RegistryFriendlyByteBuf, LodTilePayload> = StreamCodec.of(
 			{ buf, p ->
-				buf.writeUtf(p.dimension)
+				buf.writeUtf(p.dimension, 128)
 				buf.writeVarInt(p.step)
 				buf.writeInt(p.tx)
 				buf.writeInt(p.tz)

@@ -28,4 +28,30 @@ class RecipeFilesTest {
 		}
 		assertTrue(bad.isEmpty(), "invalid recipe categories: $bad")
 	}
+
+	@Test
+	fun craftingRecipesUseObjectIngredientsFor1211() {
+		val files = Files.list(dir).use { s -> s.filter { it.toString().endsWith(".json") }.toList() }
+		assertTrue(files.isNotEmpty(), "no recipes found in $dir")
+		val bad = files.mapNotNull { f ->
+			val obj = com.google.gson.JsonParser.parseString(Files.readString(f)).asJsonObject
+			val type = obj.get("type")?.asString
+			when (type) {
+				"minecraft:crafting_shaped" -> {
+					val badKey = obj.getAsJsonObject("key")?.entrySet()?.firstOrNull { (_, v) ->
+						!v.isJsonObject || (!v.asJsonObject.has("item") && !v.asJsonObject.has("tag"))
+					}
+					if (badKey != null) "${f.fileName}: key '${badKey.key}' is not a 1.21.1 {\"item\"/\"tag\"} object" else null
+				}
+				"minecraft:crafting_shapeless" -> {
+					val badIng = obj.getAsJsonArray("ingredients")?.firstOrNull { v ->
+						!v.isJsonObject || (!v.asJsonObject.has("item") && !v.asJsonObject.has("tag"))
+					}
+					if (badIng != null) "${f.fileName}: ingredient is not a 1.21.1 {\"item\"/\"tag\"} object" else null
+				}
+				else -> null
+			}
+		}
+		assertTrue(bad.isEmpty(), "non-1.21.1 recipe ingredient syntax: $bad")
+	}
 }

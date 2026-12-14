@@ -1346,9 +1346,12 @@ object TsunamiEngine {
 			val dirZ = dz / dist
 			val pushSpeed = (0.35 + waveH * 0.075).coerceAtMost(1.35)
 			val lift = (0.18 + waveH * 0.035).coerceAtMost(0.65)
-			entity.push(dirX * pushSpeed, lift, dirZ * pushSpeed)
-			if (entity is ServerPlayer) {
-				entity.connection.send(ClientboundSetEntityMotionPacket(entity))
+			val flyingCreative = entity is net.minecraft.world.entity.player.Player && entity.isCreative && entity.abilities.flying
+			if (!flyingCreative) {
+				entity.push(dirX * pushSpeed, lift, dirZ * pushSpeed)
+				if (entity is ServerPlayer) {
+					entity.connection.send(ClientboundSetEntityMotionPacket(entity))
+				}
 			}
 
 			if (entity is LivingEntity && waveH >= 4.0 && wave.ticks % 6 == 0) {

@@ -88,4 +88,11 @@ object TargetPreload {
 			FuseController.holdChunks(level, held.chunks, false)
 		}
 	}
+
+	fun onServerStopping() {
+		pending.clear()
+		for ((_, held) in book.takeWhere { _, _ -> true }) {
+			FuseController.holdChunks(held.level, held.chunks, false)
+		}
+	}
 }

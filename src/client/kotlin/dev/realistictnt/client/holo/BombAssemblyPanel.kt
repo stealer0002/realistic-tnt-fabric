@@ -127,7 +127,9 @@ class BombAssemblyPanel(
 			cardX + CARD_W - 6 - BUTTON_W, top + h - 4 - BUTTON_H, BUTTON_W, BUTTON_H,
 			label, HoloColors.BTN_ORANGE, enabled, id = "assemble:$recipeId",
 		) {
-			ClientPlayNetworking.send(AssembleOrdnancePayload(tablePos, recipeId))
+			if (ClientPlayNetworking.canSend(AssembleOrdnancePayload.TYPE)) {
+				ClientPlayNetworking.send(AssembleOrdnancePayload(tablePos, recipeId))
+			}
 		}
 		return top + h
 	}

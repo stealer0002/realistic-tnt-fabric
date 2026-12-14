@@ -153,5 +153,6 @@ object StrikeChunkHolds {
 
 	fun onServerStopping() {
 		for (level in (entityTickets.values.map { it.level } + holds.map { it.level }).toSet()) onLevelUnload(level)
+		TargetPreload.onServerStopping()
 	}
 }

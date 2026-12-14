@@ -20,8 +20,12 @@ import java.util.stream.LongStream
  * nobody has visited, and they are just as hot when someone walks in days later.
  */
 class FalloutData(val field: FalloutField = FalloutField()) : SavedData() {
-	override fun save(tag: CompoundTag, registries: HolderLookup.Provider): CompoundTag =
-		tag.merge(CODEC.encodeStart(NbtOps.INSTANCE, this).orThrow as CompoundTag)
+	override fun save(tag: CompoundTag, registries: HolderLookup.Provider): CompoundTag {
+		CODEC.encodeStart(NbtOps.INSTANCE, this)
+			.resultOrPartial { RealisticTnt.LOGGER.warn("Failed to encode FalloutData: {}", it) }
+			.ifPresent { if (it is CompoundTag) tag.merge(it) }
+		return tag
+	}
 
 	fun markChanged() = setDirty()
 
@@ -83,7 +87,11 @@ class FalloutData(val field: FalloutField = FalloutField()) : SavedData() {
 
 		val TYPE: SavedData.Factory<FalloutData> = SavedData.Factory(
 			{ FalloutData() },
-			{ tag, _ -> CODEC.parse(NbtOps.INSTANCE, tag).orThrow },
+			{ tag, _ ->
+				CODEC.parse(NbtOps.INSTANCE, tag)
+					.resultOrPartial { RealisticTnt.LOGGER.warn("Failed to decode FalloutData: {}", it) }
+					.orElseGet { FalloutData() }
+			},
 			DataFixTypes.LEVEL,
 		)
 

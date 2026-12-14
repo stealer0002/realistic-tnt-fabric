@@ -20,8 +20,10 @@ import org.lwjgl.opengl.GL13
 import org.lwjgl.opengl.GL14
 import org.lwjgl.opengl.GL15
 import org.lwjgl.opengl.GL20
+import org.lwjgl.opengl.GL21
 import org.lwjgl.opengl.GL30
 import org.lwjgl.opengl.GL31
+import org.lwjgl.opengl.GL33
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.math.cos
@@ -127,7 +129,13 @@ object ShockwaveRenderer {
 				val tex = GL11.glGenTextures()
 				GL11.glBindTexture(GL11.GL_TEXTURE_2D, tex)
 				val (uploadFmt, uploadType, attachment) = depthFormatSpec(internalFmt)
-				GL11.glTexImage2D(GL11.GL_TEXTURE_2D, 0, internalFmt, w, h, 0, uploadFmt, uploadType, null as ByteBuffer?)
+				val prevUnpackPbo = GL11.glGetInteger(GL21.GL_PIXEL_UNPACK_BUFFER_BINDING)
+				try {
+					if (prevUnpackPbo != 0) GL15.glBindBuffer(GL21.GL_PIXEL_UNPACK_BUFFER, 0)
+					GL11.glTexImage2D(GL11.GL_TEXTURE_2D, 0, internalFmt, w, h, 0, uploadFmt, uploadType, null as ByteBuffer?)
+				} finally {
+					if (prevUnpackPbo != 0) GL15.glBindBuffer(GL21.GL_PIXEL_UNPACK_BUFFER, prevUnpackPbo)
+				}
 				GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MIN_FILTER, GL11.GL_NEAREST)
 				GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MAG_FILTER, GL11.GL_NEAREST)
 				GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_WRAP_S, GL12.GL_CLAMP_TO_EDGE)
@@ -338,15 +346,21 @@ object ShockwaveRenderer {
 		val colorTexId = target.colorTextureId
 		val w = target.width
 		val h = target.height
+		val irisActive = IrisCloudCompat.active()
 		// In Fabulous graphics mode, the transparency chain blits a fullscreen quad into mainRenderTarget,
 		// overwriting its depth; read the preserved world depth from LevelRenderer.translucentTarget instead.
-		val depthTarget = if (Minecraft.useShaderTransparency()) {
+		// When Iris is active, Iris renders into mainRenderTarget and translucentTarget may hold stale depth.
+		val depthTarget = if (!irisActive && Minecraft.useShaderTransparency()) {
 			client.levelRenderer.getTranslucentTarget()?.takeIf { it.width == w && it.height == h && it.depthTextureId > 0 } ?: target
 		} else {
 			target
 		}
 		val depthTexId = depthTarget.depthTextureId
 		if (colorTexId <= 0 || depthTexId <= 0 || w <= 0 || h <= 0) return
+
+		invViewRot.set(viewRot).invert()
+		invProj.set(effectiveProj).invert()
+		if (!invViewRot.isFinite || !invProj.isFinite) return
 
 		val prevDrawFbo = GL11.glGetInteger(GL30.GL_DRAW_FRAMEBUFFER_BINDING)
 		val prevReadFbo = GL11.glGetInteger(GL30.GL_READ_FRAMEBUFFER_BINDING)
@@ -357,10 +371,13 @@ object ShockwaveRenderer {
 		val prevActiveTex = GL11.glGetInteger(GL13.GL_ACTIVE_TEXTURE)
 		GL13.glActiveTexture(GL13.GL_TEXTURE0)
 		val prevTex0 = GL11.glGetInteger(GL11.GL_TEXTURE_BINDING_2D)
+		val prevSampler0 = GL11.glGetInteger(GL33.GL_SAMPLER_BINDING)
 		GL13.glActiveTexture(GL13.GL_TEXTURE1)
 		val prevTex1 = GL11.glGetInteger(GL11.GL_TEXTURE_BINDING_2D)
+		val prevSampler1 = GL11.glGetInteger(GL33.GL_SAMPLER_BINDING)
 		GL13.glActiveTexture(GL13.GL_TEXTURE2)
 		val prevTex2 = GL11.glGetInteger(GL11.GL_TEXTURE_BINDING_2D)
+		val prevSampler2 = GL11.glGetInteger(GL33.GL_SAMPLER_BINDING)
 		viewportBuf.clear()
 		GL11.glGetIntegerv(GL11.GL_VIEWPORT, viewportBuf)
 		val prevVpX = viewportBuf.get(0)
@@ -397,11 +414,8 @@ object ShockwaveRenderer {
 			// 2. Assemble ShockwaveUniforms (exact 880-byte std140 layout).
 			val partialTick = deltaTracker.getGameTimeDeltaPartialTick(false)
 			val camPos = camera.position
-			invViewRot.set(viewRot).invert()
-			invProj.set(effectiveProj).invert()
 
 			val tuning = BlastConfig.get()
-			val irisActive = IrisCloudCompat.active()
 			val rawCloudH = level.effects().cloudHeight
 			val cloudHeight = if (rawCloudH.isFinite()) rawCloudH else DEFAULT_CLOUD_HEIGHT
 			val cloudProfile = IrisCloudCompat.snapshot(cloudHeight, isOverworld)
@@ -527,6 +541,9 @@ object ShockwaveRenderer {
 			GL11.glDisable(GL11.GL_BLEND)
 			GL11.glDisable(GL11.GL_SCISSOR_TEST)
 
+			GL33.glBindSampler(0, 0)
+			GL33.glBindSampler(1, 0)
+			GL33.glBindSampler(2, 0)
 			GL13.glActiveTexture(GL13.GL_TEXTURE0)
 			GL11.glBindTexture(GL11.GL_TEXTURE_2D, scratchTexId)
 			GL13.glActiveTexture(GL13.GL_TEXTURE1)
@@ -542,6 +559,9 @@ object ShockwaveRenderer {
 			GL20.glUseProgram(prevProg)
 			GL30.glBindBufferBase(GL31.GL_UNIFORM_BUFFER, UBO_BINDING_POINT, prevUboBinding0)
 			GL15.glBindBuffer(GL31.GL_UNIFORM_BUFFER, prevUbo)
+			GL33.glBindSampler(2, prevSampler2)
+			GL33.glBindSampler(1, prevSampler1)
+			GL33.glBindSampler(0, prevSampler0)
 			GL13.glActiveTexture(GL13.GL_TEXTURE2)
 			GL11.glBindTexture(GL11.GL_TEXTURE_2D, prevTex2)
 			GL13.glActiveTexture(GL13.GL_TEXTURE1)
@@ -584,7 +604,13 @@ object ShockwaveRenderer {
 			} else {
 				GL11.GL_UNSIGNED_BYTE
 			}
-			GL11.glTexImage2D(GL11.GL_TEXTURE_2D, 0, internalFmt, w, h, 0, GL11.GL_RGBA, pixelType, null as ByteBuffer?)
+			val prevUnpackPbo = GL11.glGetInteger(GL21.GL_PIXEL_UNPACK_BUFFER_BINDING)
+			try {
+				if (prevUnpackPbo != 0) GL15.glBindBuffer(GL21.GL_PIXEL_UNPACK_BUFFER, 0)
+				GL11.glTexImage2D(GL11.GL_TEXTURE_2D, 0, internalFmt, w, h, 0, GL11.GL_RGBA, pixelType, null as ByteBuffer?)
+			} finally {
+				if (prevUnpackPbo != 0) GL15.glBindBuffer(GL21.GL_PIXEL_UNPACK_BUFFER, prevUnpackPbo)
+			}
 			GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MIN_FILTER, GL11.GL_LINEAR)
 			GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MAG_FILTER, GL11.GL_LINEAR)
 			GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_WRAP_S, GL12.GL_CLAMP_TO_EDGE)

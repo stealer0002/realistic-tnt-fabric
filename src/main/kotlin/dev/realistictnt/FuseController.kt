@@ -79,7 +79,9 @@ object FuseController {
 		BlastPerfProfiler.measureAuto(BlastPerfProfiler.Stage.FUSES) {
 			if (suppressEntityLoad || entity !is PrimedTnt) return@measureAuto
 			if (fuses.any { it.entityId == entity.id }) return@measureAuto
-			val worth = entity.getAttached(ModAttachments.WORTH) ?: 1L
+			val worth = entity.getAttached(ModAttachments.WORTH)
+				?: (entity.blockState.block as? ValuedTntBlock)?.worth
+				?: 1L
 			val cell = Int3(
 				floor(entity.x).toInt(),
 				floor(entity.y).toInt(),
@@ -509,8 +511,14 @@ object FuseController {
 		val dimension = WorldOps.dimensionId(level)
 		fuses.removeAll { it.dimension == dimension }
 		releases.removeAll { it.dimension == dimension }
-		chunkRefCounts.remove(dimension)
-		areaRefCounts.remove(dimension)
+		chunkRefCounts.remove(dimension)?.keys?.forEach { c ->
+			val cp = ChunkPos(c.x, c.z)
+			level.chunkSource.removeRegionTicket(fuseTicketType, cp, 2, cp)
+		}
+		areaRefCounts.remove(dimension)?.keys?.forEach { c ->
+			val cp = ChunkPos(c.x, c.z)
+			level.chunkSource.removeRegionTicket(areaTicketType, cp, 0, cp)
+		}
 	}
 
 	fun onServerStopping() {

@@ -5,6 +5,7 @@ import dev.realistictnt.core.BlastConfig
 import net.fabricmc.loader.api.FabricLoader
 import net.minecraft.client.Minecraft
 import org.joml.Vector4f
+import java.lang.ref.WeakReference
 import java.lang.reflect.Method
 import java.util.function.Supplier
 
@@ -56,10 +57,17 @@ object IrisCloudUniforms {
 		Supplier { slotMeta(slot) }
 	}
 
+	private val registerLock = Any()
+	private var lastRegisteredHolder: WeakReference<Any>? = null
+
 	@JvmStatic
 	fun register(uniforms: Any?) {
 		if (uniforms == null) return
 		val api = irisApi ?: return
+		synchronized(registerLock) {
+			if (lastRegisteredHolder?.get() === uniforms) return
+			lastRegisteredHolder = WeakReference(uniforms)
+		}
 		try {
 			for (slot in 0 until 3) {
 				api.uniform4f.invoke(uniforms, api.perFrame, "realisticTntWave${slot}Pos", posSuppliers[slot])

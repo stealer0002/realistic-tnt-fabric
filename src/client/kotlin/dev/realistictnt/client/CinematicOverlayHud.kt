@@ -18,6 +18,8 @@ object CinematicOverlayHud : HudRenderCallback {
 
 	override fun onHudRender(gui: GuiGraphics, deltaTracker: DeltaTracker) {
 		if (!CinematicClient.isActive()) return
+		val mc = Minecraft.getInstance()
+		if (mc.options.hideGui) return
 		val w = gui.guiWidth()
 		val h = gui.guiHeight()
 		if (w <= 0 || h <= 0) return
@@ -40,7 +42,6 @@ object CinematicOverlayHud : HudRenderCallback {
 		gui.fill(0, h - barH, w, h, black)
 
 		// Big, bright pill centred in the bottom bar so nobody misses how to leave.
-		val mc = Minecraft.getInstance()
 		val font = mc.font
 		val hint = Component.translatable("realistic_tnt.cinematic.skip", RealisticTntClient.skipCinematicKey.translatedKeyMessage)
 		lastHint = hint.string
@@ -59,10 +60,13 @@ object CinematicOverlayHud : HudRenderCallback {
 		gui.fill(boxX + boxW - 1, boxY, boxX + boxW, boxY + boxH, UiPalette.CYAN)
 		val pose = gui.pose()
 		pose.pushPose()
-		pose.translate(boxX + padX * scale, boxY + padY * scale, 0.0f)
-		pose.scale(scale, scale, 1.0f)
-		gui.drawString(font, hint, 0, 0, UiPalette.TEXT, true)
-		pose.popPose()
+		try {
+			pose.translate(boxX + padX * scale, boxY + padY * scale, 0.0f)
+			pose.scale(scale, scale, 1.0f)
+			gui.drawString(font, hint, 0, 0, UiPalette.TEXT, true)
+		} finally {
+			pose.popPose()
+		}
 	}
 
 	/** Last hint text drawn (for QA). */

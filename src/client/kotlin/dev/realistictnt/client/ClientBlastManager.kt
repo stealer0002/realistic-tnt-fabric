@@ -843,7 +843,7 @@ object ClientBlastManager {
 			val age = b.ageSecs(now)
 			val dist = BlastMath.distance(camAt, b.shockCenter()).toFloat()
 			val k = scale * ClientEffectMath.shakeStrength(b.size, dist, age, b.visibleFront(now).toFloat())
-			if (k < 0.002f) continue
+			if (!k.isFinite() || k < 0.002f) continue
 			any = true
 			val phase = b.seed * 40.0f
 			pitch += k * 0.9f * ClientEffectMath.wobble(age, 5.3f, phase)
@@ -851,7 +851,8 @@ object ClientBlastManager {
 			roll += k * 0.5f * ClientEffectMath.wobble(age, 6.1f, phase + 3.1f)
 			dy += k * 0.04f * ClientEffectMath.wobble(age, 5.8f, phase + 5.9f)
 		}
-		return if (any) floatArrayOf(pitch, yaw, roll, dy) else null
+		if (!any || !pitch.isFinite() || !yaw.isFinite() || !roll.isFinite() || !dy.isFinite()) return null
+		return floatArrayOf(pitch, yaw, roll, dy)
 	}
 
 	/** Vanilla's explosion sound plays at (1 + (r1 - r2) * 0.2) * 0.7: this is its middle. */

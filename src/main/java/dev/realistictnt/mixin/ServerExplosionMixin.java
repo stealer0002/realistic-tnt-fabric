@@ -91,9 +91,20 @@ public abstract class ServerExplosionMixin {
 		this.realisticTnt$detonateHandled = false;
 		this.realisticTnt$explodeStartNs = BlastPerfProfiler.beginAuto();
 		float yieldTnt = BlastEngine.INSTANCE.onExplosionStart(sl, this.source, this.realisticTnt$center, this.radius);
+		boolean interacts = ((Explosion) (Object) this).interactsWithBlocks();
 		this.realisticTnt$pendingYield = yieldTnt;
-		this.realisticTnt$pendingBig = BlastEngine.INSTANCE.isBigYield(yieldTnt);
-		this.realisticTnt$pendingDeferVanilla = BlastEngine.INSTANCE.shouldDeferVanillaHit(this.source, yieldTnt);
+		this.realisticTnt$pendingBig = interacts && BlastEngine.INSTANCE.isBigYield(yieldTnt);
+		this.realisticTnt$pendingDeferVanilla = interacts && BlastEngine.INSTANCE.shouldDeferVanillaHit(this.source, yieldTnt);
+	}
+
+	@Unique
+	private void realisticTnt$finishExplode() {
+		if (!this.realisticTnt$inExplode) {
+			return;
+		}
+		BlastEngine.INSTANCE.getVanillaReach().set(0.0);
+		this.realisticTnt$inExplode = false;
+		BlastPerfProfiler.endAuto(BlastPerfProfiler.Stage.DETONATE, this.realisticTnt$explodeStartNs);
 	}
 
 	/**
@@ -109,7 +120,7 @@ public abstract class ServerExplosionMixin {
 		cancellable = true
 	)
 	private void realisticTnt$fastPathBigBlast(CallbackInfo ci) {
-		if (!(this.level instanceof ServerLevel sl)) {
+		if (!(this.level instanceof ServerLevel sl) || !((Explosion) (Object) this).interactsWithBlocks()) {
 			return;
 		}
 		if (!this.realisticTnt$pendingBig || !this.realisticTnt$pendingDeferVanilla) {
@@ -128,6 +139,7 @@ public abstract class ServerExplosionMixin {
 		this.realisticTnt$pendingDeferVanilla = outcome.getDeferVanillaHit();
 		this.toBlow.addAll(outcome.getBlocks());
 		if (this.realisticTnt$pendingDeferVanilla) {
+			this.realisticTnt$finishExplode();
 			ci.cancel();
 		}
 	}
@@ -144,7 +156,7 @@ public abstract class ServerExplosionMixin {
 		Collection<? extends BlockPos> blocks,
 		Operation<Boolean> original
 	) {
-		if (!(this.level instanceof ServerLevel sl) || this.realisticTnt$detonateHandled) {
+		if (!(this.level instanceof ServerLevel sl) || this.realisticTnt$detonateHandled || !((Explosion) (Object) this).interactsWithBlocks()) {
 			return original.call(list, blocks);
 		}
 		this.realisticTnt$detonateHandled = true;
@@ -180,6 +192,7 @@ public abstract class ServerExplosionMixin {
 			return;
 		}
 		if (this.realisticTnt$pendingDeferVanilla) {
+			this.realisticTnt$finishExplode();
 			ci.cancel();
 			return;
 		}
@@ -188,12 +201,7 @@ public abstract class ServerExplosionMixin {
 
 	@Inject(method = "explode()V", at = @At("RETURN"))
 	private void realisticTnt$onExplodeReturn(CallbackInfo ci) {
-		if (!this.realisticTnt$inExplode) {
-			return;
-		}
-		BlastEngine.INSTANCE.getVanillaReach().set(0.0);
-		this.realisticTnt$inExplode = false;
-		BlastPerfProfiler.endAuto(BlastPerfProfiler.Stage.DETONATE, this.realisticTnt$explodeStartNs);
+		this.realisticTnt$finishExplode();
 	}
 
 	/**

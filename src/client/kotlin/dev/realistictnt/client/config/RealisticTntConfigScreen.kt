@@ -11,6 +11,7 @@ import net.minecraft.client.gui.components.Button
 import net.minecraft.client.gui.components.Tooltip
 import net.minecraft.client.gui.screens.Screen
 import net.minecraft.network.chat.Component
+import java.util.Locale
 import kotlin.math.roundToInt
 
 /**
@@ -28,7 +29,7 @@ class RealisticTntConfigScreen(private val parent: Screen?) :
 		val section = sections[page]
 
 		// Section tabs along the top.
-		val tabW = minOf(84, (width - 20) / sections.size - 4)
+		val tabW = minOf(84, ((width - 20) / sections.size - 4).coerceAtLeast(24))
 		val tabsX = width / 2 - (sections.size * (tabW + 4) - 4) / 2
 		sections.forEachIndexed { i, s ->
 			val tab = Button.builder(Component.translatable(s.titleKey)) {
@@ -119,7 +120,7 @@ class RealisticTntConfigScreen(private val parent: Screen?) :
 		val step: Double,
 		val get: (Tuning) -> Double,
 		val set: (Tuning, Double) -> Tuning,
-		val format: (Double) -> String = { if (step >= 1.0) it.roundToInt().toString() else "%.2f".format(it) },
+		val format: (Double) -> String = { if (step >= 1.0) it.roundToInt().toString() else String.format(Locale.ROOT, "%.2f", it) },
 	) : Entry {
 		override fun reset(t: Tuning) = set(t, get(BlastConfig.DEFAULTS))
 

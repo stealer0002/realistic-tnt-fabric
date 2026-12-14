@@ -76,12 +76,12 @@ data class FalloutMapRequestPayload(
 
 		val CODEC: StreamCodec<RegistryFriendlyByteBuf, FalloutMapRequestPayload> = StreamCodec.of(
 			{ buf, p ->
-				buf.writeUtf(p.dimension)
+				buf.writeUtf(p.dimension, 128)
 				buf.writeDouble(p.x)
 				buf.writeDouble(p.z)
 				buf.writeDouble(p.radius)
 			},
-			{ buf -> FalloutMapRequestPayload(buf.readUtf(), buf.readDouble(), buf.readDouble(), buf.readDouble()) },
+			{ buf -> FalloutMapRequestPayload(buf.readUtf(128), buf.readDouble(), buf.readDouble(), buf.readDouble()) },
 		)
 	}
 }
@@ -150,8 +150,8 @@ object FalloutNetworking {
 		ServerPlayNetworking.registerGlobalReceiver(FalloutMapRequestPayload.TYPE) { payload, context ->
 			context.server().execute {
 				val player = context.player()
-				if (payload.dimension != WorldOps.dimensionId(player.level())) return@execute
-				if (!payload.x.isFinite() || !payload.z.isFinite() || !payload.radius.isFinite()) return@execute
+				if (payload.dimension != WorldOps.dimensionId(player.serverLevel())) return@execute
+				if (!payload.x.isFinite() || !payload.z.isFinite() || !payload.radius.isFinite() || payload.radius <= 0.0) return@execute
 				// Each answer scans thousands of chunks of fallout: at most 4 per second per player.
 				if (!mapGate.tryPass(player.uuid, context.server().tickCount.toLong())) return@execute
 				FalloutEngine.sendMap(player, payload.x, payload.z, payload.radius)

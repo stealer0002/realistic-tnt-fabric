@@ -1,10 +1,12 @@
 package dev.realistictnt.client
 
+import com.mojang.blaze3d.vertex.ByteBufferBuilder
 import com.mojang.blaze3d.vertex.PoseStack
 import com.mojang.blaze3d.vertex.VertexConsumer
 import dev.realistictnt.RealisticTnt
 import net.fabricmc.fabric.api.client.rendering.v1.WorldRenderContext
 import net.minecraft.client.renderer.LightTexture
+import net.minecraft.client.renderer.MultiBufferSource
 import net.minecraft.client.renderer.RenderType
 import net.minecraft.client.renderer.texture.OverlayTexture
 import net.minecraft.resources.ResourceLocation
@@ -40,11 +42,31 @@ object ContrailRibbonRenderer {
 		var lastTick: Long = 0
 	}
 
+	private const val BUFFER_CAPACITY_BYTES: Int = 65536
 	private val trails: MutableMap<UUID, Trail> = HashMap()
 	private var clock: Long = 0
+	private var byteBuffer: ByteBufferBuilder? = null
+	private var dedicatedBuffers: MultiBufferSource.BufferSource? = null
+
+	private fun buffers(): MultiBufferSource.BufferSource {
+		val existing = dedicatedBuffers
+		if (existing != null) return existing
+		val bb = ByteBufferBuilder(BUFFER_CAPACITY_BYTES)
+		val buf = MultiBufferSource.immediate(bb)
+		byteBuffer = bb
+		dedicatedBuffers = buf
+		return buf
+	}
 
 	fun clear() {
 		trails.clear()
+		close()
+	}
+
+	fun close() {
+		dedicatedBuffers = null
+		byteBuffer?.close()
+		byteBuffer = null
 	}
 
 	/** Called every client tick for each live aircraft with its exhaust centre-line points (one per engine). */
@@ -89,26 +111,30 @@ object ContrailRibbonRenderer {
 	fun onWorldRender(ctx: WorldRenderContext) {
 		if (trails.isEmpty()) return
 		val pose = ctx.matrixStack() ?: return
-		val consumers = ctx.consumers() ?: return
+		val consumers = buffers()
 		val partial = ctx.tickCounter().getGameTimeDeltaPartialTick(false).toDouble()
 		val cam = ctx.camera().position
 		val now = clock.toDouble() + partial
 		val snapshot = trails.values.toList()
 		pose.pushPose()
-		val vc = consumers.getBuffer(RenderType.breezeWind(TEXTURE, 0.0f, 0.0f))
-		val p = pose.last()
-		for (trail in snapshot) {
-			for (e in trail.engineX.indices) {
-				drawStrip(
-					vc, p, trail.samples[e], e,
-					trail.engineX[e].toDouble(),
-					trail.pairCentre[e].toDouble(),
-					trail.widthScale,
-					now, cam.x, cam.y, cam.z,
-				)
+		try {
+			val vc = consumers.getBuffer(RenderType.breezeWind(TEXTURE, 0.0f, 0.0f))
+			val p = pose.last()
+			for (trail in snapshot) {
+				for (e in trail.engineX.indices) {
+					drawStrip(
+						vc, p, trail.samples[e], e,
+						trail.engineX[e].toDouble(),
+						trail.pairCentre[e].toDouble(),
+						trail.widthScale,
+						now, cam.x, cam.y, cam.z,
+					)
+				}
 			}
+			consumers.endBatch()
+		} finally {
+			pose.popPose()
 		}
-		pose.popPose()
 	}
 
 	private val ox = DoubleArray(MAX_SAMPLES + 2)

@@ -34,8 +34,12 @@ class NuclearWinterData(
 	var intensity: Float = 0.0f,
 	var pending: Float = 0.0f,
 ) : SavedData() {
-	override fun save(tag: CompoundTag, registries: HolderLookup.Provider): CompoundTag =
-		tag.merge(CODEC.encodeStart(NbtOps.INSTANCE, this).orThrow as CompoundTag)
+	override fun save(tag: CompoundTag, registries: HolderLookup.Provider): CompoundTag {
+		CODEC.encodeStart(NbtOps.INSTANCE, this)
+			.resultOrPartial { RealisticTnt.LOGGER.warn("Failed to encode NuclearWinterData: {}", it) }
+			.ifPresent { if (it is CompoundTag) tag.merge(it) }
+		return tag
+	}
 	companion object {
 		val CODEC: Codec<NuclearWinterData> = RecordCodecBuilder.create { instance ->
 			instance.group(
@@ -46,7 +50,11 @@ class NuclearWinterData(
 
 		val TYPE: SavedData.Factory<NuclearWinterData> = SavedData.Factory(
 			{ NuclearWinterData() },
-			{ tag, _ -> CODEC.parse(NbtOps.INSTANCE, tag).orThrow },
+			{ tag, _ ->
+				CODEC.parse(NbtOps.INSTANCE, tag)
+					.resultOrPartial { RealisticTnt.LOGGER.warn("Failed to decode NuclearWinterData: {}", it) }
+					.orElseGet { NuclearWinterData() }
+			},
 			DataFixTypes.LEVEL,
 		)
 
@@ -276,7 +284,7 @@ object NuclearWinter {
 		for (p in BlockPos.betweenClosed(at.offset(-3, -1, -3), at.offset(3, 2, 3))) {
 			val st = level.getBlockState(p)
 			if (st.`is`(BlockTags.FIRE) || st.`is`(Blocks.LAVA) || st.`is`(Blocks.MAGMA_BLOCK)) return true
-			if (st.`is`(BlockTags.CAMPFIRES) && st.getValue(CampfireBlock.LIT)) return true
+			if (st.`is`(BlockTags.CAMPFIRES) && st.hasProperty(CampfireBlock.LIT) && st.getValue(CampfireBlock.LIT)) return true
 		}
 		return false
 	}

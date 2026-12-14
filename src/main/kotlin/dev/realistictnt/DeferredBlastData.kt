@@ -199,8 +199,12 @@ class DeferredBlastData(
 	var nextUid: Long = 1L,
 	val records: MutableList<DeferredBlastRecord> = mutableListOf(),
 ) : SavedData() {
-	override fun save(tag: CompoundTag, registries: HolderLookup.Provider): CompoundTag =
-		tag.merge(CODEC.encodeStart(NbtOps.INSTANCE, this).orThrow as CompoundTag)
+	override fun save(tag: CompoundTag, registries: HolderLookup.Provider): CompoundTag {
+		CODEC.encodeStart(NbtOps.INSTANCE, this)
+			.resultOrPartial { RealisticTnt.LOGGER.warn("Failed to encode DeferredBlastData: {}", it) }
+			.ifPresent { if (it is CompoundTag) tag.merge(it) }
+		return tag
+	}
 	fun recordNew(
 		blastId: Long,
 		center: DoubleArray,
@@ -296,8 +300,8 @@ class DeferredBlastData(
 	companion object {
 		val CODEC: Codec<DeferredBlastData> = RecordCodecBuilder.create { instance ->
 			instance.group(
-				Codec.LONG.fieldOf("next_uid").forGetter { it.nextUid },
-				DeferredBlastRecord.CODEC.listOf().fieldOf("records").forGetter { it.records },
+				Codec.LONG.optionalFieldOf("next_uid", 1L).forGetter { it.nextUid },
+				DeferredBlastRecord.CODEC.listOf().optionalFieldOf("records", emptyList()).forGetter { it.records },
 			).apply(instance) { nextUid, list ->
 				DeferredBlastData(nextUid, list.toMutableList())
 			}
@@ -305,7 +309,11 @@ class DeferredBlastData(
 
 		val TYPE: SavedData.Factory<DeferredBlastData> = SavedData.Factory(
 			{ DeferredBlastData() },
-			{ tag, _ -> CODEC.parse(NbtOps.INSTANCE, tag).orThrow },
+			{ tag, _ ->
+				CODEC.parse(NbtOps.INSTANCE, tag)
+					.resultOrPartial { RealisticTnt.LOGGER.warn("Failed to decode DeferredBlastData: {}", it) }
+					.orElseGet { DeferredBlastData() }
+			},
 			DataFixTypes.LEVEL,
 		)
 

@@ -70,7 +70,8 @@ class DosimeterItem(properties: Properties) : Item(properties) {
 		fun doseOf(stack: ItemStack): Double {
 			val root = stack.get(DataComponents.CUSTOM_DATA)?.copyTag() ?: return 0.0
 			val tag = root.getCompound(TAG)
-			return tag.getDouble(KEY_DOSE).coerceAtLeast(0.0)
+			val v = tag.getDouble(KEY_DOSE)
+			return if (v.isFinite()) v.coerceAtLeast(0.0) else 0.0
 		}
 
 		fun setDose(stack: ItemStack, sv: Double) {

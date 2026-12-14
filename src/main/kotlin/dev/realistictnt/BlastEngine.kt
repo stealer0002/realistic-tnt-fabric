@@ -92,6 +92,7 @@ object BlastEngine {
 		}
 		val worth = if (source is PrimedTnt) {
 			source.getAttached(ModAttachments.WORTH)
+				?: (source.blockState.block as? ValuedTntBlock)?.worth
 		} else {
 			null
 		}
@@ -135,7 +136,7 @@ object BlastEngine {
 					surfaces[column]
 				} else {
 					level.chunkSource.getChunkNow(pos.x shr 4, pos.z shr 4)
-						?.getHeight(Heightmap.Types.WORLD_SURFACE, pos.x and 15, pos.z and 15)
+						?.let { it.getHeight(Heightmap.Types.WORLD_SURFACE, pos.x and 15, pos.z and 15) + 1 }
 						.also { surfaces[column] = it }
 				}
 				!BlastMath.keepsAirburstSurfaceBlock(pos.y, surfaceHeight)

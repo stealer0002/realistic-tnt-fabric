@@ -81,4 +81,24 @@ class ShockwaveRendererTest {
 		assertTrue(beforeBlit.contains("GL11.glColorMask(true, true, true, true)"))
 		assertTrue(beforeBlit.contains("GL11.glReadBuffer(GL30.GL_COLOR_ATTACHMENT0)"))
 	}
+
+	@Test
+	fun shockwaveRendererGuardsSamplersPboIrisFabulousAndSingularMatrices() {
+		val src = Files.readString(Path.of("src/client/kotlin/dev/realistictnt/client/ShockwaveRenderer.kt"))
+		// Fabulous translucentTarget must not be used when Iris owns rendering.
+		assertTrue(src.contains("if (!irisActive && Minecraft.useShaderTransparency())"))
+		// Singular matrices during window resize/F11 must bail out before GL blit / UBO upload.
+		assertTrue(src.contains("if (!invViewRot.isFinite || !invProj.isFinite) return"))
+		// Sampler objects on units 0..2 must be saved (GL 3.3 Core per-active-unit), unbound, and restored.
+		assertTrue(src.contains("GL11.glGetInteger(GL33.GL_SAMPLER_BINDING)"))
+		assertTrue(src.contains("GL33.glBindSampler(0, 0)"))
+		assertTrue(src.contains("GL33.glBindSampler(1, 0)"))
+		assertTrue(src.contains("GL33.glBindSampler(2, 0)"))
+		assertTrue(src.contains("GL33.glBindSampler(0, prevSampler0)"))
+		assertTrue(src.contains("GL33.glBindSampler(1, prevSampler1)"))
+		assertTrue(src.contains("GL33.glBindSampler(2, prevSampler2)"))
+		// GL_PIXEL_UNPACK_BUFFER must be unbound before glTexImage2D(..., null) in both depth & scratch setup.
+		assertEquals(2, Regex("""GL21\.GL_PIXEL_UNPACK_BUFFER_BINDING""").findAll(src).count())
+		assertEquals(2, Regex("""GL15\.glBindBuffer\(GL21\.GL_PIXEL_UNPACK_BUFFER, 0\)""").findAll(src).count())
+	}
 }

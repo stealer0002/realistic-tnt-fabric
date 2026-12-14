@@ -47,6 +47,8 @@ object CargoPlaneEffects {
 		if (level !== lastLevel) {
 			lastLevel = level
 			ContrailRibbonRenderer.clear()
+			drones.values.forEach { it.endLoop() }
+			jerichos.values.forEach { it.endLoop() }
 			drones.clear()
 			jerichos.clear()
 		}
@@ -221,6 +223,8 @@ object CargoPlaneEffects {
 			y = aircraft.y
 			z = aircraft.z
 		}
+
+		fun endLoop() = stop()
 	}
 
 	/**

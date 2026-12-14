@@ -62,24 +62,33 @@ internal object IrisCloudCompat {
 			null
 		}
 	}
-	private val api: Any? by lazy {
+	private val irisApiClass: Class<*>? by lazy {
 		if (!FabricLoader.getInstance().isModLoaded("iris")) null
-		else try {
-			val apiClass = Class.forName("net.irisshaders.iris.api.v0.IrisApi")
-			apiClass.getMethod("getInstance").invoke(null)
+		else try { Class.forName("net.irisshaders.iris.api.v0.IrisApi") }
+		catch (e: ReflectiveOperationException) {
+			RealisticTnt.LOGGER.warn("Iris API unavailable", e)
+			null
+		}
+	}
+	private val api: Any? by lazy {
+		try {
+			irisApiClass?.getMethod("getInstance")?.invoke(null)
 		} catch (e: ReflectiveOperationException) {
 			RealisticTnt.LOGGER.warn("Iris API unavailable", e)
 			null
 		}
 	}
 	private val shaderPackInUse: Method? by lazy {
-		api?.javaClass?.getMethod("isShaderPackInUse")
+		try { irisApiClass?.getMethod("isShaderPackInUse") }
+		catch (e: ReflectiveOperationException) { warnOnce("Iris isShaderPackInUse lookup failed", e); null }
 	}
 	private val currentPackName: Method? by lazy {
-		irisClass?.getMethod("getCurrentPackName")
+		try { irisClass?.getMethod("getCurrentPackName") }
+		catch (e: ReflectiveOperationException) { warnOnce("Iris getCurrentPackName lookup failed", e); null }
 	}
 	private val currentPack: Method? by lazy {
-		irisClass?.getMethod("getCurrentPack")
+		try { irisClass?.getMethod("getCurrentPack") }
+		catch (e: ReflectiveOperationException) { warnOnce("Iris getCurrentPack lookup failed", e); null }
 	}
 	private val patchShaderTypeFragment: Any? by lazy(LazyThreadSafetyMode.PUBLICATION) {
 		if (!FabricLoader.getInstance().isModLoaded("iris")) null
@@ -143,20 +152,22 @@ internal object IrisCloudCompat {
 
 	/** Cheap active-pack check used by the vanilla cloud route. */
 	fun active(): Boolean = try {
-		shaderPackInUse?.invoke(api) == true
+		val instance = api ?: return false
+		shaderPackInUse?.invoke(instance) == true
 	} catch (e: ReflectiveOperationException) {
 		warnOnce("Iris active-pack check failed", e)
 		false
 	}
 
 	private val getSunPathRotation: Method? by lazy {
-		try { api?.javaClass?.getMethod("getSunPathRotation") }
+		try { irisApiClass?.getMethod("getSunPathRotation") }
 		catch (e: ReflectiveOperationException) { warnOnce("Iris getSunPathRotation lookup failed", e); null }
 	}
 
 	/** Active pack's sunPathRotation in degrees, 0 with no pack (vanilla sun path). */
 	fun sunPathRotation(): Float = try {
-		if (!active()) 0f else (getSunPathRotation?.invoke(api) as? Float) ?: 0f
+		val instance = api ?: return 0f
+		if (!active()) 0f else (getSunPathRotation?.invoke(instance) as? Float) ?: 0f
 	} catch (e: ReflectiveOperationException) {
 		warnOnce("Iris sunPathRotation lookup failed", e)
 		0f

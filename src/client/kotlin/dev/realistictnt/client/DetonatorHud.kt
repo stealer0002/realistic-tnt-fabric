@@ -8,6 +8,7 @@ import net.minecraft.client.DeltaTracker
 import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.GuiGraphics
 import net.minecraft.resources.ResourceLocation
+import java.util.Locale
 import kotlin.math.ceil
 import kotlin.math.max
 
@@ -23,6 +24,7 @@ object DetonatorHud {
 
 	fun render(gui: GuiGraphics, deltaTracker: DeltaTracker) {
 		if (CinematicClient.isActive()) return
+		if (gui.guiWidth() <= 0 || gui.guiHeight() <= 0) return
 		val client = Minecraft.getInstance()
 		val level = client.level ?: return
 		val player = client.player ?: return
@@ -46,7 +48,7 @@ object DetonatorHud {
 			if (h.fireHazard) add("fire")
 		}
 		val tagText = if (tags.isEmpty()) "" else " (${tags.joinToString("+")})"
-		val dmgStr = "%.1f".format(h.estimatedDamage)
+		val dmgStr = String.format(Locale.ROOT, "%.1f", h.estimatedDamage)
 
 		val (title, accentColor) = when {
 			h.tier == DetonatorGpsMath.DANGER_NO_SIGNAL ->
