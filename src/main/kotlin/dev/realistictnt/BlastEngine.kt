@@ -102,11 +102,11 @@ object BlastEngine {
 
 	/**
 	 * Shock calibration for the blast of [source]. Ordnance entities are matched to their registry entry by
-	 * entity type path (which equals the entry id), so every nuclear device (Ivy Mike, RDS-37) gets its
-	 * calibrated profile and everything else stays [ShockProfile.STANDARD].
+	 * ordnance/entity id, so only the four nuclear devices (Ivy Mike, Castle Bravo, RDS-37, Mk 16) get
+	 * [OrdnanceSpec.MOAB_SHOCK] and everything else stays [ShockProfile.STANDARD].
 	 */
 	fun shockProfileOf(source: Entity?): ShockProfile {
-		if (source is MoabEntity) return OrdnanceSpec.MOAB_SHOCK
+		if (source is MoabEntity) return OrdnanceRegistry.shockFor(source.ordnanceId)
 		if (source !is OrdnanceYieldSource) return ShockProfile.STANDARD
 		return OrdnanceRegistry.shockFor(BuiltInRegistries.ENTITY_TYPE.getKey(source.type).path)
 	}
@@ -178,6 +178,7 @@ object BlastEngine {
 			BlastMath.sameAirburstMode(it.airburst, airburstMode) &&
 				it.noCrater == noCraterMode &&
 				it.profile == profileMode &&
+				NuclearWinter.isNuclearShock(it.shock) == NuclearWinter.isNuclearShock(shock) &&
 				BlastMath.joins(it, dimension, centerArr)
 		}
 		if (existing != null) {
@@ -199,6 +200,7 @@ object BlastEngine {
 						existing.airburst,
 						existing.noCrater,
 						existing.profile,
+						NuclearWinter.isNuclearBlast(existing),
 					).uid
 				} else {
 					data.updateExisting(
@@ -209,6 +211,7 @@ object BlastEngine {
 						existing.airburst,
 						existing.noCrater,
 						existing.profile,
+						NuclearWinter.isNuclearBlast(existing),
 					)
 				}
 			}
@@ -368,6 +371,7 @@ object BlastEngine {
 				airburstMode,
 				noCraterMode,
 				profileMode,
+				NuclearWinter.isNuclearShock(shock),
 			).uid
 		} else {
 			0L
@@ -396,8 +400,8 @@ object BlastEngine {
 		blasts.add(blast)
 		StrikeChunkHolds.onBlast(source, blast.id)
 		BlastEffects.onBlastCreated(level, blast, crumbs)
-		// Only nuclear devices (Ivy Mike, RDS-37) carry the nuclear shock profile; conventional TNT never leaves fallout.
-		if (shock === OrdnanceSpec.MOAB_SHOCK) {
+		// Only the four nuclear devices (Ivy Mike, Castle Bravo, RDS-37, Mk 16) carry MOAB_SHOCK; conventional bombs/TNT never leave fallout.
+		if (NuclearWinter.isNuclearShock(shock)) {
 			FalloutEngine.onNuclearBlast(level, centerArr, added)
 		}
 		UnderwaterBlastEffects.onBlastCreated(level, blast)

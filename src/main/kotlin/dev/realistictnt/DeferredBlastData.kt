@@ -32,6 +32,7 @@ data class DeferredBlastRecord(
 	val airburst: Boolean = false,
 	val noCrater: Boolean = false,
 	val profile: BlastProfile = BlastProfile.STANDARD,
+	val nuclear: Boolean = false,
 	/** Live ring progress per pass (index = pass bit index): columns with r <= value were done live. */
 	val liveDone: DoubleArray = DoubleArray(PASS_COUNT),
 	/** Per chunk that the live pass missed: ring radius it had reached when the chunk was first missed. */
@@ -122,6 +123,7 @@ data class DeferredBlastRecord(
 			val airburst: Boolean,
 			val noCrater: Boolean,
 			val profile: BlastProfile,
+			val nuclear: Boolean,
 		)
 
 		private val FLAGS_CODEC: MapCodec<BlastFlags> = RecordCodecBuilder.mapCodec { g ->
@@ -132,12 +134,14 @@ data class DeferredBlastRecord(
 				Codec.STRING.optionalFieldOf("profile", "standard").forGetter {
 					if (it.profile == BlastProfile.THERMOBARIC) "thermobaric" else "standard"
 				},
-			).apply(g) { buried, airburst, noCrater, prof ->
+				Codec.BOOL.optionalFieldOf("nuclear", false).forGetter { it.nuclear },
+			).apply(g) { buried, airburst, noCrater, prof, nuclear ->
 				BlastFlags(
 					buried = buried,
 					airburst = airburst,
 					noCrater = noCrater,
 					profile = if (prof == "thermobaric") BlastProfile.THERMOBARIC else BlastProfile.STANDARD,
+					nuclear = nuclear,
 				)
 			}
 		}
@@ -155,7 +159,7 @@ data class DeferredBlastRecord(
 				Codec.BOOL.fieldOf("fire").forGetter { it.fire },
 				Codec.FLOAT.fieldOf("lift_yield").forGetter { it.liftYield },
 				Codec.DOUBLE.listOf().fieldOf("breaks_at").forGetter { it.breaksAt },
-				FLAGS_CODEC.forGetter { BlastFlags(it.buried, it.airburst, it.noCrater, it.profile) },
+				FLAGS_CODEC.forGetter { BlastFlags(it.buried, it.airburst, it.noCrater, it.profile, it.nuclear) },
 				Codec.DOUBLE.listOf().optionalFieldOf("live_done", emptyList()).forGetter { it.liveDone.toList() },
 				Codec.LONG.listOf().optionalFieldOf("missed_chunks", emptyList()).forGetter { it.missedFrom.keys.toList() },
 				Codec.DOUBLE.listOf().optionalFieldOf("missed_from", emptyList()).forGetter { r ->
@@ -183,6 +187,7 @@ data class DeferredBlastRecord(
 					airburst = flags.airburst,
 					noCrater = flags.noCrater,
 					profile = flags.profile,
+					nuclear = flags.nuclear,
 					liveDone = liveDone,
 					missedFrom = missed,
 				)
@@ -215,6 +220,7 @@ class DeferredBlastData(
 		airburst: Boolean = false,
 		noCrater: Boolean = false,
 		profile: BlastProfile = BlastProfile.STANDARD,
+		nuclear: Boolean = false,
 	): DeferredBlastRecord {
 		val record = DeferredBlastRecord(
 			uid = nextUid++,
@@ -232,6 +238,7 @@ class DeferredBlastData(
 			airburst = airburst,
 			noCrater = noCrater,
 			profile = profile,
+			nuclear = nuclear,
 		)
 		while (records.size >= BlastConstants.MAX_DEFERRED_BLASTS) {
 			records.removeAt(0)
@@ -249,6 +256,7 @@ class DeferredBlastData(
 		airburst: Boolean? = null,
 		noCrater: Boolean? = null,
 		profile: BlastProfile? = null,
+		nuclear: Boolean? = null,
 	) {
 		val idx = records.indexOfFirst { it.uid == uid }
 		if (idx < 0) return
@@ -263,6 +271,7 @@ class DeferredBlastData(
 			airburst = airburst ?: old.airburst,
 			noCrater = noCrater ?: old.noCrater,
 			profile = profile ?: old.profile,
+			nuclear = nuclear ?: old.nuclear,
 		)
 		setDirty()
 	}

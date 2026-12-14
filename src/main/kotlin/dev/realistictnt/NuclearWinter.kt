@@ -7,6 +7,10 @@ import dev.realistictnt.core.BlastConstants
 import dev.realistictnt.core.BlastMath
 import dev.realistictnt.core.BlastState
 import dev.realistictnt.core.NuclearWinterMath
+import dev.realistictnt.core.OrdnanceEntry
+import dev.realistictnt.core.OrdnanceRegistry
+import dev.realistictnt.core.OrdnanceSpec
+import dev.realistictnt.core.ShockProfile
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking
 import net.minecraft.core.BlockPos
 import net.minecraft.core.HolderLookup
@@ -72,19 +76,38 @@ object NuclearWinter {
 	private const val STEP_TICKS: Int = 10
 	private const val SYNC_TICKS: Int = 100
 
+	/** Only these four nuclear devices (Ivy Mike, Castle Bravo, RDS-37, Mk 16) can trigger nuclear winter. */
+	val NUCLEAR_ORDNANCE_IDS: Set<String> = setOf(
+		OrdnanceRegistry.MOAB.id,
+		OrdnanceRegistry.CASTLE_BRAVO.id,
+		OrdnanceRegistry.RDS37.id,
+		OrdnanceRegistry.MK16.id,
+	)
+
+	fun isNuclearShock(shock: ShockProfile): Boolean = shock.id == OrdnanceSpec.MOAB_SHOCK.id
+
+	fun isNuclearBlast(blast: BlastState): Boolean = isNuclearShock(blast.shock)
+
+	fun isNuclearOrdnance(entry: OrdnanceEntry): Boolean =
+		entry.id in NUCLEAR_ORDNANCE_IDS && isNuclearShock(entry.shockProfile)
+
+	fun isNuclearOrdnanceId(id: String?): Boolean =
+		id != null && id in NUCLEAR_ORDNANCE_IDS && isNuclearShock(OrdnanceRegistry.shockFor(id))
+
 	private val lastSent = HashMap<String, Float>()
 
 	private fun applies(level: ServerLevel): Boolean = level === level.server.overworld()
 
-	/** A bomb's fire zone: what burns inside it while it lasts feeds a firestorm whose soot reaches the upper sky. */
+	/** A nuclear bomb's fire zone: what burns inside it while it lasts feeds a firestorm whose soot reaches the upper sky. */
 	private class FireZone(val x: Double, val z: Double, var reachSq: Double, var until: Long)
 
 	private val zones = LinkedHashMap<Long, FireZone>()
 
-	/** Blocks burnt inside a fire zone since the last step, turned into soot by [onLevelTick]. */
+	/** Blocks burnt inside a nuclear fire zone since the last step, turned into soot by [onLevelTick]. */
 	private var burned = 0.0
 
 	fun onBlast(level: ServerLevel, blast: BlastState) {
+		if (!isNuclearBlast(blast)) return
 		if (!applies(level)) return
 		val tuning = BlastConfig.get()
 		if (!tuning.nuclearWinter) return
@@ -103,22 +126,21 @@ object NuclearWinter {
 	}
 
 	/**
-	 * Called by the ignite passes with the number of flammable surface columns (wood, leaves, roofs) a blast's
-	 * thermal pulse set alight. Minecraft fire spreads slowly and patchily, but a real firestorm burns its whole
-	 * area down within hours, so each burning column counts as [NuclearWinterMath.FUEL_PER_COLUMN] burnt
-	 * blocks of soot right away; whatever the fire then really eats comes on top through [onBurn].
+	 * Called by the ignite passes with the number of flammable surface columns (wood, leaves, roofs) a nuclear
+	 * blast's thermal pulse set alight. Conventional bombs and TNT pass [nuclear] = false and never add soot.
 	 */
-	fun onFuel(level: ServerLevel, columns: Double) {
-		if (columns > 0.0 && applies(level) && BlastConfig.get().nuclearWinter) burned += columns * NuclearWinterMath.FUEL_PER_COLUMN
+	fun onFuel(level: ServerLevel, columns: Double, nuclear: Boolean) {
+		if (!nuclear || columns <= 0.0 || !applies(level) || !BlastConfig.get().nuclearWinter) return
+		burned += columns * NuclearWinterMath.FUEL_PER_COLUMN
 	}
 
 	/**
-	 * Called through FireEvents each time fire consumes a block. Only fires inside a recent bomb's fire zone
-	 * count: a firestorm lofts its soot to the stratosphere, an ordinary forest fire's smoke rains out.
+	 * Called through FireEvents each time fire consumes a block. Only fires inside a recent nuclear bomb's fire
+	 * zone count: conventional bombs and ordinary forest fires never create a fire zone and never start winter.
 	 */
 	@JvmStatic
 	fun onBurn(level: Level, pos: BlockPos) {
-		if (zones.isEmpty() || level !is ServerLevel || !applies(level)) return
+		if (zones.isEmpty() || level !is ServerLevel || !applies(level) || !BlastConfig.get().nuclearWinter) return
 		val now = level.gameTime
 		val x = pos.x + 0.5
 		val z = pos.z + 0.5
@@ -141,8 +163,14 @@ object NuclearWinter {
 	fun set(anyLevel: ServerLevel, intensity: Float) {
 		val level = anyLevel.server.overworld()
 		val data = NuclearWinterData.get(level)
-		data.intensity = intensity.coerceIn(0.0f, 1.0f)
+		val clamped = intensity.coerceIn(0.0f, 1.0f)
+		data.intensity = clamped
 		data.pending = 0.0f
+		if (clamped <= 0.0f) {
+			zones.clear()
+			burned = 0.0
+			sunless = false
+		}
 		data.setDirty()
 		sync(level, force = true)
 	}

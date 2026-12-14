@@ -1016,7 +1016,7 @@ object BlastDestruction {
 			}
 			if (changed > 0) WorldOps.finishChunkSectionBatch(level, chunk, wasEmpty)
 		}
-		NuclearWinter.onFuel(level, fuel)
+		NuclearWinter.onFuel(level, fuel, NuclearWinter.isNuclearBlast(blast))
 		if (tried > 0) {
 			WorldOps.debug { "ignite ${from.toInt()}..${to.toInt()}: $tried tried, $lit lit" }
 		}
@@ -1411,7 +1411,7 @@ object BlastDestruction {
 			}
 		}
 		if (changed > 0) WorldOps.finishChunkSectionBatch(level, chunk, wasEmpty)
-		NuclearWinter.onFuel(level, fuel)
+		NuclearWinter.onFuel(level, fuel, record.nuclear)
 		return lit to completed
 	}
 
