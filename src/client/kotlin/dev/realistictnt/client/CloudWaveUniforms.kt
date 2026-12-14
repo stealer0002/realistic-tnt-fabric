@@ -63,7 +63,6 @@ object CloudWaveUniforms {
 			}
 		}
 		if (anyActive) {
-			shader.getUniform("CloudFrustumMat")?.set(frustumMatrix)
 			shader.getUniform("CloudLocalToCam")?.set(localToCam)
 		}
 	}

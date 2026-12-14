@@ -173,6 +173,10 @@ object StructuralShock {
 			val chunk = chunkSource.getChunkNow(chx, chz) ?: continue
 			val sections = chunk.sections
 			for (si in sections.indices) {
+				if (broken >= BREAKS_PER_TICK || (broken > 0 && System.nanoTime() >= deadlineNs)) {
+					blast.structScanCursor = (cellIdx - 1).coerceAtLeast(0)
+					return from
+				}
 				val section = sections[si]
 				if (section.hasOnlyAir()) continue
 				val sy0 = (chunk.minSection + si) * 16.0
@@ -212,6 +216,7 @@ object StructuralShock {
 							broken++
 							StructuralCollapse.noteRemoved(level, x, y, z)
 
+							var threwThis = false
 							val near = nearest(viewers, x + 0.5, y + 0.5, z + 0.5)
 							val name = WorldOps.blockName(state)
 							if (thrown < THROWS_PER_TICK && near <= BlastConstants.SEEN_FLYING &&
@@ -231,13 +236,17 @@ object StructuralShock {
 									)
 								) {
 									thrown++
-									continue
+									threwThis = true
 								}
 							}
-							if (fx < FX_PER_TICK && near <= 160.0) {
+							if (!threwThis && fx < FX_PER_TICK && near <= 160.0) {
 								pos.set(x, y, z)
 								level.levelEvent(LevelEvent.PARTICLES_DESTROY_BLOCK, pos, Block.getId(state))
 								fx++
+							}
+							if (broken >= BREAKS_PER_TICK || ((broken and 31) == 0 && System.nanoTime() >= deadlineNs)) {
+								blast.structScanCursor = (cellIdx - 1).coerceAtLeast(0)
+								return from
 							}
 						}
 					}

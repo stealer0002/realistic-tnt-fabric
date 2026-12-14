@@ -258,7 +258,7 @@ object WaveReactions {
 	private fun isTnt(state: net.minecraft.world.level.block.state.BlockState): Boolean = tntWorth(state) != null
 
 	private fun tntWorth(state: net.minecraft.world.level.block.state.BlockState): Long? =
-		BlastMath.tntWorth(net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(state.block).toString())
+		BlastMath.tntWorth(WorldOps.blockName(state))
 
 	internal fun effectiveRange(front: Double): Double = min(front, MAX_REACTION_RANGE)
 

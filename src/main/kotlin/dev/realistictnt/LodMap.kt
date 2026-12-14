@@ -134,7 +134,9 @@ object LodMap {
 				server.execute {
 					val target = server.playerList.getPlayer(uuid) ?: return@execute
 					if (generation != epoch || target.serverLevel() !== level || ModNetworking.resolveRemoteStack(target, false) == null) return@execute
-					ServerPlayNetworking.send(target, LodTilePayload(p.dimension, p.step, p.tx, p.tz, colors))
+					if (ServerPlayNetworking.canSend(target, LodTilePayload.TYPE)) {
+						ServerPlayNetworking.send(target, LodTilePayload(p.dimension, p.step, p.tx, p.tz, colors))
+					}
 				}
 			} catch (e: Exception) {
 				RealisticTnt.LOGGER.warn("LOD tile ${p.tx},${p.tz} failed: ${e.message}")

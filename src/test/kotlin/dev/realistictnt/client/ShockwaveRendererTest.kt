@@ -101,4 +101,21 @@ class ShockwaveRendererTest {
 		assertEquals(2, Regex("""GL21\.GL_PIXEL_UNPACK_BUFFER_BINDING""").findAll(src).count())
 		assertEquals(2, Regex("""GL15\.glBindBuffer\(GL21\.GL_PIXEL_UNPACK_BUFFER, 0\)""").findAll(src).count())
 	}
+
+	@Test
+	fun mushroomMarchUsesScaleInvariantExtinctionAndPerFragmentCloudClearing() {
+		val fsh = Files.readString(Path.of("src/client/resources/assets/realistic_tnt/shaders/post/shockwave.fsh"))
+		assertTrue(fsh.contains("float sizeNorm = pow(min(1.0, 24.0 / max(b.s, 1.0)), 0.88);"))
+		assertTrue(fsh.contains("float blastFrontDist = min(length(b.c), cloudHitT);"))
+		assertTrue(fsh.contains("if (translucent && blastFrontDist > scene_dist)"))
+
+		val cloudJson = Files.readString(Path.of("src/client/resources/assets/minecraft/shaders/core/rendertype_clouds.json"))
+		val cloudVsh = Files.readString(Path.of("src/client/resources/assets/minecraft/shaders/core/rendertype_clouds.vsh"))
+		val cloudFsh = Files.readString(Path.of("src/client/resources/assets/minecraft/shaders/core/rendertype_clouds.fsh"))
+		assertTrue(cloudVsh.contains("out vec3 cloudCamRel;"))
+		assertTrue(cloudFsh.contains("in vec3 cloudCamRel;"))
+		assertTrue(cloudFsh.contains("_rtntWavePush"))
+		assertTrue(cloudFsh.contains("if (color.a < 0.1)"))
+		assertFalse(cloudJson.contains("CloudFrustumMat"))
+	}
 }

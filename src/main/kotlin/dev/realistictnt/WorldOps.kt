@@ -14,6 +14,7 @@ import net.fabricmc.fabric.api.tag.convention.v2.ConventionalBlockTags
 import net.minecraft.core.BlockPos
 import net.minecraft.core.SectionPos
 import net.minecraft.core.registries.BuiltInRegistries
+import net.minecraft.network.protocol.game.ClientboundLevelChunkWithLightPacket
 import net.minecraft.resources.ResourceLocation
 import net.minecraft.server.level.ServerLevel
 import net.minecraft.sounds.SoundEvents
@@ -125,8 +126,44 @@ object WorldOps {
 
 	/** Removes the block entity at [pos], spilling a chest's (or any container's) items like a vanilla explosion. */
 	fun removeBlockEntity(level: ServerLevel, chunk: LevelChunk, pos: BlockPos) {
-		(chunk.getBlockEntity(pos) as? net.minecraft.world.Container)?.let { net.minecraft.world.Containers.dropContents(level, pos, it) }
-		chunk.removeBlockEntity(pos)
+		val immutable = pos.immutable()
+		// LevelChunk.getBlockEntity(pos) uses CHECK, which does not pop pendingBlockEntities (including worldgen DUMMY tags).
+		// IMMEDIATE promotes/pops pendingBlockEntities while the block is still present so removeBlockEntity cleans both maps.
+		val be = chunk.getBlockEntity(immutable, LevelChunk.EntityCreationType.IMMEDIATE)
+		(be as? net.minecraft.world.Container)?.let { net.minecraft.world.Containers.dropContents(level, immutable, it) }
+		chunk.removeBlockEntity(immutable)
+	}
+
+	fun writeSectionBlockBulk(
+		level: ServerLevel,
+		chunk: LevelChunk,
+		x: Int,
+		y: Int,
+		z: Int,
+		state: BlockState,
+		old: BlockState,
+		mutablePos: BlockPos.MutableBlockPos,
+	) {
+		val lx = x and 15
+		val ly = y and 15
+		val lz = z and 15
+		if (old.hasBlockEntity() && !state.`is`(old.block)) {
+			mutablePos.set(x, y, z)
+			removeBlockEntity(level, chunk, mutablePos)
+		}
+		val secIdx = chunk.getSectionIndex(y)
+		chunk.sections[secIdx].setBlockState(lx, ly, lz, state, false)
+		// The batch relight only adds light: a destroyed torch or glowstone needs its own check or its glow stays.
+		if (old.lightEmission > state.lightEmission) level.chunkSource.lightEngine.checkBlock(BlockPos(x, y, z))
+	}
+
+	fun syncChunkToTrackingPlayers(level: ServerLevel, chunk: LevelChunk) {
+		val trackingPlayers = level.chunkSource.chunkMap.getPlayers(chunk.pos, false)
+		if (trackingPlayers.isEmpty()) return
+		val pkt = ClientboundLevelChunkWithLightPacket(chunk, level.chunkSource.lightEngine, null, null)
+		for (p in trackingPlayers) {
+			p.connection.send(pkt)
+		}
 	}
 
 	fun writeSectionBlockRaw(
@@ -359,22 +396,18 @@ object WorldOps {
 	}
 
 	private fun pruneTrackedFalling(level: ServerLevel, dimension: String) {
-		val it = trackedFalling.iterator()
-		while (it.hasNext()) {
-			val entry = it.next()
+		trackedFalling.removeIf { entry ->
 			val entity = entry.ref.get()
 			if (entity == null) {
-				it.remove()
-				continue
-			}
-			if (entry.dimension == dimension && entity.isRemoved) {
+				true
+			} else if (entry.dimension == dimension && entity.isRemoved) {
 				if (entry.maxSingleRim != Int.MAX_VALUE) {
 					val bp = entity.blockPosition()
 					BlastDestruction.enforceFallingBlockRimCap(level, bp.x, bp.y, bp.z, entry.block, entry.maxSingleRim)
 				}
-				it.remove()
-			} else if (entity.isRemoved) {
-				it.remove()
+				true
+			} else {
+				entity.isRemoved
 			}
 		}
 	}

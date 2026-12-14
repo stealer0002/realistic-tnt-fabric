@@ -58,7 +58,11 @@ object RealisticTnt : ModInitializer {
 			val tickStartNs = System.nanoTime()
 			try {
 				// When the server is already behind, the crater takes a smaller slice so the game keeps 20 TPS.
-				val serverMs = level.server.averageTickTimeNanos / 1_000_000.0
+				// Combine the 100-tick average with the faster EMA so spikes trim the budget within ~3 ticks.
+				val serverMs = maxOf(
+					level.server.averageTickTimeNanos / 1_000_000.0,
+					level.server.currentSmoothedTickTime.toDouble(),
+				)
 				val budgetNs = (GlobalBlastBudget.deadlineNs(tickStartNs, BlastConfig.get()) - tickStartNs) *
 					GlobalBlastBudget.loadScale(serverMs)
 				val deadlineNs = tickStartNs + budgetNs.toLong()

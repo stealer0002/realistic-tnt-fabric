@@ -89,8 +89,7 @@ object BlastDestruction {
 		return null
 	}
 
-	private fun recordColumnBaseline(level: ServerLevel, chunk: LevelChunk, x: Int, z: Int) {
-		val tracker = rimTracker(level)
+	private fun recordColumnBaseline(tracker: RimBaselineTracker, chunk: LevelChunk, x: Int, z: Int) {
 		if (tracker.get(x, z) != null) return
 		val (groundY, surfaceName) = chunkGroundSurface(chunk, x, z) ?: return
 		val baseline = if (BlastMath.isRimDepositMaterial(surfaceName)) {
@@ -106,6 +105,10 @@ object BlastDestruction {
 			groundY
 		}
 		tracker.recordIfAbsent(x, z, baseline)
+	}
+
+	private fun recordColumnBaseline(level: ServerLevel, chunk: LevelChunk, x: Int, z: Int) {
+		recordColumnBaseline(rimTracker(level), chunk, x, z)
 	}
 
 	fun recordBaselineIfAbsent(level: ServerLevel, x: Int, z: Int) {
@@ -382,6 +385,7 @@ object BlastDestruction {
 		val magma = Blocks.MAGMA_BLOCK.defaultBlockState()
 		val obsidian = Blocks.OBSIDIAN.defaultBlockState()
 		val mutablePos = BlockPos.MutableBlockPos()
+		val tracker = rimTracker(level)
 		for ((chunkKey, cols) in byChunk) {
 			val chunk = chunkSource.getChunkNow(ChunkPos.getX(chunkKey), ChunkPos.getZ(chunkKey)) ?: continue
 			val sections = chunk.sections
@@ -400,7 +404,7 @@ object BlastDestruction {
 				val r = BlastMath.columnDistance(center, x, z)
 				val rough = BlastMath.unit(BlastMath.mix(Int3(x, 7, z), blastId), 0uL)
 				val (low, high) = BlastMath.craterSpan(r, radius, center[1], rough, floorY) ?: continue
-				recordColumnBaseline(level, chunk, x, z)
+				recordColumnBaseline(tracker, chunk, x, z)
 
 				var colClearedLo = Int.MAX_VALUE
 				var colClearedHi = Int.MIN_VALUE
@@ -419,7 +423,7 @@ object BlastDestruction {
 						for (y in max(carveLow, secMinY)..min(carveHigh, secMinY + 15)) {
 							val old = sec.getBlockState(lx, y and 15, lz)
 							if (old.isAir || WorldOps.isIndestructible(old)) continue
-							WorldOps.writeSectionBlockRaw(level, chunk, x, y, z, air, old, mutablePos)
+							WorldOps.writeSectionBlockBulk(level, chunk, x, y, z, air, old, mutablePos)
 							changedHere++
 							dugBlocks++
 							if (y < colClearedLo) colClearedLo = y
@@ -439,7 +443,7 @@ object BlastDestruction {
 					val secIdx = chunk.getSectionIndex(low - 1)
 					val belowState = sections[secIdx].getBlockState(lx, (low - 1) and 15, lz)
 					if (!WorldOps.isIndestructible(belowState) && belowState.`is`(BlockTags.BASE_STONE_OVERWORLD)) {
-						WorldOps.writeSectionBlockRaw(level, chunk, x, low - 1, z, core, belowState, mutablePos)
+						WorldOps.writeSectionBlockBulk(level, chunk, x, low - 1, z, core, belowState, mutablePos)
 						changedHere++
 					}
 				}
@@ -449,7 +453,7 @@ object BlastDestruction {
 					if (st.isAir || WorldOps.isIndestructible(st)) continue
 					val turned = WorldOps.heatResult(st) ?: continue
 					if (turned != st) {
-						WorldOps.writeSectionBlockRaw(level, chunk, x, y, z, turned, st, mutablePos)
+						WorldOps.writeSectionBlockBulk(level, chunk, x, y, z, turned, st, mutablePos)
 						changedHere++
 						bakedBlocks++
 						if (turned.isAir) {
@@ -464,7 +468,10 @@ object BlastDestruction {
 					if (r >= radius * 0.7) StructuralCollapse.noteClearedColumn(level, x, z, colClearedLo, colClearedHi)
 				}
 			}
-			if (changedHere > 0) WorldOps.finishChunkSectionBatch(level, chunk, wasEmpty)
+			if (changedHere > 0) {
+				WorldOps.finishChunkSectionBatch(level, chunk, wasEmpty)
+				WorldOps.syncChunkToTrackingPlayers(level, chunk)
+			}
 		}
 		if (dugBlocks > 0 || bakedBlocks > 0) {
 			WorldOps.debug { "carve ${from.toInt()}..${to.toInt()}: dug=$dugBlocks baked=$bakedBlocks chunks=${byChunk.size}" }
@@ -491,6 +498,7 @@ object BlastDestruction {
 		val air = Blocks.AIR.defaultBlockState()
 		val coarseDirt = Blocks.COARSE_DIRT.defaultBlockState()
 		val mutablePos = BlockPos.MutableBlockPos()
+		val tracker = rimTracker(level)
 		for ((chunkKey, cols) in byChunk) {
 			val chunk = chunkSource.getChunkNow(ChunkPos.getX(chunkKey), ChunkPos.getZ(chunkKey)) ?: continue
 			val sections = chunk.sections
@@ -505,7 +513,7 @@ object BlastDestruction {
 				val r = BlastMath.columnDistance(blast.center, x, z)
 				val chance = (1.0 - (r - radius) / (radius * 0.8)).coerceIn(0.0, 1.0)
 				if (BlastMath.unit(BlastMath.mix(Int3(x, 9, z), blastId), 0uL) >= chance) continue
-				recordColumnBaseline(level, chunk, x, z)
+				recordColumnBaseline(tracker, chunk, x, z)
 				val lx = x and 15
 				val lz = z and 15
 				val top = chunk.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, lx, lz) + 1
@@ -741,6 +749,7 @@ object BlastDestruction {
 		}
 
 		var dustPuffs = 0
+		val tracker = rimTracker(level)
 		for ((chunkKey, cols) in byChunk) {
 			val chunk = chunkSource.getChunkNow(ChunkPos.getX(chunkKey), ChunkPos.getZ(chunkKey)) ?: continue
 			val sections = chunk.sections
@@ -836,7 +845,7 @@ object BlastDestruction {
 					continue
 				}
 
-				recordColumnBaseline(level, chunk, x, z)
+				recordColumnBaseline(tracker, chunk, x, z)
 				for (y in low..high) {
 					if (y !in minY..maxY) continue
 					val idx = y - bottom
@@ -1039,6 +1048,7 @@ object BlastDestruction {
 		var dugBlocks = 0
 		var bakedBlocks = 0
 		val done = record.doneBefore(chunk.pos.toLong(), DeferredBlastMath.PASS_CARVE)
+		val tracker = rimTracker(level)
 
 		for (lx in 0 until 16) {
 			val x = minX + lx
@@ -1049,7 +1059,7 @@ object BlastDestruction {
 				if (done > 0.0 && r <= done) continue
 				val rough = BlastMath.unit(BlastMath.mix(Int3(x, 7, z), blastId), 0uL)
 				val (low, high) = BlastMath.craterSpan(r, radius, center[1], rough, floorY) ?: continue
-				recordColumnBaseline(level, chunk, x, z)
+				recordColumnBaseline(tracker, chunk, x, z)
 
 				val airburstFloor = if (record.airburst) {
 					BlastMath.airburstSurfaceFloor(minY, chunk.getHeight(Heightmap.Types.WORLD_SURFACE, lx, lz) + 1)
@@ -1662,6 +1672,10 @@ object BlastDestruction {
 			val chunk = chunkSource.getChunkNow(chx, chz) ?: continue
 			val sections = chunk.sections
 			for (si in sections.indices) {
+				if (broken > 0 && System.nanoTime() >= deadlineNs) {
+					blast.glassScanCursor = (cellIdx - 1).coerceAtLeast(0)
+					return from
+				}
 				val section = sections[si]
 				if (section.hasOnlyAir()) continue
 				val sy0 = (chunk.minSection + si) * 16.0
@@ -1696,7 +1710,9 @@ object BlastDestruction {
 							if (!glass && !fixture && facadeMaterial == null) {
 								if (gustReaction(level, state, pos, fx < BlastConstants.GLASS_FX_PER_TICK)) {
 									fx++
-									if (++broken >= BlastConstants.GLASS_PER_TICK) {
+									if (++broken >= BlastConstants.GLASS_PER_TICK ||
+										((broken and 31) == 0 && System.nanoTime() >= deadlineNs)
+									) {
 										blast.glassScanCursor = (cellIdx - 1).coerceAtLeast(0)
 										return from
 									}
@@ -1728,7 +1744,7 @@ object BlastDestruction {
 									}
 									removeFacadeBlock(level, BlockPos(x, y, z), state)
 								} else {
-									if (!WorldOps.setBlockLoadSafe(level, x, y, z, replacement)) null
+									if (!WorldOps.setBlockNoNotify(level, x, y, z, replacement)) null
 									else listOf(BlockPos(x, y, z) to state)
 								} ?: continue
 								if (outcome == FacadeMath.Damage.REMOVE) {
@@ -1741,14 +1757,16 @@ object BlastDestruction {
 									}
 								}
 								broken += edits.size
-								if (broken >= BlastConstants.GLASS_PER_TICK) {
+								if (broken >= BlastConstants.GLASS_PER_TICK ||
+									((broken and 31) == 0 && System.nanoTime() >= deadlineNs)
+								) {
 									blast.glassScanCursor = (cellIdx - 1).coerceAtLeast(0)
 									return from
 								}
 								continue
 							}
 							if (!glass && BlastMath.unit(BlastMath.mix(pos, blast.id.toULong()), 1uL) > 0.24) continue
-							if (!WorldOps.setBlockLoadSafe(level, x, y, z, state.fluidState.createLegacyBlock())) continue
+							if (!WorldOps.setBlockNoNotify(level, x, y, z, state.fluidState.createLegacyBlock())) continue
 							if (glass && puffs < 4 && BlastMath.unit(BlastMath.mix(pos, blast.id.toULong()), 2uL) < 0.09) {
 								facadePuff(level, BlockPos(x, y, z), dx, dz, state)
 								puffs++
@@ -1757,7 +1775,9 @@ object BlastDestruction {
 								level.levelEvent(LevelEvent.PARTICLES_DESTROY_BLOCK, BlockPos(x, y, z), Block.getId(state))
 								fx++
 							}
-							if (++broken >= BlastConstants.GLASS_PER_TICK) {
+							if (++broken >= BlastConstants.GLASS_PER_TICK ||
+								((broken and 31) == 0 && System.nanoTime() >= deadlineNs)
+							) {
 								WorldOps.debug { "glass: blast=${blast.id} hit the per-tick cap at r=%.1f..%.1f".format(from, effectiveTo) }
 								blast.glassScanCursor = (cellIdx - 1).coerceAtLeast(0)
 								return from
@@ -1870,7 +1890,13 @@ object BlastDestruction {
 		}
 	}
 
-	fun shockwave(level: ServerLevel, blast: BlastState, front: Double, followedTnt: Set<Int>): List<Int> {
+	fun shockwave(
+		level: ServerLevel,
+		blast: BlastState,
+		front: Double,
+		followedTnt: Set<Int>,
+		deadlineNs: Long = Long.MAX_VALUE,
+	): List<Int> {
 		val cx = blast.center[0]
 		val cy = blast.center[1]
 		val cz = blast.center[2]
@@ -1883,22 +1909,35 @@ object BlastDestruction {
 			min((level.maxBuildHeight - 1).toDouble(), cy + ySpan),
 			cz + front,
 		)
-		val entities: List<Entity> = level.getEntities(null as Entity?, box)
+		val isThermobaric = blast.profile == BlastProfile.THERMOBARIC
+		val entities: List<Entity> = level.getEntities(null as Entity?, box) { e ->
+			val id = e.id
+			id !in blast.hit &&
+				id !in followedTnt &&
+				!e.isSpectator &&
+				e !is net.minecraft.world.entity.item.ItemEntity &&
+				e !is net.minecraft.world.entity.ExperienceOrb &&
+				(isThermobaric || e !is FallingBlockEntity)
+		}
 		val reached = mutableListOf<Int>()
 		val damageSource = level.damageSources().explosion(null, null)
+		val front2 = front * front
+		var processed = 0
 
 		for (entity in entities) {
+			if (processed >= 8 && System.nanoTime() >= deadlineNs) break
 			val id = entity.id
-			if (id in blast.hit || id in followedTnt) continue
-			// Like vanilla explosions: spectators are never hit or thrown.
-			if (entity.isSpectator) continue
-			val at = doubleArrayOf(entity.x, entity.y, entity.z)
-			val dist = BlastMath.distance(at, blast.center)
-			if (dist > front) continue
+			val dx = entity.x - cx
+			val dy = entity.y - cy
+			val dz = entity.z - cz
+			val d2 = dx * dx + dy * dy + dz * dz
+			if (d2 > front2) continue
+			val dist = sqrt(d2)
 			reached.add(id)
+			processed++
 			val kind = WorldOps.entityKind(entity)
 			if (!BlastMath.feelsShockwave(kind)) {
-				if (blast.profile == BlastProfile.THERMOBARIC && entity is FallingBlockEntity) {
+				if (isThermobaric && entity is FallingBlockEntity) {
 					val effect = BlastMath.shockEffect(
 						dist,
 						blast.yieldTnt,
@@ -1907,12 +1946,8 @@ object BlastDestruction {
 						blast.profile,
 					)
 					if (effect != null) {
-						val ox = entity.x - blast.center[0]
-						val oy = entity.y - blast.center[1]
-						val oz = entity.z - blast.center[2]
-						val od = sqrt(ox * ox + oy * oy + oz * oz)
 						val vel = entity.deltaMovement
-						val radial = if (od > 1e-6) (vel.x * ox + vel.y * oy + vel.z * oz) / od else 0.0
+						val radial = if (dist > 1e-6) (vel.x * dx + vel.y * dy + vel.z * dz) / dist else 0.0
 						if (ThermobaricProfile.fallingBlockGetsSuction(effect.second, radial, blast.profile)) {
 							enqueueSuction(blast, id, effect.second)
 						}
@@ -1928,7 +1963,7 @@ object BlastDestruction {
 				blast.profile,
 			) ?: continue
 			val covered = entity is LivingEntity && WorldOps.hasBlastCover(entity, blast.center)
-			val enclosed = !covered && blast.profile == BlastProfile.THERMOBARIC && entity is LivingEntity && isEnclosedSpace(level, entity)
+			val enclosed = !covered && isThermobaric && entity is LivingEntity && isEnclosedSpace(level, entity)
 			// Out in the open, a hill or a building between the entity and the blast still takes the edge off.
 			val shade = if (covered) 1.0 else blast.shadow?.factorAt(entity.x, entity.y, entity.z) ?: 1.0
 			val damage = ThermobaricProfile.applyDamageModifiers((shockDamage * shade).toFloat(), covered, enclosed, blast.profile)
@@ -1947,9 +1982,10 @@ object BlastDestruction {
 			}
 			// Like vanilla explosions: a creative player flying is not knocked back.
 			val flyingCreative = entity is net.minecraft.world.entity.player.Player && entity.isCreative && entity.abilities.flying
+			val at = doubleArrayOf(entity.x, entity.y, entity.z)
 			val v = BlastMath.throwVec(blast.center, at, push)
 			if (!flyingCreative) entity.push(v[0], v[1], v[2])
-			if (!flyingCreative && blast.profile == BlastProfile.THERMOBARIC && push > 0.0) {
+			if (!flyingCreative && isThermobaric && push > 0.0) {
 				enqueueSuction(blast, id, push)
 			}
 			if (entity is ServerPlayer) {

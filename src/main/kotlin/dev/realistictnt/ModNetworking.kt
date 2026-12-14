@@ -840,7 +840,7 @@ object ModNetworking {
 			val dx = view.x - x
 			val dy = view.y - y
 			val dz = view.z - z
-			if (dx * dx + dy * dy + dz * dz <= maxDistSq) {
+			if (dx * dx + dy * dy + dz * dz <= maxDistSq && ServerPlayNetworking.canSend(player, payload.type())) {
 				ServerPlayNetworking.send(player, payload)
 			}
 		}

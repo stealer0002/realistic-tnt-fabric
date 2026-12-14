@@ -474,9 +474,11 @@ object BlastEngine {
 
 		val viewers = level.players().map { CinematicSessions.viewPos(it).let { v -> doubleArrayOf(v.x, v.y, v.z) } }
 		val followedTnt = followedTntIds()
+		val tickEnterNs = System.nanoTime()
 		val budget = GlobalBlastBudget.beginTick(deadlineNs)
 		val busyBig = active.count { it.big && !it.passesDone }.coerceAtLeast(1)
-		val budgetMs = tuning.tickBudgetMs.toDouble() / busyBig
+		val effectiveBudgetMs = max(1.0, ((deadlineNs - tickEnterNs).coerceAtLeast(1_000_000L) / 1_000_000.0) / busyBig)
+		val budgetMs = min(tuning.tickBudgetMs.toDouble() / busyBig, effectiveBudgetMs)
 		val startOffset = GlobalBlastBudget.nextOffset(dimension, active.size)
 		var processedBlasts = 0
 
@@ -680,7 +682,8 @@ object BlastEngine {
 			if (shockFront != null && budget.hasTime()) {
 				BlastPerfProfiler.measure(BlastPerfProfiler.Stage.SHOCKWAVE) {
 					val previousShockFront = b.shockReached
-					val reached = BlastDestruction.shockwave(level, b, shockFront, followedTnt)
+					val shockDeadline = if (shockFront < range) budget.deadlineNs else Long.MAX_VALUE
+					val reached = BlastDestruction.shockwave(level, b, shockFront, followedTnt, shockDeadline)
 					b.hit.addAll(reached)
 					WaveReactions.advance(level, b, previousShockFront, shockFront, followedTnt, budget.deadlineNs)
 					b.shockReached = shockFront

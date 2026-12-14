@@ -112,12 +112,73 @@ object StructuralCollapse {
 	 */
 	fun noteClearedColumn(level: ServerLevel, x: Int, z: Int, low: Int, high: Int) {
 		if (!enabled() || low > high) return
-		enqueue(level, x, high + 1, z)
-		for (y in maxOf(low, high - 15)..high) {
-			enqueue(level, x + 1, y, z)
-			enqueue(level, x - 1, y, z)
-			enqueue(level, x, y, z + 1)
-			enqueue(level, x, y, z - 1)
+		val chunkSource = level.chunkSource
+		val centerCx = x shr 4
+		val centerCz = z shr 4
+		val centerChunk = chunkSource.getChunkNow(centerCx, centerCz)
+		val minBuildY = level.minBuildHeight
+		val maxBuildY = level.maxBuildHeight - 1
+		if (centerChunk != null && high + 1 in minBuildY..maxBuildY) {
+			val topY = high + 1
+			val topSec = centerChunk.sections[centerChunk.getSectionIndex(topY)]
+			if (!topSec.hasOnlyAir()) {
+				val state = topSec.getBlockState(x and 15, topY and 15, z and 15)
+				if (!state.isAir) {
+					enqueueScratch.set(x, topY, z)
+					if (kindOf(level, state, enqueueScratch) == Kind.STRUCTURE) {
+						enqueueVerified(level, x, topY, z)
+					}
+				}
+			}
+		}
+		val spanLow = maxOf(low, high - 15, minBuildY)
+		val spanHigh = minOf(high, maxBuildY)
+		if (spanLow > spanHigh) return
+		noteClearedNeighborColumn(level, chunkSource, centerCx, centerCz, centerChunk, x + 1, z, spanLow, spanHigh)
+		noteClearedNeighborColumn(level, chunkSource, centerCx, centerCz, centerChunk, x - 1, z, spanLow, spanHigh)
+		noteClearedNeighborColumn(level, chunkSource, centerCx, centerCz, centerChunk, x, z + 1, spanLow, spanHigh)
+		noteClearedNeighborColumn(level, chunkSource, centerCx, centerCz, centerChunk, x, z - 1, spanLow, spanHigh)
+	}
+
+	private fun noteClearedNeighborColumn(
+		level: ServerLevel,
+		chunkSource: net.minecraft.server.level.ServerChunkCache,
+		centerCx: Int,
+		centerCz: Int,
+		centerChunk: net.minecraft.world.level.chunk.LevelChunk?,
+		nx: Int,
+		nz: Int,
+		spanLow: Int,
+		spanHigh: Int,
+	) {
+		val ncx = nx shr 4
+		val ncz = nz shr 4
+		val chunk = if (ncx == centerCx && ncz == centerCz) centerChunk else chunkSource.getChunkNow(ncx, ncz)
+		if (chunk == null) return
+		val highestSec = chunk.highestFilledSectionIndex
+		if (highestSec < 0) return
+		val highestFilledY = (chunk.getSectionYFromSectionIndex(highestSec) shl 4) + 15
+		val yHi = minOf(spanHigh, highestFilledY)
+		if (spanLow > yHi) return
+		val lx = nx and 15
+		val lz = nz and 15
+		val sections = chunk.sections
+		val startSec = chunk.getSectionIndex(spanLow)
+		val endSec = chunk.getSectionIndex(yHi)
+		for (secIdx in startSec..endSec) {
+			val sec = sections[secIdx]
+			if (sec.hasOnlyAir()) continue
+			val secMinY = chunk.getSectionYFromSectionIndex(secIdx) shl 4
+			val y0 = maxOf(spanLow, secMinY)
+			val y1 = minOf(yHi, secMinY + 15)
+			for (y in y0..y1) {
+				val state = sec.getBlockState(lx, y and 15, lz)
+				if (state.isAir) continue
+				enqueueScratch.set(nx, y, nz)
+				if (kindOf(level, state, enqueueScratch) == Kind.STRUCTURE) {
+					enqueueVerified(level, nx, y, nz)
+				}
+			}
 		}
 	}
 
@@ -125,6 +186,10 @@ object StructuralCollapse {
 
 	private fun enqueue(level: ServerLevel, x: Int, y: Int, z: Int, delay: Long = DELAY_TICKS) {
 		if (kindAt(level, x, y, z, enqueueScratch) != Kind.STRUCTURE) return
+		enqueueVerified(level, x, y, z, delay)
+	}
+
+	private fun enqueueVerified(level: ServerLevel, x: Int, y: Int, z: Int, delay: Long = DELAY_TICKS) {
 		val q = queues.getOrPut(level) { Queue() }
 		if (q.pos.size() >= MAX_QUEUE) return
 		val key = CollapseMath.pack(x, y, z)
@@ -173,7 +238,15 @@ object StructuralCollapse {
 				CollapseMath.Verdict.ISLAND -> {
 					// Lowest blocks first, so the falling entities don't land on blocks that are about to fall too.
 					val sorted = result.island.sortedBy { CollapseMath.unpackY(it) }
-					for (p in sorted) {
+					for (i in sorted.indices) {
+						if (budget.removals >= REMOVALS_PER_TICK || (i > 0 && (i and 15) == 0 && System.nanoTime() >= deadlineNs)) {
+							for (j in i until sorted.size) {
+								val rem = sorted[j]
+								enqueue(level, CollapseMath.unpackX(rem), CollapseMath.unpackY(rem), CollapseMath.unpackZ(rem), delay = 1L)
+							}
+							break
+						}
+						val p = sorted[i]
 						bringDown(level, CollapseMath.unpackX(p), CollapseMath.unpackY(p), CollapseMath.unpackZ(p), viewers, budget)
 					}
 				}

@@ -330,7 +330,7 @@ vec3 tnt_shape(vec3 q, TntBlast b, TntCloud cl, int octaves) {
     float puff = (mix(n, billow, 0.45) - 0.5) * 1.4;
     float burn = mix(b.t, b.age, 0.65) / fireDur;
     float cap = tnt_fall(0.55, 1.05, e + puff) * (0.6 + 0.6 * n) * cl.mushroom;
-    float span = smoothstep(-0.4, 0.5, q.y) * tnt_fall(cl.yc - cl.rc * 0.4, cl.yc + cl.rc * 0.1, q.y);
+    float span = smoothstep(-0.4, 0.5, q.y) * tnt_fall(cl.yc - cl.rc * 0.35, cl.yc + cl.rc * 0.25, q.y);
     float stem = tnt_fall(cl.rs * 0.8, cl.rs * 1.4, rr + puff * cl.rs * 1.8) * span * 0.8 * cl.mushroom;
     // Claude M32: an old stem tears into patches before it is gone.
     stem *= cl.stem * smoothstep(1.0 - cl.stem, 1.25 - cl.stem, n + 0.25);
@@ -339,8 +339,8 @@ vec3 tnt_shape(vec3 q, TntBlast b, TntCloud cl, int octaves) {
     float skirt = 0.0;
     if (cl.skirt > 0.001) {
         // Condensation collar: a thin wet ring that clings to the stem halfway up, then evaporates.
-        vec2 sk = vec2((rr - cl.rs * 2.1) / (cl.rs * 0.75), (q.y - cl.yc * 0.5) / (b.s * 0.07));
-        skirt = tnt_fall(0.6, 1.0, length(sk) + puff * 0.6) * cl.skirt * 0.55;
+        vec2 sk = vec2((rr - cl.rs * 2.1) / (cl.rs * 0.85), (q.y - cl.yc * 0.5) / (b.s * 0.13));
+        skirt = tnt_fall(0.45, 1.0, length(sk) + puff * 0.55) * cl.skirt * 0.45;
     }
     float density = max(max(cap, stem), max(low, max(fireball, skirt)));
 
@@ -411,6 +411,16 @@ bool tnt_cloud_span(vec3 dir, float max_dist, TntBlast b, TntCloud cl, out float
     float reach = sqrt(h);
     t0 = max(along - reach, 0.0);
     t1 = min(along + reach, max_dist);
+    float yLo = b.c.y + ((cl.stem < 0.02) ? cl.yc - cl.rc * 1.5 : -b.s * 0.6);
+    float yHi = b.c.y + cl.yc + cl.rc * 1.35 * fireScale;
+    if (abs(dir.y) > 1e-4) {
+        float ta = yLo / dir.y;
+        float tb = yHi / dir.y;
+        t0 = max(t0, min(ta, tb));
+        t1 = min(t1, max(ta, tb));
+    } else if (yLo > 0.0 || yHi < 0.0) {
+        return false;
+    }
     return t1 > t0 && b.fade > 0.0001;
 }
 
@@ -431,7 +441,10 @@ vec4 tnt_cloud_point(vec3 dir, float tt, TntBlast b, TntCloud cl, int octaves) {
     if (shape.x <= 0.01) {
         return vec4(0.0);
     }
-    float sigma = 1.5 / (1.0 + min(b.t, TNT_LIFE) * 0.3) * b.fade;
+    // Scale extinction inversely with cloud size above medium blasts so huge nukes stay smoothly volumetric
+    // over multiple raymarch steps instead of saturating to 100% opaque on a single jittered sample.
+    float sizeNorm = pow(min(1.0, 24.0 / max(b.s, 1.0)), 0.88);
+    float sigma = (1.5 / (1.0 + min(b.t, TNT_LIFE) * 0.3)) * sizeNorm * b.fade;
     float day = tnt_daylight();
     vec3 soot = mix(vec3(0.17, 0.14, 0.11), vec3(0.36, 0.34, 0.31), smoothstep(1.0, 8.0, b.t));
     // An old cloud is a dirty brown-grey sheet of dust and soot.
@@ -458,20 +471,21 @@ vec4 tnt_cloud_point(vec3 dir, float tt, TntBlast b, TntCloud cl, int octaves) {
     float topness = smoothstep(cl.yc - cl.rc * 0.2, cl.yc + cl.rc * 0.6, q.y);
     vec3 albedo = mix(soot, condensate, whiten * topness);
     vec3 c = albedo * (sky + sun * lit * (0.7 + 0.6 * powder)) * (0.75 + 0.5 * shape.z)
-        + sunTint * (phase * lit * 0.55 * day) * (1.0 - 0.6 * shape.x)
+        + sunTint * (phase * lit * 0.55 * day) * (1.0 - 0.6 * shape.x) * smoothstep(0.0, 0.22, shape.x)
         + embers * below + tnt_fire(shape.y) * 2.2;
     c = mix(c, SkyColorAndPad.rgb, (1.0 - exp(-tt / 1150.0)) * 0.72);
     return vec4(c, shape.x * sigma);
 }
 
 int tnt_march_steps(float span, float radius) {
-    int maxSteps = 16 + 8 * int(round(SunDirAndDetail.w));
+    int maxSteps = 28 + 12 * int(round(SunDirAndDetail.w));
     // Short chords (silhouette or terrain occlusion) need fewer samples
     // to maintain the same spatial resolution as rays across the cloud.
-    return int(clamp(ceil(float(maxSteps) * span / (radius * 1.25)), 8.0, float(maxSteps)));
+    return int(clamp(ceil(float(maxSteps) * span / (radius * 1.05)), 14.0, float(maxSteps)));
 }
 
-vec4 tnt_march(vec3 dir, float max_dist, TntBlast b, float jitter) {
+vec4 tnt_march(vec3 dir, float max_dist, TntBlast b, float jitter, out float hitT) {
+    hitT = 1.0e9;
     TntCloud cl = tnt_cloud(b);
     float t0;
     float t1;
@@ -488,6 +502,7 @@ vec4 tnt_march(vec3 dir, float max_dist, TntBlast b, float jitter) {
         float tt = t0 + (float(i) + jitter) * dt;
         vec4 p = tnt_cloud_point(dir, tt, b, cl, primaryOct);
         if (p.a > 0.0) {
+            hitT = min(hitT, tt);
             float a = 1.0 - exp(-p.a * dt);
             colour += trans * a * p.rgb;
             trans *= (1.0 - a);
@@ -501,7 +516,8 @@ vec4 tnt_march(vec3 dir, float max_dist, TntBlast b, float jitter) {
 
 // Clouds whose spans overlap on this ray are marched together: their densities add up at each sample, so
 // where two mushrooms meet they merge into one mass instead of one being pasted over the other.
-vec4 tnt_march_joint(vec3 dir, float max_dist, vec3 eye, bvec3 members, float jitter) {
+vec4 tnt_march_joint(vec3 dir, float max_dist, vec3 eye, bvec3 members, float jitter, out float hitT) {
+    hitT = 1.0e9;
     float t0 = 1.0e9;
     float t1 = 0.0;
     float radius = 0.0;
@@ -542,6 +558,7 @@ vec4 tnt_march_joint(vec3 dir, float max_dist, vec3 eye, bvec3 members, float ji
             ext += p.a;
         }
         if (ext > 0.0) {
+            hitT = min(hitT, tt);
             float a = 1.0 - exp(-ext * dt);
             colour += trans * a * (c / ext);
             trans *= (1.0 - a);
@@ -609,32 +626,58 @@ vec4 tnt_ring(vec3 dir, float max_dist, TntBlast b, float jitter, bool nearHalf)
     } else if (abs(y) > thick) {
         return vec4(0.0);
     }
-    float outer = radius + width * 1.6;
+    float outer = radius + width * 2.2;
+    float inner = max(radius - width * 2.2, 0.0);
     vec2 o = -b.c.xz;
     float fa = dot(dir.xz, dir.xz);
+    float middle = dot(b.c + vec3(0.0, h0, 0.0), dir);
     if (fa > 0.000001) {
         float fb = dot(o, dir.xz);
-        float disc = fb * fb - fa * (dot(o, o) - outer * outer);
-        if (disc <= 0.0) {
+        float discO = fb * fb - fa * (dot(o, o) - outer * outer);
+        if (discO <= 0.0) {
             return vec4(0.0);
         }
-        float root = sqrt(disc);
-        t0 = max(t0, (-fb - root) / fa);
-        t1 = min(t1, (-fb + root) / fa);
-    } else if (dot(o, o) > outer * outer) {
-        return vec4(0.0);
-    }
-    float middle = dot(b.c + vec3(0.0, h0, 0.0), dir);
-    if (nearHalf) {
-        t1 = min(t1, middle);
+        float rootO = sqrt(discO);
+        float o0 = (-fb - rootO) / fa;
+        float o1 = (-fb + rootO) / fa;
+        float discI = fb * fb - fa * (dot(o, o) - inner * inner);
+        if (inner > 0.0 && discI > 0.0) {
+            float rootI = sqrt(discI);
+            float i0 = (-fb - rootI) / fa;
+            float i1 = (-fb + rootI) / fa;
+            // Near half is [o0, i0], far half is [i1, o1] so every step lands inside the ring wall.
+            if (nearHalf) {
+                t0 = max(t0, o0);
+                t1 = min(t1, min(i0, middle));
+            } else {
+                t0 = max(t0, max(i1, middle));
+                t1 = min(t1, o1);
+            }
+        } else {
+            t0 = max(t0, o0);
+            t1 = min(t1, o1);
+            if (nearHalf) {
+                t1 = min(t1, middle);
+            } else {
+                t0 = max(t0, middle);
+            }
+        }
     } else {
-        t0 = max(t0, middle);
+        float r2 = dot(o, o);
+        if (r2 > outer * outer || r2 < inner * inner) {
+            return vec4(0.0);
+        }
+        if (nearHalf) {
+            t1 = min(t1, middle);
+        } else {
+            t0 = max(t0, middle);
+        }
     }
     if (t1 <= t0) {
         return vec4(0.0);
     }
     int detail = int(round(SunDirAndDetail.w));
-    int count = 8 + 4 * detail;
+    int count = 12 + 6 * detail;
     float dt = (t1 - t0) / float(count);
     float day = tnt_daylight();
     vec3 lit = vec3(0.93, 0.95, 0.98) * (0.3 + 0.75 * day) + SkyColorAndPad.rgb * 0.12 * day;
@@ -710,15 +753,17 @@ vec4 tnt_dust(vec3 dir, float max_dist, TntBlast b, float jitter) {
     if (t1 <= t0) {
         return vec4(0.0);
     }
-    float dt = (t1 - t0) / 10.0;
+    int detail = int(round(SunDirAndDetail.w));
+    int dustSteps = 14 + 4 * detail;
+    float dt = (t1 - t0) / float(dustSteps);
+    float dustSizeNorm = pow(min(1.0, 24.0 / max(b.s, 1.0)), 0.88);
     float day = tnt_daylight();
     vec3 tone = vec3(0.52, 0.47, 0.4) * (0.3 + 0.8 * day)
         + vec3(1.0, 0.45, 0.12) * exp(-b.t / 0.5) * 0.5;
     float trans = 1.0;
     vec3 colour = vec3(0.0);
-    int detail = int(round(SunDirAndDetail.w));
     int dustOctaves = (detail == 0) ? 2 : 3;
-    for (int i = 0; i < 10; i++) {
+    for (int i = 0; i < dustSteps; i++) {
         vec3 q = dir * (t0 + (float(i) + jitter) * dt) - b.c;
         if (q.y > -0.5 && q.y <= height * 1.95) {
             float rr = length(q.xz);
@@ -733,7 +778,7 @@ vec4 tnt_dust(vec3 dir, float max_dist, TntBlast b, float jitter) {
             float ridge = exp(-2.1 * g * g);
             float wall = ridge * smoothstep(0.24, 0.66, n) * 1.8 + 0.25 * tnt_fall(0.0, ring, rr);
             float lid = tnt_fall(0.0, height * (0.32 + 0.78 * n + 0.69 * ridge * front_noise), q.y);
-            float a = 1.0 - exp(-wall * lid * (0.35 + n) * 0.6 * fade * dt);
+            float a = 1.0 - exp(-wall * lid * (0.35 + n) * 0.6 * dustSizeNorm * fade * dt);
             colour += trans * a * tone * (0.7 + 0.6 * n);
             trans *= (1.0 - a);
             if (trans < 0.04) {
@@ -1421,10 +1466,11 @@ void main() {
             vec4 dust = (b.grounded > 0.5) ? tnt_dust(dir, blastLimit, b, jitter) : vec4(0.0);
             vec4 ring_far = tnt_ring(dir, blastLimit, b, jitter, false);
             vec4 ring_near = tnt_ring(dir, blastLimit, b, jitter, true);
+            float cloudHitT = 1.0e9;
             if (!joint[k]) {
                 colour = colour * (1.0 - dust.a) + dust.rgb;
                 colour = colour * (1.0 - ring_far.a) + ring_far.rgb;
-                vec4 cloud = tnt_march(dir, blastLimit, b, jitter);
+                vec4 cloud = tnt_march(dir, blastLimit, b, jitter, cloudHitT);
                 colour = colour * (1.0 - cloud.a) + cloud.rgb;
                 colour = colour * (1.0 - ring_near.a) + ring_near.rgb;
             } else {
@@ -1439,13 +1485,15 @@ void main() {
                 if (--jointLeft == 0) {
                     colour = colour * backKeep + backRgb * ((1.0 - backKeep) / max(backSum, 1.0e-4));
                     if (cloudsMeet) {
-                        vec4 cloud = tnt_march_joint(dir, blastLimit, eye, joint, jitter);
+                        vec4 cloud = tnt_march_joint(dir, blastLimit, eye, joint, jitter, cloudHitT);
                         colour = colour * (1.0 - cloud.a) + cloud.rgb;
                     } else {
                         for (int n = 0; n < 3; n++) {
                             int m = (n == 0) ? s0 : ((n == 1) ? s1 : s2);
                             if (joint[m] && hit3[m]) {
-                                vec4 cloud = tnt_march(dir, blastLimit, tnt_blast(m, eye), jitter);
+                                float mHitT;
+                                vec4 cloud = tnt_march(dir, blastLimit, tnt_blast(m, eye), jitter, mHitT);
+                                cloudHitT = min(cloudHitT, mHitT);
                                 colour = colour * (1.0 - cloud.a) + cloud.rgb;
                             }
                         }
@@ -1464,8 +1512,10 @@ void main() {
             // Lens glare around the fireball direction, dimmed when the blast is out of sight.
             float off = 1.0 - dot(fire, dir) / max(length(fire), 0.001);
             colour += vec3(1.0, 0.6, 0.25) * (glow * b.flashVisibility * 0.22 / (1.0 + off * 600.0));
-            if (translucent && length(b.c) > scene_dist) {
-                // Retain the window colour already composited by the world renderer.
+            float blastFrontDist = min(length(b.c), cloudHitT);
+            if (translucent && blastFrontDist > scene_dist) {
+                // Retain the window colour already composited by the world renderer, without letting
+                // vanilla clouds behind the near face of a tall mushroom cap bleed in front of it.
                 vec3 transmission = mix(vec3(0.55), clamp(baseColor.rgb, 0.0, 1.0), 0.45);
                 colour = beforeBlast + (colour - beforeBlast) * transmission;
             }

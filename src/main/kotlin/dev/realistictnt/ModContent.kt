@@ -140,7 +140,7 @@ object ModContent {
 			.sized(1.4f, 1.0f)
 			.clientTrackingRange(12)
 			.updateInterval(1)
-			.build("moab")
+			.build(null)
 	)
 
 	private val MOAB_CRADLE_ENTITY_KEY: ResourceKey<EntityType<*>> = ResourceKey.create(
@@ -157,7 +157,7 @@ object ModContent {
 			.clientTrackingRange(12)
 			.updateInterval(2)
 			.noSave()
-			.build("moab_cradle")
+			.build(null)
 	)
 
 	/** Keeps chunks around the MC-130 loaded and ticking while it crosses them. */
@@ -185,82 +185,82 @@ object ModContent {
 			.clientTrackingRange(40)
 			.updateInterval(1)
 			.noSave()
-			.build("mc130")
+			.build(null)
 	)
 
-	val RDS37_ENTITY: EntityType<Rds37Entity> = registerEntityType("rds37") { path ->
+	val RDS37_ENTITY: EntityType<Rds37Entity> = registerEntityType("rds37") {
 		EntityType.Builder.of(::Rds37Entity, MobCategory.MISC)
 			.sized(1.4f, 1.0f)
 			.clientTrackingRange(12)
 			.updateInterval(1)
-			.build(path)
+			.build(null)
 	}
 
-	val SC500_ENTITY: EntityType<Sc500Entity> = registerEntityType("sc500") { path ->
+	val SC500_ENTITY: EntityType<Sc500Entity> = registerEntityType("sc500") {
 		EntityType.Builder.of(::Sc500Entity, MobCategory.MISC)
 			.sized(0.9f, 0.9f)
 			.clientTrackingRange(12)
 			.updateInterval(1)
-			.build(path)
+			.build(null)
 	}
 
-	val TROCANO_ENTITY: EntityType<TrocanoEntity> = registerEntityType("trocano") { path ->
+	val TROCANO_ENTITY: EntityType<TrocanoEntity> = registerEntityType("trocano") {
 		EntityType.Builder.of(::TrocanoEntity, MobCategory.MISC)
 			.sized(1.4f, 1.0f)
 			.clientTrackingRange(12)
 			.updateInterval(1)
-			.build(path)
+			.build(null)
 	}
 
-	val CASTLE_BRAVO_ENTITY: EntityType<CastleBravoEntity> = registerEntityType("castle_bravo") { path ->
+	val CASTLE_BRAVO_ENTITY: EntityType<CastleBravoEntity> = registerEntityType("castle_bravo") {
 		EntityType.Builder.of(::CastleBravoEntity, MobCategory.MISC)
 			.sized(1.4f, 1.0f)
 			.clientTrackingRange(12)
 			.updateInterval(1)
-			.build(path)
+			.build(null)
 	}
 
-	val GBU43_ENTITY: EntityType<Gbu43Entity> = registerEntityType("gbu43") { path ->
+	val GBU43_ENTITY: EntityType<Gbu43Entity> = registerEntityType("gbu43") {
 		EntityType.Builder.of(::Gbu43Entity, MobCategory.MISC)
 			.sized(1.4f, 1.0f)
 			.clientTrackingRange(12)
 			.updateInterval(1)
-			.build(path)
+			.build(null)
 	}
 
-	val MK16_ENTITY: EntityType<Mk16Entity> = registerEntityType("mk16") { path ->
+	val MK16_ENTITY: EntityType<Mk16Entity> = registerEntityType("mk16") {
 		EntityType.Builder.of(::Mk16Entity, MobCategory.MISC)
 			.sized(1.4f, 1.0f)
 			.clientTrackingRange(12)
 			.updateInterval(1)
-			.build(path)
+			.build(null)
 	}
 
-	val B36_ENTITY: EntityType<B36BomberEntity> = registerEntityType("b36") { path ->
+	val B36_ENTITY: EntityType<B36BomberEntity> = registerEntityType("b36") {
 		EntityType.Builder.of(::B36BomberEntity, MobCategory.MISC)
 			.sized(50.0f, 12.0f)
 			.clientTrackingRange(40)
 			.updateInterval(1)
 			.noSave()
-			.build(path)
+			.build(null)
 	}
 
-	val TU16_ENTITY: EntityType<Tu16BomberEntity> = registerEntityType("tu16") { path ->
+	val TU16_ENTITY: EntityType<Tu16BomberEntity> = registerEntityType("tu16") {
 		EntityType.Builder.of(::Tu16BomberEntity, MobCategory.MISC)
 			.sized(35.0f, 10.0f)
 			.clientTrackingRange(40)
 			.updateInterval(1)
 			.noSave()
-			.build(path)
+			.build(null)
 	}
 
-	val JU87_ENTITY: EntityType<StukaEntity> = registerEntityType("ju87") { path ->
+	val JU87_ENTITY: EntityType<StukaEntity> = registerEntityType("ju87") {
 		EntityType.Builder.of(::StukaEntity, MobCategory.MISC)
 			.sized(14.0f, 5.0f)
 			.clientTrackingRange(40)
 			.updateInterval(1)
 			.noSave()
-			.build(path)
+			.build(null)
 	}
 
 	/** Black rain streak: soot and fallout washed out of a young nuclear cloud. Client-side only. */
@@ -385,9 +385,9 @@ object ModContent {
 
 	private fun <T : Entity> registerEntityType(
 		path: String,
-		factory: (String) -> EntityType<T>,
+		factory: () -> EntityType<T>,
 	): EntityType<T> {
 		val entityKey = ResourceKey.create(Registries.ENTITY_TYPE, id(path))
-		return Registry.register(BuiltInRegistries.ENTITY_TYPE, entityKey, factory(path))
+		return Registry.register(BuiltInRegistries.ENTITY_TYPE, entityKey, factory())
 	}
 }
