@@ -59,6 +59,7 @@ object RealisticTntClient : ClientModInitializer {
 			GeigerHud.render(gui, deltaTracker)
 			DetonatorHud.render(gui, deltaTracker)
 			CinematicOverlayHud.onHudRender(gui, deltaTracker)
+			HoloPanelRenderer.onHud(gui)
 		}
 		EntityRendererRegistry.register(ModContent.MOAB_ENTITY, ::MoabRenderer)
 		EntityRendererRegistry.register(ModContent.MOAB_CRADLE_ENTITY, ::MoabCradleRenderer)

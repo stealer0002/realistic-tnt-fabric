@@ -1,12 +1,19 @@
 package dev.realistictnt.client.holo
 
+import com.mojang.blaze3d.systems.RenderSystem
 import com.mojang.blaze3d.vertex.ByteBufferBuilder
+import com.mojang.blaze3d.vertex.PoseStack
+import dev.realistictnt.client.IrisCloudCompat
+import net.minecraft.client.gui.GuiGraphics
+import net.minecraft.world.phys.Vec3
+import org.joml.Matrix4f
 import net.fabricmc.fabric.api.client.rendering.v1.WorldRenderContext
 import net.minecraft.client.Minecraft
 import net.minecraft.client.renderer.MultiBufferSource
 
 /**
- * Draws the open panel from WorldRenderEvents.AFTER_TRANSLUCENT using a dedicated BufferSource
+ * Captures the open panel at AFTER_TRANSLUCENT. With Iris the notebook is drawn after world compositing.
+ * Uses a dedicated BufferSource
  * so shared world render batches are never flushed prematurely. The pose stack at that point
  * carries only the camera rotation, so each panel is placed by translating by (origin - camera),
  * exactly as vanilla block entities are. The same [HoloPanel.worldMatrix] is used for hover testing.
@@ -30,15 +37,63 @@ object HoloPanelRenderer {
 		return buf
 	}
 
+	private data class Frame(
+		val panel: HoloPanel, val pose: PoseStack, val cam: Vec3, val partial: Float,
+		val projection: Matrix4f, val modelView: Matrix4f,
+	)
+	private var pending: Frame? = null
+
 	fun onAfterTranslucent(ctx: WorldRenderContext) {
+		pending = null
 		val panel = HoloPanelController.current ?: return
 		val mc = Minecraft.getInstance()
-		if (mc.screen != null || mc.isPaused) return
-		val player = mc.player ?: return
+		if (mc.screen != null || mc.isPaused || mc.player == null) return
 		val pose = ctx.matrixStack() ?: return
-		val consumers = buffers()
 		val cam = ctx.camera().position
 		val partial = ctx.tickCounter().getGameTimeDeltaPartialTick(false)
+		if (panel is TacticalRemotePanel && !mc.options.hideGui && IrisCloudCompat.active()) {
+			// Bliss can replace translucent geometry over sky. Keep the camera transform, never the live stack.
+			val copy = PoseStack()
+			copy.last().pose().set(pose.last().pose())
+			copy.last().normal().set(pose.last().normal())
+			pending = Frame(panel, copy, cam, partial, notebookProjection(ctx.projectionMatrix()),
+				Matrix4f(RenderSystem.getModelViewMatrix()))
+			return
+		}
+		draw(panel, pose, cam, partial, false)
+	}
+
+	// Preserve x/y/w for ray picking, mapping world depth to the nearest eighth of GUI depth.
+	fun notebookProjection(world: Matrix4f): Matrix4f =
+		Matrix4f().translation(0f, 0f, -0.875f).scale(1f, 1f, 0.125f).mul(world)
+
+	fun onHud(gui: GuiGraphics) {
+		val frame = pending ?: return
+		pending = null
+		val mc = Minecraft.getInstance()
+		if (frame.panel !== HoloPanelController.current || mc.screen != null || mc.isPaused) return
+		gui.flush()
+		val projection = Matrix4f(RenderSystem.getProjectionMatrix())
+		val sorting = RenderSystem.getVertexSorting()
+		val stack = RenderSystem.getModelViewStack()
+		stack.pushMatrix()
+		try {
+			stack.set(frame.modelView)
+			RenderSystem.applyModelViewMatrix()
+			// Sort planar UI layers by local Z, just like other HUD elements.
+			RenderSystem.setProjectionMatrix(frame.projection, sorting)
+			draw(frame.panel, frame.pose, frame.cam, frame.partial, true)
+		} finally {
+			stack.popMatrix()
+			RenderSystem.applyModelViewMatrix()
+			RenderSystem.setProjectionMatrix(projection, sorting)
+		}
+	}
+
+	private fun draw(panel: HoloPanel, pose: PoseStack, cam: Vec3, partial: Float, highContrast: Boolean) {
+		val mc = Minecraft.getInstance()
+		val player = mc.player ?: return
+		val consumers = buffers()
 		val eye = player.getEyePosition(partial)
 		val dir = player.getViewVector(partial)
 
@@ -58,7 +113,7 @@ object HoloPanelRenderer {
 		pose.scale(scale, scale, 1f)
 		pose.translate(-w, -h, 0f)
 		try {
-			val ui = HoloUi(panel, mc.font, pose, consumers, eased)
+			val ui = HoloUi(panel, mc.font, pose, consumers, eased, highContrast)
 			panel.regions.clear()
 			panel.build(ui)
 			if (hit != null) ui.cursor(hit.x, hit.y)
@@ -69,6 +124,7 @@ object HoloPanelRenderer {
 	}
 
 	fun close() {
+		pending = null
 		dedicatedBuffers = null
 		byteBuffer?.close()
 		byteBuffer = null

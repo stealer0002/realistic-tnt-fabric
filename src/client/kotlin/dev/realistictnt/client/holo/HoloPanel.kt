@@ -229,6 +229,7 @@ class HoloUi(
 	private val pose: PoseStack,
 	private val buffers: MultiBufferSource,
 	private val alpha: Float = 1f,
+	private val highContrast: Boolean = false,
 ) {
 	enum class Align { LEFT, CENTER, RIGHT }
 
@@ -308,7 +309,8 @@ class HoloUi(
 	fun frame(title: String) {
 		val w = panel.widthPx
 		val h = panel.heightPx
-		fill(0, 0, w, h, HoloColors.BG, 0f)
+		val background = if (highContrast) 0xF5060D16.toInt() else HoloColors.BG
+		fill(0, 0, w, h, background, 0f)
 		frameRect(0, 0, w, h, 1, HoloColors.CYAN, 0f)
 		// Corner brackets give it a HUD look.
 		fill(0, 0, 10, 2, HoloColors.AMBER, Z_FILL)
